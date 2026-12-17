@@ -1,0 +1,22 @@
+# macOS / Xcode / Swift
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+
+# Node / TypeScript
+node_modules/
+dist/
+*.log
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite & Data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+/data/
