@@ -1,6 +1,13 @@
 # Glint 1.0 RC 5 verification
 
-**Private beta available.** The [RC5 disk image](private-beta.md) and its signed app both passed notarization and Gatekeeper. Delivery uses a manual download with no automatic update feed. The installed RC5 app passed the local upgrade check. The [scrolling check](scroll-check.html) and [Mac checks](mac-check.html) cover interactive testing. Earlier build results are retained below for comparison.
+**Private beta.** See the [private beta record](private-beta.md) for installer versions. Updates are manual. The [scrolling check](scroll-check.html) and [Mac checks](mac-check.html) cover interactive testing. Earlier build results are retained below for comparison.
+
+## RC5 build 8 · scrolling regression
+
+- A live build 7 selection joined one movement at 1,967 px, rejected the next movement and saved only a partial image. Two drawn pointers were visible in that partial. The rejected frames were unavailable. A controlled replay reproduced the failure with a screen-fixed pointer. All 45 pointer replays failed on build 7 and joined at the expected offsets after the correction. The 15 unobstructed controls passed both ways.
+- A separate Chrome process loaded the local test page. ScreenCaptureKit targeted that single window by PID, title and window ID. In ten pairs of frames the upper-right quarter matched pixel for pixel. All differences across the page viewport were within the 50 × 50 pixel test pointer region. The earlier code rejected movement two. The corrected matcher joined all nine movements at the measured offsets and produced a 1,596 × 5,888 image. One final pointer remained.
+- Replaying the frames through ScrollSession and a temporary library returned markers A through F and rows 101 through 106 once, in order. The privacy scan found Email and Phone. The exported pixels covering both text bounds were black and opaque. The opt-in native window tests exercise capture in a controlled panel, including a drawn overlay, timed reads and the final sample.
+- A native test of the installed build still needs a user to select the Chrome page from Quick Capture, scroll to the footer, finish, check the six sections and review both redactions. A separate app covering the selection can appear in a display capture. The controlled tests do not demonstrate how a real desktop selection behaves.
 
 **Development archive.** The universal app is ad hoc signed and has no live updater feed. The source includes the self-hosted server. No changes were pushed, no public server was deployed and no external accounts were used.
 

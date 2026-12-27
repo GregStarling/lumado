@@ -21,6 +21,84 @@ final class ScrollTests: XCTestCase {
   func frame(_ image: CGImage, _ top: Int) -> CGImage {
     image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: 400))!
   }
+  // Draw an extra on-screen layer in viewport coordinates. ScreenCaptureKit
+  // suppresses the system cursor but cannot suppress every drawn pointer.
+  private func overlay(_ input: CGImage, _ boxes: [CGRect]) -> CGImage {
+    let context = CGContext(
+      data: nil, width: input.width, height: input.height, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.draw(input, in: CGRect(x: 0, y: 0, width: input.width, height: input.height))
+    context.translateBy(x: 0, y: CGFloat(input.height))
+    context.scaleBy(x: 1, y: -1)
+    context.setFillColor(CGColor(gray: 0, alpha: 1))
+    for box in boxes { context.fillEllipse(in: box) }
+    return context.makeImage()!
+  }
+
+  @MainActor func testScrollPastDrawnPointerAndFinish() throws {
+    let source = page()
+    let cursor = CGRect(x: 180, y: 270, width: 18, height: 19)
+    func sample(_ top: Int, _ x: CGFloat) -> CGImage {
+      overlay(frame(source, top), [cursor.offsetBy(dx: x, dy: 0)])
+    }
+    var result: CGImage?
+    let session = try ScrollSession(first: frame(source, 0)) { result = $0 }
+    // The initial match is unobstructed. The pointer in the second frame
+    // moves into the shared band on the next scroll, even if it stays put.
+    for (top, x) in [(160, 0), (320, 0), (356, 80), (521, 15), (711, 42)] {
+      XCTAssertTrue(session.accept(sample(top, CGFloat(x))))
+      XCTAssertFalse(session.warning)
+      XCTAssertEqual(session.height, 400 + top)
+    }
+    XCTAssertTrue(session.accept(sample(711, 132)))
+    XCTAssertFalse(session.warning)
+    XCTAssertEqual(session.height, 1111)
+    session.finish(true)
+    XCTAssertEqual(result?.height, 1111)
+  }
+
+  func testSeamUsesCleanRowsAroundStationaryOverlay() throws {
+    let source = page()
+    let radius = CGRect(x: 300, y: 262, width: 15, height: 18)
+    // Sparse shadow pixels precede the solid shape. Two far-apart pixels
+    // on the first row are still part of the same compact patch.
+    let pointer = [
+      CGRect(x: 302, y: 260, width: 1, height: 1),
+      CGRect(x: 312, y: 260, width: 1, height: 1), radius,
+    ]
+    var join = try ScrollJoin(frame(source, 0))
+    for top in [150, 300, 450, 600] {
+      XCTAssertEqual(try join.append(overlay(frame(source, top), pointer)), .appended(150))
+    }
+    let area = CGRect(x: 0, y: 0, width: 400, height: 850)
+    XCTAssertEqual(
+      try Raster.encode(XCTUnwrap(join.output.cropping(to: area))),
+      try Raster.encode(XCTUnwrap(source.cropping(to: area))))
+  }
+
+  func testPointerDoesNotAuthorizeUnrelatedOrRepeatedContent() throws {
+    let cursor = CGRect(x: 230, y: 188, width: 16, height: 17)
+    let source = page()
+    var join = try ScrollJoin(overlay(frame(source, 320), [cursor]))
+    let distant = frame(source, 890)
+    let blank = overlay(distant, [CGRect(x: 0, y: 0, width: 400, height: 400)])
+    for bad in [distant, blank, frame(source, 160), overlay(frame(source, 440), [
+      CGRect(x: 20, y: 60, width: 120, height: 15)
+    ]), overlay(frame(source, 440), [
+      CGRect(x: 15, y: 50, width: 5, height: 6),
+      CGRect(x: 155, y: 115, width: 6, height: 7),
+      CGRect(x: 258, y: 161, width: 6, height: 8),
+    ])] {
+      XCTAssertEqual(try join.append(bad), .unmatched)
+      XCTAssertEqual(join.count, 1)
+    }
+    XCTAssertEqual(try join.append(frame(source, 440)), .appended(120))
+    let repeated = page(repeatEvery: 64)
+    var ambiguous = try ScrollJoin(overlay(frame(repeated, 0), [cursor]))
+    XCTAssertEqual(try ambiguous.append(overlay(frame(repeated, 85), [cursor])), .unmatched)
+  }
+
   func testScrollingPixelsGapReverseRepeatAndCap() throws {
     let page = page()
     var join = try ScrollJoin(frame(page, 0))

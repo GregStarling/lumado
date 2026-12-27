@@ -31,52 +31,111 @@ private struct Stripes {
       UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: stride * height))
   }
 
-  // Similar rows can differ by only one digit. Verify full-resolution
-  // pixels before accepting an offset. Ignore only the scrollbar gutter.
-  private func agrees(_ next: Stripes, shift: Int, trim: Int) -> Bool {
-    guard let a = native.data, let b = next.native.data else { return false }
-    let bytes = native.bytesPerRow
-    let length = (native.width - min(20, native.width / 30)) * 4
-    var y = trim
-    while y < height - trim - shift {
-      if memcmp(a.advanced(by: (y + shift) * bytes), b.advanced(by: y * bytes), length) != 0 {
-        return false
-      }
-      y += 1
+  // ScreenCaptureKit hides the system cursor, but a pointer drawn by an app
+  // can still cover content. After alignment it can appear in two places.
+  // Track compact patches, not an average error that could hide changed
+  // digits in a whole column of otherwise identical table rows.
+  private struct Patch {
+    var left: Int
+    var right: Int
+    let top: Int
+    var bottom: Int
+
+    mutating func include(x: Int, y: Int, side: Int) -> Bool {
+      guard y <= bottom + 3,
+        y - top < side, max(right, x) - min(left, x) < side
+      else { return false }
+      left = min(left, x)
+      right = max(right, x)
+      bottom = y
+      return true
     }
-    return true
   }
 
-  func displacement(to next: Stripes) -> Int? {
+  private func seam(_ next: Stripes, shift: Int, trim: Int) -> Int? {
+    guard let a = native.data, let b = next.native.data else { return nil }
+    let width = native.width - min(20, native.width / 30)
+    let bytes = native.bytesPerRow
+    let band = height - 2 * trim - shift
+    let side = min(64, width / 10, height / 10)
+    var patches = [Patch]()
+    var oldEdges = 0
+    var newEdges = 0
+    var remainingPixels = width * band / 50
+    var remainingRows = band / 4
+    for y in trim..<(trim + band) {
+      let old = a.advanced(by: (y + shift) * bytes)
+      let new = b.advanced(by: y * bytes)
+      if memcmp(old, new, width * 4) == 0 { continue }
+      remainingRows -= 1
+      guard remainingRows >= 0 else { return nil }
+      let lhs = old.assumingMemoryBound(to: UInt32.self)
+      let rhs = new.assumingMemoryBound(to: UInt32.self)
+      let oldAtNewRow = a.advanced(by: y * bytes).assumingMemoryBound(to: UInt32.self)
+      let newAtOldRow = b.advanced(by: (y + shift) * bytes).assumingMemoryBound(to: UInt32.self)
+      for x in 0..<width where lhs[x] != rhs[x] {
+        // Edges that stay at the same screen position across both samples
+        // suggest a fixed overlay. Prefer the other frame at those rows.
+        if x > 0 && shift != 0 {
+          if lhs[x] != lhs[x - 1], lhs[x] == newAtOldRow[x] { oldEdges += 1 }
+          if rhs[x] != rhs[x - 1], rhs[x] == oldAtNewRow[x] { newEdges += 1 }
+        }
+        remainingPixels -= 1
+        guard remainingPixels >= 0 else { return nil }
+        if !patches.isEmpty, patches[0].include(x: x, y: y, side: side) { continue }
+        if patches.count == 2 {
+          guard patches[1].include(x: x, y: y, side: side) else { return nil }
+        } else {
+          patches.append(Patch(left: x, right: x, top: y, bottom: y))
+        }
+      }
+    }
+    // Cut wholly before or after the changes. Keep the middle seam when
+    // the overlap is exact. Both choices stay inside the verified band.
+    let middle = (height - shift + 1) / 2
+    guard let first = patches.first else { return middle }
+    let before = first.top
+    let after = (patches.map { $0.bottom }.max() ?? first.bottom) + 1
+    if oldEdges == newEdges { return middle - before < after - middle ? before : after }
+    return oldEdges > newEdges ? before : after
+  }
+
+  func alignment(to next: Stripes) -> (shift: Int, seam: Int)? {
     let trim = height / 10
     let limit = height * 3 / 5
     let columns = stride - 8
-    var match: Int?
-    if agrees(next, shift: 0, trim: 0) { return 0 }
-    // Compare across the whole common band. Reject early once even the
-    // best possible remaining match would be outside our noise budget.
+    var match: (shift: Int, seam: Int)?
+    if seam(next, shift: 0, trim: 0) != nil { return (0, 0) }
+    // A pointer can spoil several samples. Require matching detail in
+    // unaffected rows, then verify every native row in the common band.
     for delta in 1...limit {
       let end = height - trim - delta
       let step = max(1, (end - trim) / 88)
-      let count = (end - trim + step - 1) / step * columns
-      var mismatch = 0
+      let samples = (end - trim + step - 1) / step
+      var remaining = (samples + 3) / 4
       var detail = 0
       var row = trim
-      let threshold = count
-      while row < end && mismatch <= threshold {
+      while row < end && remaining >= 0 {
         let a = (row + delta) * stride
         let b = row * stride
+        var edges = 0
         for col in 3..<(stride - 5) {
           let value = Int(rows[a + col])
-          mismatch += abs(value - Int(next.rows[b + col]))
-          detail += abs(value - Int(rows[a + col - stride]))
+          if value != Int(next.rows[b + col]) {
+            remaining -= 1
+            edges = 0
+            break
+          }
+          edges += abs(value - Int(rows[a + col - stride]))
         }
+        detail += edges
         row += step
       }
-      guard mismatch <= threshold, detail > count / 10, agrees(next, shift: delta, trim: trim)
+      guard remaining >= 0, detail > samples * columns / 10,
+        let cut = seam(next, shift: delta, trim: trim)
       else { continue }
       if match != nil { return nil }
-      match = delta
+      match = (delta, cut)
     }
     return match
   }
@@ -103,7 +162,7 @@ struct ScrollJoin {
   mutating func append(_ frame: CGImage) throws -> Change {
     guard image.width == frame.width, last.height == frame.height else { return .unmatched }
     let next = try Stripes(frame)
-    guard let shift = last.displacement(to: next) else { return .unmatched }
+    guard let (shift, cut) = last.alignment(to: next) else { return .unmatched }
     guard shift > 0 else { return .unchanged }
     let h = image.height + shift
     let w = image.width
@@ -116,10 +175,9 @@ struct ScrollJoin {
     else {
       throw Problem("Glint ran out of room for another section.")
     }
-    // Cut in the middle of the match to discard both fixed edges.
     c.interpolationQuality = .none
     c.draw(image, in: CGRect(x: 0, y: shift, width: w, height: image.height))
-    c.clip(to: CGRect(x: 0, y: 0, width: w, height: (frame.height + shift) / 2))
+    c.clip(to: CGRect(x: 0, y: 0, width: w, height: frame.height - cut))
     c.draw(frame, in: CGRect(x: 0, y: 0, width: w, height: frame.height))
     guard let result = c.makeImage() else { throw Problem("Couldn’t join this section.") }
     image = result

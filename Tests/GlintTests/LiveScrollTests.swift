@@ -7,6 +7,14 @@
   /// This test cannot select a display or another application's window.
   final class LiveScrollTests: XCTestCase {
     @MainActor func testScrollOwnWindowOnly() async throws {
+      try await runScroll(withPointer: false)
+    }
+
+    @MainActor func testScrollSessionWithDrawnPointer() async throws {
+      try await runScroll(withPointer: true)
+    }
+
+    @MainActor private func runScroll(withPointer: Bool) async throws {
       NSApplication.shared.setActivationPolicy(.prohibited)
       guard CGPreflightScreenCaptureAccess() else {
         throw Problem("Already authorized host required.")
@@ -42,7 +50,18 @@
         content.addSubview(label)
       }
       view.documentView = content
-      window.contentView = view
+      let container = NSView(frame: view.frame)
+      container.addSubview(view)
+      if withPointer {
+        let pointer = NSView(frame: CGRect(x: 510, y: 121, width: 18, height: 18))
+        pointer.wantsLayer = true
+        pointer.layer?.backgroundColor = NSColor.black.cgColor
+        pointer.layer?.cornerRadius = 9
+        pointer.layer?.borderColor = NSColor.white.cgColor
+        pointer.layer?.borderWidth = 2
+        container.addSubview(pointer)
+      }
+      window.contentView = container
       window.order(.below, relativeTo: 0)
       defer { window.orderOut(nil) }
       let capture = Screenshot(s)
@@ -61,13 +80,36 @@
           SCContentFilter(desktopIndependentWindow: target), points: size)
       }
       let first = try await sample(0)
-      var join = try ScrollJoin(first)
-      for offset in [200, 400, 600, 800] {
-        let moved = try await sample(offset)
-        XCTAssertEqual(try join.append(moved), .appended(first.height / 2))
+      let output: CGImage
+      if withPointer {
+        // Exercise the real sample timer and last-frame check without
+        // showing controls, touching the desktop or using the live library.
+        var result: CGImage?
+        var position = 0
+        let session = try ScrollSession(first: first) { result = $0 }
+        defer { session.finish(false) }
+        session.start {
+          position += 200
+          guard position <= 800 else { throw Problem("Expected to finish at the last frame.") }
+          let frame = try await sample(position)
+          if position == 800 { session.requestFinish() }
+          return frame
+        }
+        for _ in 0..<200 where result == nil && !session.warning {
+          try await Task.sleep(for: .milliseconds(50))
+        }
+        output = try XCTUnwrap(result, session.status)
+        XCTAssertEqual(position, 800)
+      } else {
+        var join = try ScrollJoin(first)
+        for offset in [200, 400, 600, 800] {
+          let moved = try await sample(offset)
+          XCTAssertEqual(try join.append(moved), .appended(first.height / 2))
+        }
+        output = join.output
       }
-      XCTAssertEqual(join.output.height, first.height * 3)
-      s.add(join.output, title: "Scrolling screenshot", showPreview: false)
+      XCTAssertEqual(output.height, first.height * 3)
+      s.add(output, title: "Scrolling screenshot", showPreview: false)
       let item = try XCTUnwrap(s.current)
       await s.indexingJobs[item.id]?.value
       let text = try XCTUnwrap(s.current?.text)
@@ -75,11 +117,12 @@
         text.contains("Section 1 ") && text.contains("Section 24 "), String(text.prefix(200)))
       XCTAssertEqual(s.items.count, 1)
       print(
-        "SCROLL window-only \(first.width)x\(first.height) x5 → \(join.output.width)x\(join.output.height) local editable PNG"
+        "SCROLL window-only pointer=\(withPointer) \(first.width)x\(first.height) x5 → \(output.width)x\(output.height) local editable PNG"
       )
       if let folder = ProcessInfo.processInfo.environment["GLINT_SCROLL_FIXTURES"] {
-        try Raster.encode(join.output).write(
-          to: URL(fileURLWithPath: folder).appendingPathComponent("Scroll.png"))
+        let filename = withPointer ? "ScrollPointer.png" : "Scroll.png"
+        try Raster.encode(output).write(
+          to: URL(fileURLWithPath: folder).appendingPathComponent(filename))
       }
     }
   }

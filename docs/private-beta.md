@@ -2,11 +2,17 @@
 
 ## What to give a tester
 
-Share just the notarized Glint-1.0-RC5.dmg with someone who has macOS 15 or later. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
+After confirming both Apple tickets, share only Glint-1.0-RC5-build8.dmg with someone who has macOS 15 or later. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
 
 Quit any other Glint first. Drag Glint to Applications and open it there. Use **Set up screen access** if prompted. Mic and camera are optional. No account is required. Use Copy or Save for the local trial. Creating web links requires a configured destination. For this build, deliver upgrades manually, with Glint closed, using a newer signed app from the same team. If Gatekeeper blocks installation, record the message and stop.
 
-## RC5 record
+## RC5 build 8 · scrolling correction
+
+Build 7 stopped at 1,967 px on the live Chrome test. Build 8 permits up to two compact areas of change in the verified overlap, checks the other pixels at full resolution and chooses a seam outside those areas. A pointer drawn over the page may still be visible. Keep the selection unobstructed while scrolling. Glint captures the display area, including other apps that cover it. For a marked loss of overlap, return to the last match and take a smaller step.
+
+The [verification record](verification.md) distinguishes window capture and replay from the outstanding native check. Retain the previous installer for rollback.
+
+## RC5 build 7 record
 
 Apple accepted the signed universal app and the disk image separately on December 27, 2026. Both tickets were stapled and validated. The executable is 1.0.0-rc.5, build 7. The tested archive comes from `8a4b586e6f2928fe69946237b70b84016b99cc2d`. The bundled source and guide use `93961133269df3570a8ee037355e433998ffe648`, which changes documentation and disk image packaging only.
 
