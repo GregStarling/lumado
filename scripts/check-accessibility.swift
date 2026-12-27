@@ -76,14 +76,20 @@ func check(_ required: [String], press label: String? = nil) throws {
   }
 }
 do {
+  try check(["Screenshot", "Annotate", "Record", "GIF", "Window", "Full Screen", "Open library"])
   try check(
     [
-      "Search captures", "Choose a file…", "Select a region", "Try a sample", "Capture options",
-      "Settings", "Uploads", "Record",
+      "Search captures", "Choose a file…", "Select a region", "Try a sample", "Capture region",
+      "Capture window", "Capture display", "Record screen or GIF",
+      "Settings", "Uploads", "Paste",
     ], press: "Try a sample")
   try check(
-    ["Image markup canvas", "Share", "Compare with previous version", "Save as…", "Redact (X)"],
+    [
+      "Image markup canvas", "Share", "Compare with previous version", "Save as…", "Redact (X)",
+      "Capture region", "Capture window", "Capture display", "Record screen or GIF",
+    ],
     press: "Compare with previous version")
+  try check(["Copy image", "Open Sample · Studio · v2"])
   try check(["Version 1", "Version 2"], press: "Compare with previous version")
   try check(["Image markup canvas", "Share"])
   finish()

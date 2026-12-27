@@ -34,7 +34,8 @@ extension Region {
     case area(Region?, Capture?)
     case full, window
   }
-  func take(_ target: Target) {
+  enum SelectionMode { case region, screenshot, annotate }
+  func take(_ target: Target, mode: SelectionMode = .region) {
     guard !busy else { return }
     busy = true
     Task {
@@ -63,7 +64,7 @@ extension Region {
             }
           }
           guard !frames.isEmpty else { throw Problem("No displays available.") }
-          show(frames)
+          show(frames, mode: mode)
         case .full:
           let mouse = NSEvent.mouseLocation
           let id = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.glintID
@@ -127,7 +128,15 @@ extension Region {
     config.height = Int(points.height * scale)
     return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
   }
-  func show(_ frames: [(NSScreen, CGImage)]) {
+  func saveSelection(_ image: CGImage, region: Region, mode: SelectionMode) throws {
+    let previous = s.selected
+    s.add(try region.crop(image), region: region, showPreview: mode != .annotate)
+    if mode == .annotate && s.selected != previous {
+      s.tool = .arrow
+      s.onOpen()
+    }
+  }
+  func show(_ frames: [(NSScreen, CGImage)], mode: SelectionMode = .region) {
     dismiss()
     NSApp.activate(ignoringOtherApps: true)
     for (screen, image) in frames {
@@ -139,12 +148,13 @@ extension Region {
       panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
       let selector = RegionPicker(
         frame: NSRect(origin: .zero, size: screen.frame.size), image: image)
+      selector.clickForDisplay = mode != .region
       let id = screen.glintID
       selector.finish = { [weak self] rect in
         self?.dismiss()
         guard let rect, let self else { return }
         let region = Region(display: id, rect: rect)
-        do { s.add(try region.crop(image), region: region) } catch {
+        do { try saveSelection(image, region: region, mode: mode) } catch {
           s.failure = error.localizedDescription
           s.onOpen()
         }
@@ -165,6 +175,13 @@ final class RegionWindow: NSWindow { override var canBecomeKey: Bool { true } }
 final class RegionPicker: NSView {
   let image: CGImage
   private var keyboardSelection = false
+  var clickForDisplay = false {
+    didSet {
+      setAccessibilityHelp(
+        (clickForDisplay ? "Click for the full display or drag to select. " : "")
+          + Keyboard.selectionHelp)
+    }
+  }
   var anchor: CGPoint?
   var point = CGPoint.zero
   var finish: ((CGRect?) -> Void)?
@@ -197,6 +214,20 @@ final class RegionPicker: NSView {
       ctx.restoreGState()
       NSColor.white.setStroke()
       NSBezierPath(rect: selection).stroke()
+    }
+    if clickForDisplay && anchor == nil {
+      let help = "Drag to select   ·   Click for full screen   ·   Esc to cancel" as NSString
+      let attributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor.white,
+      ]
+      let size = help.size(withAttributes: attributes)
+      let origin = CGPoint(x: bounds.midX - size.width / 2, y: bounds.maxY - 80)
+      NSColor.black.withAlphaComponent(0.84).setFill()
+      NSBezierPath(
+        roundedRect: CGRect(origin: origin, size: size).insetBy(dx: -15, dy: -10),
+        xRadius: 12, yRadius: 12
+      ).fill()
+      help.draw(at: origin, withAttributes: attributes)
     }
     let sx = CGFloat(image.width) / bounds.width
     let sy = CGFloat(image.height) / bounds.height
@@ -244,6 +275,10 @@ final class RegionPicker: NSView {
   override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
   override func mouseUp(with event: NSEvent) {
     mouseMoved(with: event)
+    if clickForDisplay && !keyboardSelection && anchor == point && event.clickCount == 1 {
+      finish?(unitSquare)
+      return
+    }
     confirm()
   }
   private func confirm() {

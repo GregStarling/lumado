@@ -1,22 +1,29 @@
-# Glint 1.0 RC 1 verification
+# Glint 1.0 RC 2 verification
 
 **Local testing is ready. Public distribution is pending.** The universal app is ad hoc signed and has no live updater feed. The source includes the self-hosted server. No changes were pushed, no public server was deployed and no external accounts were used.
 
 Tests ran on December 27, 2026 on an Apple silicon Mac with macOS 26.5.2 and Xcode 26.6. The measurements below describe this machine under the recorded workloads. They are not service guarantees.
 
-## What needs a Mac user
+## RC 2 Quick Capture
 
-From the checkout, run `open .build/Glint.app` after building. Open [the offline Mac check](mac-check.html) in a browser on a clean desktop. It includes two sample states for recapture and a 45-second pulse with a matching click. It makes no network requests and never records anything. Only Glint handles capture. Keep the recordings private.
+- The installed app opened Quick Capture on launch. The Dock kept the app after quit, relaunched it from Applications and brought Quick Capture back after the last window closed. The other Dock pins stayed in order. Right-clicking the running app showed eight Glint commands.
+- The menu bar popover exposed Screenshot, Annotate, Record, GIF, Window, Full Screen, Paste, Open library and Settings. Selecting Record from the popover dismissed it and opened video setup. The Dock window opened both video and GIF setup with the correct controls. No recording was started during these checks.
+- The default suite passed 41 Mac tests and 8 server tests with PostgreSQL and disk, the Chromium round trip, 60 accessibility scans and the viewer recovery checks. Tests used synthetic images for click versus drag, the region-only shortcut, cancel and opening the editor directly. A synthetic login event tested the launch decision. The optional live Mac, S3 and desktop loopback integrations were not repeated for this change.
+- The packaged accessibility walkthrough and signed local Sparkle probe passed. All 101 files and links in the extracted ZIP matched the installed bundle. The extracted app passed strict signature verification and rendered all seven sample views, including Quick Capture empty, populated and in dark mode. Both architectures are present in Glint, Sparkle and the media helper. Only Apple silicon was exercised.
 
-| Remaining check | What has passed | What remains |
+## Live Mac checks
+
+Open Glint from the Dock or Applications and use [the offline Mac check](mac-check.html) on a clean desktop. This page supplies sample artwork and a timed sound cue. Only Glint needs access to the screen and recording devices.
+
+| Workflow | Confirmed on RC 1 | What to check on the installed build |
 | --- | --- | --- |
-| C-1 Capture workflows | Real window capture of a Glint-owned panel, recapture and previous-version preservation, mouse and keyboard selection, exact Retina crops, registered shortcut callback, private drop and paste inputs. | Confirm the window chooser, full display and region pixels on an ordinary desktop, preview actions, physical shortcuts, menu bar drop and clipboard. Try a second display if available. |
-| C-5 macOS integration | Denied access simulation with repeated requests, actual disposable Keychain add/read/change/remove, local signed update discovery and archive check. | Check Glint’s own permission prompt, denial, approval and revocation. Enable login startup and check it at the next normal restart. Public distribution separately requires an authorized signing and update setup. |
-| C-6 Live recording | ScreenCaptureKit wrote real H.264 video from an animated test window. Synthetic dual-audio cues, two pause boundaries, recovery, trimming and GIF finish/cancel checks passed. | Record about 15 seconds with System and Microphone enabled, pause twice and check playback. Include the optional camera bubble to confirm camera placement and lip sync. |
+| Capture | The user verified region, window and display shortcuts and library results. | Approve Screen Recording for this local build. Click Screenshot and drag over the sample, then try click for full display and Annotate. |
+| macOS | The user confirmed Open at login was enabled. Repeated denial was tested in simulation. | On first inspection after installation, Glint showed Open at login off and screen access required. Check the setting in the gear menu, then confirm startup at a normal login. Real permission denial and revocation are still unverified. |
+| Recording | The user verified recording and playback with both sound sources, camera and two pauses. | The new copy reported microphone and camera access would be requested when needed. Live recording was not repeated. The measured sync figures below use synthetic cues. |
 
-The isolated display experiment used an explicit allowlist containing only a test window. All three attempts failed the expected pixel check, even though the image dimensions were correct. The production display path uses a different filter that would include the user's desktop. It was deliberately left for a controlled live check. This is an unresolved result, neither a pass nor proof that ordinary display capture is broken.
+An earlier display test restricted to an explicit window allowlist failed its pixel check in three attempts. Ordinary display capture with the production filter was later confirmed by the user. The isolated diagnostic remains unresolved. No personal media was inspected.
 
-## Results
+## RC 1 results
 
 | Check | Observed |
 | --- | --- |

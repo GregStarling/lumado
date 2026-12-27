@@ -55,6 +55,23 @@ enum Fixture {
       try rep.representation(using: .png, properties: [:])!.write(
         to: url.appendingPathComponent(name + ".png"))
     }
+    let recorder = RecordingController(directory: temp) { _ in }
+    func quick(_ name: String, dark: Bool = false) throws {
+      let view = NSHostingView(
+        rootView: QuickCapture(studio: s, recorder: recorder, perform: { _ in }))
+      let panel = NSWindow(
+        contentRect: CGRect(x: 0, y: 0, width: 408, height: 510),
+        styleMask: .borderless, backing: .buffered, defer: false)
+      panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      panel.contentView = view
+      RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+      view.layoutSubtreeIfNeeded()
+      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: rep)
+      try rep.representation(using: .png, properties: [:])!.write(
+        to: url.appendingPathComponent(name + ".png"))
+    }
+    try quick("QuickEmpty")
     try snap("Empty")
     s.add(card(), title: "Navigation", showPreview: false)
     s.add(card(palette: 1), title: "Cover study", showPreview: false)
@@ -69,6 +86,8 @@ enum Fixture {
           kind: .rectangle, points: [CGPoint(x: 0.363, y: 0.25), CGPoint(x: 0.637, y: 0.367)],
           width: 8)
       ]))
+    try quick("QuickCapture")
+    try quick("QuickDark", dark: true)
     try snap("Editor")
     try snap("Compact", width: 820, dark: true)
     s.comparing = true

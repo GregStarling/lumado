@@ -31,6 +31,14 @@ import SwiftUI
         withExtendedLifetime(delegate) {
           if accessibility {
             let window = delegate.window!
+            let fixture = NSHostingController(
+              rootView: QuickCapture(studio: delegate.studio, recorder: delegate.recorder) { _ in })
+            let panel = NSWindow(contentViewController: fixture)
+            panel.title = "Glint · Quick Capture"
+            panel.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+            panel.ignoresMouseEvents = true
+            panel.order(.below, relativeTo: 0)
+            defer { panel.orderOut(nil) }
             window.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
             window.ignoresMouseEvents = true
             window.order(.below, relativeTo: 0)
@@ -59,7 +67,7 @@ import SwiftUI
       return
     }
     app.delegate = delegate
-    app.setActivationPolicy(.accessory)
+    app.setActivationPolicy(.regular)
     withExtendedLifetime(delegate) { app.run() }
   }
 }
@@ -82,18 +90,32 @@ import SwiftUI
   var shortcuts: Shortcuts!
   var status: NSStatusItem!
   var window: NSWindow!
+  var launcher: NSWindow?
+  let quickPopover = NSPopover()
+  private var statusMenu: NSMenu?
   var prefs: NSWindow?
   var flyout: NSPanel?
   var pins = [NSPanel]()
   #if canImport(Sparkle)
     var updater: SPUStandardUpdaterController?
   #endif
+  // A click in Finder or the Dock should always show Quick Capture, even after
+  // onboarding. A login-item launch can stay in the background.
+  static func isLoginLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
+    guard let event, event.eventID == kAEOpenApplication else { return false }
+    return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
+      == keyAELaunchedAsLogInItem
+      || event.attributeDescriptor(forKeyword: keyAELaunchedAsLogInItem) != nil
+  }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    let loginLaunch = Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent)
     do {
       let root = try FileManager.default.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appendingPathComponent("Glint")
       try bootstrap(at: root)
+      if !loginLaunch { showLauncher() }
+      recorder.offerRecovery()
     } catch {
       NSAlert(error: error).runModal()
       NSApp.terminate(nil)
@@ -160,11 +182,6 @@ import SwiftUI
       }
     #endif
     menus()
-    if !UserDefaults.standard.bool(forKey: "welcomed") {
-      open()
-      UserDefaults.standard.set(true, forKey: "welcomed")
-    }
-    recorder.offerRecovery()
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if recorder?.deferQuit() == true { return .terminateLater }
@@ -172,20 +189,104 @@ import SwiftUI
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    open()
+    if studio != nil { showLauncher() }
     return true
   }
   func application(_ sender: NSApplication, open urls: [URL]) { urls.forEach { studio.ingest($0) } }
+  private func quickView() -> QuickCapture {
+    QuickCapture(studio: studio, recorder: recorder) { [weak self] action in
+      self?.performQuickAction(action)
+    }
+  }
+  func makeLauncher() -> NSWindow {
+    let result = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 408, height: 510),
+      styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+    result.title = "Glint · Quick Capture"
+    result.isReleasedWhenClosed = false
+    result.contentView = NSHostingView(rootView: quickView())
+    result.collectionBehavior = [.moveToActiveSpace]
+    result.center()
+    return result
+  }
+  func showLauncher() {
+    quickPopover.close()
+    if launcher == nil {
+      launcher = makeLauncher()
+      launcher?.setFrameAutosaveName("Glint Quick Capture")
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    if launcher?.isMiniaturized == true { launcher?.deminiaturize(nil) }
+    launcher?.makeKeyAndOrderFront(nil)
+  }
+  private func hideLauncher() {
+    quickPopover.close()
+    launcher?.orderOut(nil)
+  }
+  @objc func showQuickPopover(_ sender: NSStatusBarButton) {
+    if quickPopover.isShown {
+      quickPopover.close()
+      return
+    }
+    if NSApp.currentEvent?.type == .rightMouseUp
+      || NSApp.currentEvent?.modifierFlags.contains(.control) == true
+    {
+      statusMenu?.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+      return
+    }
+    launcher?.orderOut(nil)
+    quickPopover.behavior = .transient
+    quickPopover.animates = false
+    quickPopover.contentViewController = NSHostingController(rootView: quickView())
+    quickPopover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+    if !quickPopover.isShown { showLauncher() }
+  }
+  func performQuickAction(_ action: QuickCapture.Action) {
+    hideLauncher()
+    switch action {
+    case .screenshot, .annotate:
+      flyout?.orderOut(nil)
+      capturer.take(.area(nil, nil), mode: action == .annotate ? .annotate : .screenshot)
+    case .window: shoot(.window)
+    case .display: shoot(.full)
+    case .video, .gif:
+      if recorder.phase == .setup { recorder.options.gif = action == .gif }
+      record()
+    case .stop: recorder.stop()
+    case .launcher: showLauncher()
+    case .library: open()
+    case .settings: settings()
+    case .uploads: performCommand(7)
+    case .sharing: performCommand(6)
+    case .paste: studio.paste()
+    case .importFile: choose()
+    case .quit: NSApp.terminate(nil)
+    case .open(let item):
+      if item.id != studio.selected { studio.select(item) }
+      studio.comparing = false
+      open()
+    case .save(let item):
+      NSApp.activate(ignoringOtherApps: true)
+      studio.save(item)
+    case .share(let item): studio.share(item)
+    case .recapture(let item):
+      if let region = item.region { shoot(.area(region, item)) }
+    }
+  }
   func open() {
+    hideLauncher()
     flyout?.orderOut(nil)
     NSApp.activate(ignoringOtherApps: true)
+    if window.isMiniaturized { window.deminiaturize(nil) }
     window.makeKeyAndOrderFront(nil)
   }
   func shoot(_ target: Screenshot.Target) {
+    hideLauncher()
     flyout?.orderOut(nil)
     capturer.take(target)
   }
   @objc func record() {
+    hideLauncher()
     NSApp.activate(ignoringOtherApps: true)
     recorder.show()
   }
@@ -254,12 +355,41 @@ import SwiftUI
     drop.handle = { [weak self] pb in self?.studio.paste(pb) }
     return drop
   }
+  // Dock shortcuts and the Capture menu use the same actions as the launcher.
+  @objc func dispatchQuickAction(_ sender: NSMenuItem) {
+    if let action = sender.representedObject as? QuickCapture.Action {
+      performQuickAction(action)
+    }
+  }
+  func quickMenu() -> NSMenu {
+    let menu = NSMenu(title: "Capture")
+    var entries: [(QuickCapture.Action, String)] = [
+      (.launcher, "Quick Capture"), (.library, "Open Library"), (.screenshot, "Screenshot"),
+      (.annotate, "Annotate"), (.window, "Capture Window"), (.display, "Full Screen"),
+      (.video, "Record Video"), (.gif, "Record GIF"),
+    ]
+    if recorder?.phase == .recording || recorder?.phase == .paused {
+      entries.append((.stop, "Stop Recording"))
+    }
+    for (action, name) in entries {
+      if action == .screenshot || action == .video { menu.addItem(.separator()) }
+      let item = menu.addItem(
+        withTitle: name, action: #selector(dispatchQuickAction(_:)), keyEquivalent: "")
+      item.representedObject = action
+      item.target = self
+    }
+    return menu
+  }
+  func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { quickMenu() }
   func menus() {
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     if let button = status.button {
       button.image = NSImage(
         systemSymbolName: "viewfinder.circle.fill", accessibilityDescription: "Glint")
-      button.toolTip = "Glint"
+      button.toolTip = "Glint · Quick Capture"
+      button.target = self
+      button.action = #selector(showQuickPopover(_:))
+      button.sendAction(on: [.leftMouseUp, .rightMouseUp])
       button.addSubview(dropTarget(frame: button.bounds))
     }
     let menu = NSMenu()
@@ -279,12 +409,13 @@ import SwiftUI
     menu.addItem(
       withTitle: "Quit Glint", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     menu.delegate = self
-    status.menu = menu
+    statusMenu = menu
     let main = NSMenu()
     let app = NSMenu(title: "Glint")
     let edit = NSMenu(title: "Edit")
     main.addItem(withTitle: "Glint", action: nil, keyEquivalent: "").submenu = app
     main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+    main.addItem(withTitle: "Capture", action: nil, keyEquivalent: "").submenu = quickMenu()
     app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target =
       self
     app.addItem(withTitle: "Import…", action: #selector(choose), keyEquivalent: "o").target = self

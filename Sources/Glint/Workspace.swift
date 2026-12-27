@@ -4,6 +4,12 @@ import UniformTypeIdentifiers
 
 extension Color {
   static let glint = Color(red: 0.03, green: 0.44, blue: 0.43)
+  static let glintAccent = Color(
+    nsColor: NSColor(name: nil) { appearance in
+      appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 0.32, green: 0.84, blue: 0.77, alpha: 1)
+        : NSColor(srgbRed: 0.03, green: 0.44, blue: 0.43, alpha: 1)
+    })
 }
 struct PrimaryAction: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
@@ -62,7 +68,7 @@ struct Workspace: View {
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .background(Color(nsColor: .windowBackgroundColor))
-    .tint(.glint)
+    .tint(.glintAccent)
     .overlay {
       if hovered {
         RoundedRectangle(cornerRadius: 12).stroke(Color.glint, lineWidth: 4).allowsHitTesting(false)
@@ -98,15 +104,48 @@ struct Workspace: View {
     }
     .background(Button("") { search = true }.keyboardShortcut("f").hidden())
   }
+  private func captureButton(
+    _ title: String, _ symbol: String, _ description: String,
+    primary: Bool = false, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      VStack(spacing: 5) {
+        Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 20)
+          .foregroundStyle(primary ? Color.white : Color.glintAccent)
+        Text(title).font(.system(size: 12, weight: .semibold))
+      }
+      .frame(maxWidth: .infinity).frame(height: 54)
+      .foregroundStyle(primary ? Color.white : Color.primary)
+      .background(
+        primary ? Color.glint : Color(nsColor: .controlBackgroundColor),
+        in: RoundedRectangle(cornerRadius: 9)
+      )
+      .overlay(RoundedRectangle(cornerRadius: 9).stroke(.primary.opacity(0.09)))
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain).accessibilityLabel(description).help(description)
+  }
   var sidebar: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 8) {
         Image(systemName: "viewfinder.circle.fill").font(.system(size: 23)).foregroundStyle(
-          Color.glint)
+          Color.glintAccent)
         Text("Glint").font(.system(size: 19, weight: .semibold))
         Spacer()
         Glyph("square.and.arrow.down", "Import file") { s.onImport() }
       }.padding(.horizontal, 5)
+      VStack(spacing: 7) {
+        HStack(spacing: 7) {
+          captureButton("Region", "viewfinder", "Capture region", primary: true) {
+            s.onCapture(nil, nil)
+          }
+          captureButton("Window", "macwindow", "Capture window") { s.onWindow() }
+        }
+        HStack(spacing: 7) {
+          captureButton("Display", "display", "Capture display") { s.onFull() }
+          captureButton("Record", "record.circle", "Record screen or GIF") { s.onRecord() }
+        }
+      }
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         TextField("Search captures", text: $s.query).textFieldStyle(.plain).focused($search)
@@ -132,32 +171,14 @@ struct Workspace: View {
           }
         }
       }
-      HStack(spacing: 6) {
-        Button {
-          s.onCapture(nil, nil)
-        } label: {
-          Label("Capture", systemImage: "viewfinder").frame(maxWidth: .infinity)
-        }
-        .controlSize(.large).buttonStyle(PrimaryAction())
-        Menu {
-          Button("Select region") { s.onCapture(nil, nil) }
-          Button("Capture window") { s.onWindow() }
-          Button("Capture display") { s.onFull() }
-          Divider()
-          Button("Record screen or GIF") { s.onRecord() }
-          Button("Paste") { s.paste() }
-        } label: {
-          Image(systemName: "chevron.down")
-        }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Capture options")
-      }
       HStack {
         Glyph("gearshape", "Settings") { s.onSettings() }
         Glyph("arrow.up.circle", "Uploads") { s.onQueue() }
         Spacer()
         Button {
-          s.onRecord()
+          s.paste()
         } label: {
-          Label("Record", systemImage: "record.circle")
+          Label("Paste", systemImage: "doc.on.clipboard")
         }.buttonStyle(.plain)
       }.padding(.horizontal, 3)
     }.padding(12).background(Color.primary.opacity(0.035))
@@ -209,7 +230,7 @@ struct Workspace: View {
   var empty: some View {
     VStack(spacing: 17) {
       Image(systemName: "viewfinder").font(.system(size: 54, weight: .thin)).foregroundStyle(
-        Color.glint)
+        Color.glintAccent)
       Text("Your first capture").font(.system(size: 25, weight: .semibold))
       Text(
         "Select a region, paste an image, or drop a file here.\nYour library stays on this Mac until you share."

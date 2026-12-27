@@ -2,7 +2,19 @@
 
 Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**1.0 release candidate 1 · macOS 15 or newer.** This local build uses an ad hoc signature. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
+**1.0 release candidate 2 · macOS 15 or newer.** This local build uses an ad hoc signature. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
+
+## Quick Capture
+
+Open **Glint** from Applications or the Dock. While Glint is running, click the viewfinder in the menu bar to get the same controls beside your work. To keep Glint on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
+
+- **Screenshot** freezes the screen. Drag over part of it or click once to take that whole display. Right-click or press Escape to cancel. The floating preview lets you edit, copy, save, pin or share.
+- **Annotate** uses the same selection and opens the editor with the arrow ready. This skips the usual after-capture action.
+- **Record** and **GIF** open the recorder with that format selected. Choose the display and area, then start when ready.
+- **Window** offers a window chooser. **Full Screen** captures the display under the pointer immediately. **Paste** imports an image or file.
+- Search or open a recent capture, copy it, or share it. The link icon copies an existing shared link. Choose **Open library** for the full history and editor. Drop files on the panel or use **Import file**.
+
+The first time you capture, allow Glint under **System Settings → Privacy & Security → Screen & System Audio Recording**. Reopen Glint when prompted. A local ad hoc rebuild or move can require approval again. Open the gear in Quick Capture to check access and **Open at login**.
 
 ## Build and open
 
@@ -10,20 +22,23 @@ Use a Mac with full Xcode selected, the macOS 15 or later SDK, developer command
 
 ```sh
 ./scripts/build-app.sh
-open .build/Glint.app
+open -R .build/Glint.app
 ```
+
+The second command reveals the app in Finder. Move it to Applications before opening it for everyday use. Quit any earlier copy first.
 
 The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources or binaries as appropriate. It compiles the media helper, builds the app for Apple silicon and Intel, applies an ad hoc signature, verifies the bundle, renders synthetic sample windows and creates `.build/Glint.zip`. Keep the checkout in a directory without spaces for the native dependency build. For a quick development build use `swift build`. Run the packaged app for permissions, recording and login item checks. A development build without a prepared Sparkle framework omits the updater.
 
-### First minute
+### Editing a capture
 
-1. Open the library. Choose **Try a sample** to see two local versions without granting device access. Click the split rectangle beside the title to compare them. Or drag in your own image.
-2. Choose an arrow, drag to draw, then use **⌘Z** to undo. Use the solid rectangle for opaque redaction. Blur and pixelation are visual effects. The original stays in the local library so that you can edit again.
-3. Click **Copy** to paste the flattened result into another app. Use **⌘S** to save it. Choose **…** for JPEG export, recognized text or **Add image revision**.
-4. When ready, select **Capture**. macOS may ask for screen recording permission. To change it later, open Glint Settings from the menu bar. The microphone and camera are optional.
-5. Select a region. Drag the floating preview into another app, or click it to edit. Open that version in history and click the viewfinder next to its title to recapture the same portion of that display. Each recapture starts without previous annotations. Review sensitive content before sharing.
+1. Click a recent image in Quick Capture. With an empty library, **Try a sample** creates two local versions without requesting device access. Click the split rectangle beside the title to compare them.
+2. Choose an arrow and drag to draw. Use the solid rectangle for opaque redaction. Blur and pixelation are visual effects. The original stays in the local library so that you can edit again.
+3. Click **Copy** to paste the flattened result into another app. Select **… → Save as…** for a PNG, or choose JPEG export, recognized text or **Add image revision**.
+4. For a capture with a saved region, choose the viewfinder beside its title to recapture the same portion of that display. Each recapture starts without previous annotations. Review sensitive content before sharing.
 
-Glint lives in the menu bar. Closing the library leaves shortcuts active. Select **Quit Glint** in the menu to exit.
+### Optional shortcuts
+
+Closing the windows leaves Glint running in the Dock and menu bar. Right-click the Dock icon for capture actions or choose **Quit Glint** from the app menu to exit.
 
 | Default shortcut | Action |
 | --- | --- |
