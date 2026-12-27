@@ -36,6 +36,30 @@ final class ScrollTests: XCTestCase {
     return context.makeImage()!
   }
 
+  func testPageDrawnArrowsAndRingsSurviveTheEntireJoin() throws {
+    let ctx = CGContext(
+      data: nil, width: 400, height: 1600, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.draw(page(), in: CGRect(x: 0, y: 0, width: 400, height: 1600))
+    // Baked-in artwork on the first frame, across a seam and in the final rows.
+    for y: CGFloat in [1550, 1200, 45] {
+      ctx.setLineWidth(3)
+      ctx.strokeEllipse(in: CGRect(x: 170, y: y - 24, width: 48, height: 48))
+      ctx.move(to: CGPoint(x: 185, y: y + 15))
+      ctx.addLine(to: CGPoint(x: 187, y: y - 14))
+      ctx.addLine(to: CGPoint(x: 194, y: y - 6))
+      ctx.addLine(to: CGPoint(x: 207, y: y - 7))
+      ctx.fillPath()
+    }
+    let source = try XCTUnwrap(ctx.makeImage())
+    var join = try ScrollJoin(frame(source, 0))
+    for top in stride(from: 150, through: 1200, by: 150) {
+      XCTAssertEqual(try join.append(frame(source, top)), .appended(150))
+    }
+    XCTAssertEqual(try Raster.encode(join.output), try Raster.encode(source))
+  }
+
   @MainActor func testScrollPastDrawnPointerAndFinish() throws {
     let source = page()
     let cursor = CGRect(x: 180, y: 270, width: 18, height: 19)

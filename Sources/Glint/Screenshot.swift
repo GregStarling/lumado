@@ -36,7 +36,30 @@ extension Region {
     case area(Region?, Capture?)
     case full, window
   }
-  enum SelectionMode { case region, screenshot, annotate, scroll }
+  enum SelectionMode {
+    case region, screenshot, annotate, scroll
+
+    // These two Skydive windows are separately composited on the display.
+    // showsCursor only controls the system cursor. Match the owner, layer
+    // and geometry so page graphics and unrelated windows remain visible.
+    func excludesPointer(owner: String?, layer: Int, frame: CGRect, display: CGRect) -> Bool {
+      guard self == .scroll, owner == "com.openai.sky.dive", frame.intersects(display) else {
+        return false
+      }
+      switch layer {
+      case 105: return frame.width <= 128 && frame.height <= 128  // Small arrow
+      case 106: return frame.contains(display)  // Full-screen pointer and click ring
+      default: return false
+      }
+    }
+
+    func catalog() async throws -> SCShareableContent {
+      // A pointer layer can be hidden while the user selects the region.
+      try await SCShareableContent.excludingDesktopWindows(
+        false, onScreenWindowsOnly: self != .scroll)
+    }
+  }
+
   func take(_ target: Target, mode: SelectionMode = .region) {
     if let scrolling {
       scrolling.bringForward()
@@ -50,8 +73,7 @@ extension Region {
         guard preflight() || request() else {
           throw Problem("Allow Screen Recording for Glint in System Settings, then reopen Glint.")
         }
-        let catalog = try await SCShareableContent.excludingDesktopWindows(
-          false, onScreenWindowsOnly: true)
+        let catalog = try await mode.catalog()
         switch target {
         case .area(let region?, let prior):
           guard let display = catalog.displays.first(where: { $0.displayID == region.display })
@@ -65,7 +87,7 @@ extension Region {
           var frames = [(NSScreen, CGImage)]()
           for screen in NSScreen.screens {
             if let display = catalog.displays.first(where: { $0.displayID == screen.glintID }) {
-              let img = try await frame(display, catalog: catalog)
+              let img = try await frame(display, catalog: catalog, mode: mode)
               frames.append((screen, img))
             }
           }
@@ -118,12 +140,27 @@ extension Region {
       }
     }
   }
-  func frame(_ display: SCDisplay, catalog: SCShareableContent) async throws -> CGImage {
+  static func displayFilter(
+    _ display: SCDisplay, catalog: SCShareableContent, mode: SelectionMode
+  ) -> SCContentFilter {
     let mine = catalog.applications.filter {
       $0.processID == ProcessInfo.processInfo.processIdentifier
     }
-    let filter = SCContentFilter(
-      display: display, excludingApplications: mine, exceptingWindows: [])
+    let pointers = catalog.windows.filter {
+      mode.excludesPointer(
+        owner: $0.owningApplication?.bundleIdentifier, layer: $0.windowLayer,
+        frame: $0.frame, display: display.frame)
+    }
+    // For an excluded-app filter, exceptions owned by other apps are
+    // excluded too. Never add one of Glint's own windows back.
+    return SCContentFilter(
+      display: display, excludingApplications: mine, exceptingWindows: pointers)
+  }
+
+  func frame(
+    _ display: SCDisplay, catalog: SCShareableContent, mode: SelectionMode = .region
+  ) async throws -> CGImage {
+    let filter = Self.displayFilter(display, catalog: catalog, mode: mode)
     return try await render(filter, points: display.frame.size)
   }
   func render(_ filter: SCContentFilter, points: CGSize) async throws -> CGImage {
@@ -152,26 +189,19 @@ extension Region {
       onScrollStart()
       let originalFrame = screen.frame
       let originalScale = screen.backingScaleFactor
-      var filter: SCContentFilter?
       session.show(on: screen, region: region) { [weak self] in
         guard let self, self.preflight(),
           let display = NSScreen.screens.first(where: { $0.glintID == region.display }),
           display.frame == originalFrame, display.backingScaleFactor == originalScale
         else { throw Problem("Display changed.") }
-        if filter == nil {
-          let content = try await SCShareableContent.excludingDesktopWindows(
-            false, onScreenWindowsOnly: true)
-          let mine = content.applications.filter {
-            $0.processID == ProcessInfo.processInfo.processIdentifier
-          }
-          guard let target = content.displays.first(where: { $0.displayID == region.display }),
-            !mine.isEmpty
-          else { throw Problem("Cannot exclude the controls.") }
-          filter = SCContentFilter(
-            display: target, excludingApplications: mine, exceptingWindows: [])
-        }
-        guard let filter else { throw Problem("Display unavailable.") }
-        let frame = try await self.render(filter, points: display.frame.size)
+        // Refresh window IDs for every sample, including the final read.
+        // A cursor helper can reappear or recreate a layer mid-scroll.
+        let content = try await SelectionMode.scroll.catalog()
+        guard let target = content.displays.first(where: { $0.displayID == region.display })
+        else { throw Problem("Display unavailable.") }
+        guard content.applications.contains(where: { $0.processID == getpid() })
+        else { throw Problem("Cannot exclude the controls.") }
+        let frame = try await self.frame(target, catalog: content, mode: .scroll)
         return try region.crop(frame)
       }
       return
