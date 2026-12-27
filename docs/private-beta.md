@@ -2,13 +2,27 @@
 
 ## What to give a tester
 
-After verifying both Apple tickets, share just Glint-1.0-RC5.dmg with someone who has macOS 15 or later. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
+Share just the notarized Glint-1.0-RC5.dmg with someone who has macOS 15 or later. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
 
 Quit any other Glint first. Drag Glint to Applications and open it there. Use **Set up screen access** if prompted. Mic and camera are optional. No account is required. Use Copy or Save for the local trial. Creating web links requires a configured destination. For this build, deliver upgrades manually, with Glint closed, using a newer signed app from the same team. If Gatekeeper blocks installation, record the message and stop.
 
+## RC5 record
+
+Apple accepted the signed universal app and the disk image separately on December 27, 2026. Both tickets were stapled and validated. The executable is 1.0.0-rc.5, build 7. The tested archive comes from `8a4b586e6f2928fe69946237b70b84016b99cc2d`. The bundled source and guide use `93961133269df3570a8ee037355e433998ffe648`, which changes documentation and disk image packaging only.
+
+| File | SHA-256 |
+| --- | --- |
+| Original locally signed Glint.zip | `338ed18b8d58fb66b999b538e7e4a4ba38c03ad77f165fd353f904e231403c28` |
+| Developer ID app ZIP submitted to Apple | `bf9de4809656671087080a57cbc89e038dd4e7b4aae62443e96bd6af1e77d147` |
+| Final stapled Glint-1.0-RC5.dmg | `4bc9ad2709eaf8f9bdd4b19743c0af6fcdb70e4aa442fd66a81f6f15148b11b6` |
+
+The final image passed Gatekeeper and disk verification. All 102 files and links in the app copied from the mounted image matched the signed bundle. That copy passed distribution checks after ejecting the image. The installed copy also matched, rendered all 18 sample views and launched Quick Capture with Scroll. The RC4 upgrade retained the library, preferences and Dock pin. Check screen access after upgrading. The setup guide is available from Quick Capture if macOS needs approval.
+
+Open **Beta Guide → scroll-check.html** or use the link in **Start Here.html**. Capture only the page content with **Scroll**, advancing about half a window at a time. Check for one copy of each section and each row from 101 through 106. Review the fictional email and phone number in section 04 before copying a flattened image. Check any redactions visually.
+
 ## RC4 record
 
-The executable comes from the universal RC4 archive built at `71d00497a16468edfb236b9bcbb74a1c35240e5a`. It retains version 1.0.0-rc.4 and build 6. The private beta is ready to share. No public release, hosted feedback collection or update feed was created.
+The executable comes from the universal RC4 archive built at `71d00497a16468edfb236b9bcbb74a1c35240e5a`. It retains version 1.0.0-rc.4 and build 6. RC5 supersedes this build. No public release, hosted feedback collection or update feed was created.
 
 | File | SHA-256 |
 | --- | --- |
@@ -54,6 +68,7 @@ mkdir "$testroot/volume" "$testroot/renders"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$testroot/volume" "$stage/Glint.dmg"
 test "$(readlink "$testroot/volume/Applications")" = /Applications
 node scripts/beta/check-guide.cjs "$testroot/volume/Beta Guide/Start Here.html"
+cmp docs/scroll-check.html "$testroot/volume/Beta Guide/scroll-check.html"
 (cd "$testroot/volume/Beta Guide/Source and licenses" && shasum -a 256 -c SHA256SUMS)
 ditto "$testroot/volume/Glint.app" "$testroot/Glint.app"
 hdiutil detach "$testroot/volume"

@@ -1,6 +1,6 @@
-# Glint 1.0 RC 4 verification
+# Glint 1.0 RC 5 verification
 
-**Private beta available.** The [RC4 disk image](private-beta.md) and its signed app both passed notarization and Gatekeeper. Delivery uses a manual download with no automatic update feed. The development archive and prior tests below predate signing.
+**Private beta available.** The [RC5 disk image](private-beta.md) and its signed app both passed notarization and Gatekeeper. Delivery uses a manual download with no automatic update feed. The installed RC5 app passed the local upgrade check. The [scrolling check](scroll-check.html) and [Mac checks](mac-check.html) cover interactive testing. Earlier build results are retained below for comparison.
 
 **Development archive.** The universal app is ad hoc signed and has no live updater feed. The source includes the self-hosted server. No changes were pushed, no public server was deployed and no external accounts were used.
 
