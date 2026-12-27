@@ -39,7 +39,12 @@ struct AccessState: Equatable {
 @MainActor final class MacAccess: ObservableObject {
   @Published private(set) var state: AccessState
   @Published private(set) var pending: MediaPermission?
-  @Published var message = ""
+  @Published private var unavailablePane: String?
+  var message: String {
+    guard let pane = unavailablePane else { return "" }
+    let name = pane == "ScreenCapture" ? "Screen & System Audio Recording" : pane
+    return "In System Settings, open Privacy & Security, then \(name)."
+  }
   private let read: () -> AccessState
   private let request: (AVMediaType) async -> Void
   private let open: (URL) -> Bool
@@ -59,18 +64,22 @@ struct AccessState: Equatable {
 
   func refresh() {
     let updated = read()
-    if state != updated { state = updated }
+    guard state != updated else { return }
+    if let pane = unavailablePane {
+      let changed = MediaPermission(rawValue: pane).map { state[$0] != updated[$0] }
+        ?? (state.screen != updated.screen)
+      if changed { unavailablePane = nil }
+    }
+    state = updated
   }
   func openPane(_ device: MediaPermission? = nil) {
     let key = device?.rawValue ?? "ScreenCapture"
     let address = "x-apple.systempreferences:com.apple.preference.security?Privacy_" + key
     guard let url = URL(string: address), open(url) else {
-      message =
-        "In System Settings, open Privacy & Security, then "
-        + (device?.rawValue ?? "Screen & System Audio Recording") + "."
+      unavailablePane = key
       return
     }
-    message = ""
+    unavailablePane = nil
   }
   func choose(_ device: MediaPermission) async {
     guard pending == nil else { return }

@@ -48,10 +48,51 @@ private actor TextIndexer {
     guard let item = current else { return nil }
     return items.first { $0.group == item.group && $0.version < item.version }
   }
-  var strokeColor: [CGFloat] {
-    let c =
-      NSColor(tool == .spotlight ? spotlightColor : color).usingColorSpace(.sRGB) ?? .systemRed
+  private func components(_ value: Color) -> [CGFloat] {
+    let c = NSColor(value).usingColorSpace(.sRGB) ?? .systemRed
     return [c.redComponent, c.greenComponent, c.blueComponent]
+  }
+  var strokeColor: [CGFloat] { components(tool == .spotlight ? spotlightColor : color) }
+  private var selectedMark: Mark? {
+    guard tool == .select, let i = activeMark, let marks = current?.art.marks,
+      marks.indices.contains(i) else { return nil }
+    return marks[i]
+  }
+  private func restyle(_ change: (inout Mark) -> Void) {
+    guard let i = activeMark, var art = current?.art, art.marks.indices.contains(i) else { return }
+    change(&art.marks[i])
+    edit(art)
+    activeMark = i
+  }
+  var canSetColor: Bool {
+    ![Tool.blur, .pixelate, .redact, .crop].contains(selectedMark?.kind ?? tool)
+  }
+  var canSetWidth: Bool {
+    ![Tool.highlight, .redact, .crop].contains(selectedMark?.kind ?? tool)
+  }
+  var toolbarColor: Color {
+    get {
+      guard let rgb = selectedMark?.rgb else { return tool == .spotlight ? spotlightColor : color }
+      return Color(.sRGB, red: rgb[0], green: rgb[1], blue: rgb[2])
+    }
+    set {
+      guard canSetColor else { return }
+      if selectedMark != nil {
+        restyle { $0.rgb = components(newValue) }
+      } else if tool == .spotlight {
+        spotlightColor = newValue
+      } else {
+        color = newValue
+      }
+    }
+  }
+  var toolbarWidth: CGFloat {
+    get { selectedMark?.width ?? stroke }
+    set {
+      guard canSetWidth else { return }
+      if selectedMark != nil { restyle { $0.width = newValue } }
+      else { stroke = newValue }
+    }
   }
   init(at directory: URL) throws {
     library = try Library(at: directory)
@@ -248,7 +289,13 @@ private actor TextIndexer {
     } catch { failure = error.localizedDescription }
   }
   func exported(_ item: Capture) throws -> URL {
-    if !item.image { return library.original(item) }
+    if !item.image {
+      let file = library.original(item)
+      guard FileManager.default.isReadableFile(atPath: file.path),
+        (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+      else { throw Problem("Glint can’t read the original file. Restore it or import it again.") }
+      return file
+    }
     guard let img = try rendered(item) else { throw Problem("Reopen the image to try again.") }
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "Glint-" + UUID().uuidString)
@@ -284,15 +331,21 @@ private actor TextIndexer {
     notify("Shared · Link available in history")
   }
   func copy(_ snapshot: Capture, pasteboard: NSPasteboard = .general) {
+    if notice == "Copied to clipboard" { notice = "" }
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
     do {
       if item.image, let img = try rendered(item) {
         let data = try Raster.encode(img)
         pasteboard.clearContents()
-        pasteboard.setData(data, forType: .png)
+        guard pasteboard.setData(data, forType: .png) else {
+          throw Problem("Couldn’t copy the image to the clipboard.")
+        }
       } else {
+        let file = try exported(item)
         pasteboard.clearContents()
-        pasteboard.writeObjects([library.original(item) as NSURL])
+        guard pasteboard.writeObjects([file as NSURL]) else {
+          throw Problem("Couldn’t copy the file to the clipboard.")
+        }
       }
       notify("Copied to clipboard")
     } catch {

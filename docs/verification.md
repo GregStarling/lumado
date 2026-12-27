@@ -1,8 +1,28 @@
-# Glint 1.0 RC 3 verification
+# Glint 1.0 RC 4 verification
 
 **Local testing is ready. Public distribution is pending.** The universal app is ad hoc signed and has no live updater feed. The source includes the self-hosted server. No changes were pushed, no public server was deployed and no external accounts were used.
 
 Tests ran on December 27, 2026 on an Apple silicon Mac with macOS 26.5.2 and Xcode 26.6. The measurements below describe this machine under the recorded workloads. They are not service guarantees.
+
+## RC 4 · build 6
+
+RC 4 is available for local testing. The Mac used for verification retained its working RC 3 installation. Changing the ad hoc signature can trigger a new macOS permission decision. Test the candidate on a separate test account or Mac when checking real permission changes.
+
+| Area | Observed on the candidate |
+| --- | --- |
+| Quick Capture and editing | Entering search text in the native field hid unmatched samples, found “studio” and restored Recent captures after clearing. A selected Spotlight changed color and width, survived undo, redo, copy, export, share and reopen, and kept drawing defaults intact. |
+| Files | With a missing MP4 or text original, Glint preserved the private test pasteboard, cleared the prior copy message and never called the share action. Restoring the file made both actions work again. |
+| Mac access | Simulated revocation, repeated denial and recovery passed. After a failed Settings link, manual recovery cleared only the relevant instructions. The drag source supplied a real app file URL. The tests did not change system permissions. |
+| Packaging | All 101 files and links in the local ZIP matched the packaged RC 4 app. The ZIP passed deep, strict code signature checks. Glint, FFmpeg and Sparkle each included both architectures. A fresh build from pinned inputs reproduced the unsigned FFmpeg helper byte for byte. The main executable differed between build directories. |
+| First use | The packaged accessibility walkthrough opened the sample, compared revisions and returned to Spotlight. An independent review covered 11 rendered states including the dimmed editor and setup guide in light and dark. Multiple long names can look alike in Quick Capture. The library uses Region and Display for the corresponding capture modes and puts GIF under Record. |
+| Server installation | The original image lacked the license required by SPEC §10.10. The corrected runtime image contained an exact copy of COPYING.AGPLv3. Compose started with PostgreSQL 17 using local disk and then RustFS 1.1.0. A synthetic image came back through the same link with the same SHA-256 after stopping and starting the app and database in each configuration. |
+| Upgrade | Both Sparkle probes passed. The installer replaced and reopened a disposable host, preserved its local library, sample edit, pixels and preference, then reported it current. The two test versions used the same schema. See [update verification](update-verification.md) for the real distribution test. |
+
+**Combined checks.** The final run passed 54 Mac tests and 18 Node tests with zero skips. Chromium passed setup through playback, keyboard navigation, discussion and comparison recovery, and 60 axe scans. Twelve repeated runs of the launcher tests also passed, including a simulated transient error during worker shutdown.
+
+**Measurements.** The final run recorded a 22.9 ms warm median for an owned 1920 × 1080 window and 38.6 ms through preview. Three segments joined to 439 frames over 15.10 seconds. The maximum frame gap was 243 ms, within the 500 ms test limit. A separate window rerun returned 445 frames over 15.10 seconds and a 68 ms maximum gap. These tests exclude live devices and desktop contents. Synthetic dual audio timing was within 4.37 ms across 12 cues. The 1440p preview callback took 182.3 ms. The 4K fixture with ten marks took 51.4 ms to draw and 225.2 ms to encode as PNG, both warm medians. The packaged isolated process occupied 60.9 MiB at 9, 12 and 14 seconds. Interrupted 52 MiB transfers finished in 1.55 s direct and 2.07 s through the API, both on loopback. These are single-machine observations.
+
+**Release checks still open.** Verify physical region, window and display capture on the candidate, repeat the real microphone, system sound and camera check, and verify permission denial and recovery on a test Mac. With Open at login enabled, quit Glint before a normal restart. After signing in, check the menu bar before opening it. A release for other Macs also needs the signed, notarized installation and update test. The historical results below document what was exercised on earlier builds.
 
 ## RC 3 Spotlight and permission setup
 
@@ -72,13 +92,13 @@ Independent review used a throwaway source copy and synthetic inputs. Repeated d
 
 ## Reproduction
 
-Follow the build and server setup in README.md. Run the first command below for the default tests. The additional commands use explicit local fixtures. Run these only on a Mac where the host already has the relevant access. The Mac integration tests use an ephemeral, uniquely named Keychain account and briefly register a test shortcut. The window test refuses to request permission and targets only an owned window. Use the disposable server and bucket variables described in docs/sharing.md for the full loopback suite.
+Follow the build and server setup in README.md. Run the first command below for the default tests. The additional commands use explicit local fixtures. Run these only on a Mac where the host already has the relevant access. The Mac integration tests use an ephemeral, uniquely named Keychain account and briefly register a test shortcut. The window test refuses to request permission and targets only an owned window. To create the local storage and API fixtures automatically, use the integrated command with a [local RustFS executable](../server/README.md#verification). Alternatively use the disposable server and bucket variables described in docs/sharing.md.
 
 ```sh
 ./scripts/check.sh
-GLINT_TEST_MAC=1 ./scripts/check.sh
+(cd server && GLINT_RUSTFS=/absolute/path/to/rustfs GLINT_TEST_MAC=1 npm run integrated)
 swift scripts/check-accessibility.swift
-python3 scripts/check-updater.py
+python3 scripts/check-updater.py --install
 codesign --verify --deep --strict .build/Glint.app
 dir=$(mktemp -d)
 .build/Glint.app/Contents/MacOS/Glint --render-fixtures "$dir"

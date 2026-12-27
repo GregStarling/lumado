@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+cmp COPYING.AGPLv3 server/COPYING.AGPLv3
+if [[ -n "${GLINT_TEST_IMAGE:-}" ]]; then
+  docker run --rm --pull=never --network none --entrypoint cat "$GLINT_TEST_IMAGE" \
+    /srv/glint/COPYING.AGPLv3 | cmp - COPYING.AGPLv3
+fi
 flags=()
 if [[ -n "${GLINT_TEST_PUBLIC_S3:-}" || -n "${GLINT_TEST_SERVER_PORT:-}" ]]; then
   : "${GLINT_TEST_PUBLIC_S3:?Both loopback fixtures are required}"

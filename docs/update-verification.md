@@ -6,7 +6,7 @@ Build the universal app on macOS, then run the test against its ZIP. Leave both 
 
 ```sh
 ./scripts/build-app.sh
-python3 scripts/check-updater.py
+python3 scripts/check-updater.py --install
 ```
 
 The last line should read `PASS signed loopback update probe`. Rebuild the ZIP if the test reports missing settings. The script reads the packaged files, so editing the source plist alone cannot fix a stale build.
@@ -23,9 +23,15 @@ The test runs Sparkle from the extracted ZIP on the current Mac. The fixture use
 | Fetch the selected archive | URLSession downloads the exact enclosure. CryptoKit verifies its signature and the test checks the byte count before extraction. The extracted app passes deep, strict code signature verification. |
 | Check the extracted build | Sparkle verifies the feed again and reports that build 2 is current. |
 
+## Local installer rehearsal
+
+With `--install`, the script also launches a disposable background app through Launch Services. It replaces the main executable **in the two temporary copies** with a small test host linked to Glint’s actual library and artwork code. It keeps the packaged Sparkle framework. A test driver accepts the signed loopback update. Sparkle quits build 1, installs build 2 and relaunches it at the original path. The script checks the new process ID, signature, item ID, saved preference, editable Spotlight geometry, rendered pixels and second update check. Allow about a minute and run in a logged-in macOS session. No capture permissions are required. Omit the flag to run only the information and archive checks.
+
+The two builds use the same library schema. This proves the installer round trip on a disposable host. The shipped app’s Settings button, a migration across different schemas and distribution signing remain separate checks.
+
 ## Distribution check
 
-The local probe uses Sparkle’s information-only API. It never launches Glint, starts Sparkle’s installer or exercises the Settings button. Keep the distribution check open until a signed upgrade has succeeded on a test Mac.
+Keep this check open until a signed upgrade has succeeded on a test Mac.
 
 1. Configure `GLINT_UPDATE_FEED` with the approved HTTPS appcast URL and `GLINT_UPDATE_PUBLIC_KEY` with the corresponding base64 Ed25519 public key. Keep the private key out of the app and repository.
 2. Prepare two Developer ID signed, notarized and stapled builds using the same bundle identifier. Increase `CFBundleVersion` for the second build. Verify the nested code and both bundles before packaging.

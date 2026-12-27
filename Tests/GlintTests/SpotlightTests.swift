@@ -84,6 +84,28 @@ final class SpotlightTests: XCTestCase {
     studio.undo()
     XCTAssertEqual(try XCTUnwrap(studio.current?.art.marks.first?.box.width), 0.3, accuracy: 0.001)
     studio.redo()
+    studio.activeMark = 0
+    let defaults = (studio.spotlightColor, studio.color, studio.stroke)
+    let before = try Raster.encode(XCTUnwrap(studio.preview))
+    studio.toolbarColor = Color(.sRGB, red: 0, green: 1, blue: 0)
+    studio.toolbarWidth = 16
+    XCTAssertEqual(studio.toolbarWidth, 16)
+    let restyled = try XCTUnwrap(studio.current?.art.marks.first)
+    XCTAssertEqual(restyled.rgb[1], 1, accuracy: 0.001)
+    XCTAssertEqual(restyled.rgb[0], 0, accuracy: 0.001)
+    XCTAssertEqual(restyled.width, 16)
+    XCTAssertEqual(studio.activeMark, 0)
+    XCTAssertNotEqual(try Raster.encode(XCTUnwrap(studio.preview)), before)
+    studio.undo()
+    XCTAssertEqual(studio.current?.art.marks.first?.width, original.width)
+    studio.undo()
+    XCTAssertEqual(try Raster.encode(XCTUnwrap(studio.preview)), before)
+    studio.redo()
+    studio.redo()
+    XCTAssertEqual(studio.current?.art.marks.first, restyled)
+    XCTAssertEqual(studio.spotlightColor, defaults.0)
+    XCTAssertEqual(studio.color, defaults.1)
+    XCTAssertEqual(studio.stroke, defaults.2)
     let snapshot = try XCTUnwrap(studio.current)
     let expected = try Raster.encode(XCTUnwrap(studio.preview))
     studio.copy(snapshot, pasteboard: board)
@@ -147,6 +169,53 @@ final class SpotlightTests: XCTestCase {
     let unavailable = MacAccess(read: { AccessState() }, open: { _ in false })
     unavailable.openPane()
     XCTAssertTrue(unavailable.message.contains("Screen & System Audio Recording"))
+  }
+
+  @MainActor func testManualRecoveryClearsOnlyTheRelevantInstructions() async {
+    var reported = AccessState(screen: false, microphone: .denied, camera: .denied)
+    let access = MacAccess(
+      read: { reported }, request: { _ in XCTFail("Unexpected device prompt") },
+      open: { _ in false })
+    access.openPane()
+    reported.camera = .authorized
+    access.refresh()
+    XCTAssertTrue(access.message.contains("Screen & System Audio Recording"))
+    reported.screen = true
+    access.refresh()
+    XCTAssertTrue(access.message.isEmpty)
+    await access.choose(.microphone)
+    XCTAssertTrue(access.message.contains("Microphone"))
+    reported.screen = false
+    access.refresh()
+    XCTAssertTrue(access.message.contains("Microphone"))
+    reported.microphone = .authorized
+    access.refresh()
+    XCTAssertTrue(access.message.isEmpty)
+  }
+
+  @MainActor func testRevocationAndRecoveryDoNotPromptOnRefresh() async {
+    let enabled = AccessState(screen: true, microphone: .authorized, camera: .authorized)
+    var reported = enabled
+    var opened = [URL]()
+    let access = MacAccess(
+      read: { reported }, request: { _ in XCTFail("Unexpected device prompt") },
+      open: { opened.append($0); return true })
+    XCTAssertEqual(access.state, enabled)
+    reported = AccessState(screen: false, microphone: .denied, camera: .restricted)
+    for _ in 0..<2 {
+      access.refresh()
+      XCTAssertEqual(access.state, reported)
+    }
+    XCTAssertTrue(opened.isEmpty)
+    await access.choose(.camera)
+    XCTAssertTrue(opened.isEmpty)
+    await access.choose(.microphone)
+    XCTAssertEqual(opened.map { $0.query }, ["Privacy_Microphone"])
+    reported = enabled
+    access.refresh()
+    XCTAssertEqual(access.state, enabled)
+    XCTAssertEqual(opened.count, 1)
+    XCTAssertNil(access.pending)
   }
 
   @MainActor func testDraggingProvidesTheActualApplicationFileURL() async throws {

@@ -13,6 +13,7 @@ FROM node:22-bookworm-slim
 COPY --from=tools /ffmpeg /ffprobe /usr/local/bin/
 RUN mkdir -p /data/media && chown node:node /data/media
 WORKDIR /srv/glint
+COPY COPYING.AGPLv3 ./
 COPY --from=build /build/package.json /build/schema.sql ./
 COPY --from=build /build/node_modules node_modules
 COPY --from=build /build/dist dist

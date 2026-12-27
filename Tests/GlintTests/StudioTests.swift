@@ -19,6 +19,43 @@ final class StudioTests: XCTestCase {
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
     return root
   }
+  @MainActor func testMissingFilesPreserveClipboardAndBlockShareUntilRestored() throws {
+    let studio = try Studio(at: folder())
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    for suffix in ["mp4", "txt"] {
+      let file = try folder().appendingPathComponent("sample." + suffix)
+      let bytes = Data("synthetic".utf8)
+      try bytes.write(to: file)
+      studio.ingest(file)
+      let item = try XCTUnwrap(studio.current)
+      let original = studio.library.original(item)
+      studio.copy(item, pasteboard: board)
+      XCTAssertEqual(studio.notice, "Copied to clipboard")
+      try FileManager.default.removeItem(at: original)
+      board.clearContents()
+      board.setString("Keep this", forType: .string)
+      studio.failure = nil
+      studio.copy(item, pasteboard: board)
+      XCTAssertEqual(board.string(forType: .string), "Keep this")
+      XCTAssertTrue(studio.notice.isEmpty)
+      XCTAssertNotNil(studio.failure)
+      XCTAssertThrowsError(try studio.exported(item))
+      var shared = [URL]()
+      studio.onShare = { url, _ in shared.append(url) }
+      studio.failure = nil
+      studio.share(item)
+      XCTAssertNotNil(studio.failure)
+      XCTAssertTrue(shared.isEmpty)
+      try bytes.write(to: original)
+      studio.failure = nil
+      studio.copy(item, pasteboard: board)
+      XCTAssertEqual(board.string(forType: .fileURL), original.absoluteString)
+      studio.share(item)
+      XCTAssertEqual(shared, [original])
+      XCTAssertNil(studio.failure)
+    }
+  }
   func testVersionFlowAndOCR() async throws {
     let dir = try folder()
     let s = try await Studio(at: dir)

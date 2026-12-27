@@ -76,6 +76,16 @@ The browser command also runs a keyboard walkthrough and axe-core scans. Run `np
 
 The browser command also runs a local viewer recovery test. It delays and fails discussion requests, expires image and download URLs during comparison, and simulates a third version becoming current. You can repeat this check after a build with `node test/viewer-recovery.mjs`.
 
+On a Mac with the desktop dependencies installed, run the combined desktop, service and browser suite from this folder with a local [RustFS](https://github.com/rustfs/rustfs/releases/tag/1.1.0) executable (tested with 1.1.0).
+
+```sh
+GLINT_RUSTFS=/absolute/path/to/rustfs npm run integrated
+```
+
+The launcher binds temporary services to loopback and creates its own data directory, credentials and buckets. One bucket allows anonymous reads of synthetic direct-share fixtures locally. The others are private. Stop with Ctrl-C or let the suite clean up. The Mac device checks remain opt-in as described in [verification](../docs/verification.md).
+
+To check the license in the final runtime image, build with `docker build -t glint-qa:local .` here, then set `GLINT_TEST_IMAGE=glint-qa:local` when running the combined checks. The image check uses the local image with networking disabled.
+
 By default the API suite runs against disk. To repeat with S3 set `GLINT_TEST_S3` to an HTTP URL of the form `http://testkey:testsecret@127.0.0.1:9000/throwaway-bucket` for a disposable local path-style service in us-east-1. Create its bucket first. The fixture only accepts loopback, stores test objects under fresh prefixes and leaves bucket disposal to the operator. Never use production data or credentials.
 
 ## Data and API notes

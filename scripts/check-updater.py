@@ -1,5 +1,6 @@
 """Run the packaged Sparkle framework against disposable local Glint bundles."""
 
+import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import plistlib
 import subprocess
 import tempfile
 import threading
+import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +37,33 @@ class Feed(BaseHTTPRequestHandler):
         pass
 
 
-def verify(work, archive=BUILD / "Glint.zip"):
+def rehearse_install(work, run):
+    app = work / "old/Glint.app"
+    info = app / "Contents/Info.plist"
+    identity = (work / "identity").read_text()
+    settings = plistlib.loads(info.read_bytes())
+    if not (identity.startswith("app.glint.qa.") and settings["CFBundleIdentifier"] == identity
+            and settings["CFBundleExecutable"] == "InstallProbe" and settings["CFBundleVersion"] == "1"
+            and settings["GlintProbeDirectory"] == str(work)):
+        raise RuntimeError("Expected an isolated installer host")
+    # LaunchServices must own the test app for Sparkle to quit and reopen it.
+    run("/usr/bin/open", "-g", "-n", app)
+    until = time.monotonic() + 90
+    result = work / "result.txt"
+    while not result.exists() and time.monotonic() < until:
+        time.sleep(0.2)
+    if not result.exists() or result.read_text() != "PASS":
+        raise RuntimeError(result.read_text() if result.exists() else
+                           f"Timed out waiting for the installer. Started {[p.name for p in work.glob('pid-*')]}")
+    before, after = [(work / f"pid-{build}").read_text() for build in (1, 2)]
+    updated = plistlib.loads(info.read_bytes())
+    if before == after or updated["CFBundleVersion"] != "2" or updated["CFBundleIdentifier"] != identity:
+        raise RuntimeError("Expected a new process running build 2 at the original path")
+    run("codesign", "--verify", "--deep", "--strict", app)
+    print("PASS Sparkle installed and relaunched build 2. Library, edited pixels, preferences and current-version check passed.")
+
+
+def verify(work, archive=BUILD / "Glint.zip", *, install=False):
     env = dict(os.environ, HOME=str(work), CFFIXED_USER_HOME=str(work), TMPDIR=str(work))
 
     def run(*cmd):
@@ -55,6 +83,8 @@ def verify(work, archive=BUILD / "Glint.zip"):
 
     with (app / "Contents/Info.plist").open("rb") as plist:
         settings = plistlib.load(plist)
+    if settings.get("CFBundleIdentifier") != "app.glint.desktop" or settings.get("CFBundleExecutable") != "Glint":
+        raise RuntimeError("Expected the original Glint application")
     for flag in ("SURequireSignedFeed", "SURequireFeedBundleIdentifier", "SUVerifyUpdateBeforeExtraction"):
         if settings.get(flag) is not True:
             raise RuntimeError(f"Packaged app needs {flag} enabled. Rebuild Glint.zip.")
@@ -68,21 +98,35 @@ def verify(work, archive=BUILD / "Glint.zip"):
         "-o", "probe",
     )
 
+    if install:
+        run("xcrun", "swiftc", ROOT / "scripts/updater-test/Install.swift",
+            ROOT / "Sources/Glint/Library.swift", ROOT / "Sources/Glint/Artwork.swift",
+            "-warnings-as-errors", "-F", frameworks, "-Xlinker", "-rpath",
+            "-Xlinker", "@executable_path/../Frameworks", "-o", "InstallProbe")
+
     with HTTPServer(("127.0.0.1", 0), Feed) as server:
         server.root, server.requests = work, []
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            run("./probe", str(server.server_port))
+            run("./probe", str(server.server_port), *(["--install"] if install else []))
+            if install:
+                rehearse_install(work, run)
         finally:
             server.shutdown()
             thread.join()
-        if server.requests != ["/appcast.xml"] * 3 + ["/Glint.zip", "/appcast.xml"]:
+        expected = ["/appcast.xml"] * 3 + ["/Glint.zip", "/appcast.xml"]
+        if install:
+            expected += ["/appcast.xml", "/Glint.zip", "/appcast.xml"]
+        if server.requests != expected:
             raise RuntimeError(f"Unexpected requests: {server.requests}")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--install", action="store_true", help="also update a disposable test app via Sparkle")
+    args = parser.parse_args()
     SCRATCH.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
-        verify(Path(directory))
+        verify(Path(directory), install=args.install)
     print("PASS signed loopback update probe")

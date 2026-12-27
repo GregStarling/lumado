@@ -2,7 +2,7 @@
 
 Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**1.0 release candidate 3 · macOS 15 or newer.** This local build uses an ad hoc signature. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
+**1.0 release candidate 4 · macOS 15 or newer.** This local build uses an ad hoc signature. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
 
 ## Quick Capture
 
@@ -24,7 +24,7 @@ Open **Glint** from Applications or the Dock. While Glint is running, click the 
 
 Open an image or choose **Annotate**. Select **Spotlight** in the toolbar under the image. Drag around what you want people to see. The selected area stays bright, with a pink outline, and the rest darkens. Draw more boxes to keep several areas bright. Choose a different border color or stroke width before drawing. The separate highlighter still adds a translucent color over a selection.
 
-Use **Select** to move a box or resize it from its top-right handle. Undo and redo work like other annotations. Glint keeps the boxes editable locally and includes the effect when you copy, save or share. The dimmed area remains readable. Use **Redact** for sensitive information.
+Use **Select** to move a box or resize it from its top-right handle. While the box is selected, change the color or pixel width in the toolbar to restyle just that box. Drawing defaults stay the same. Undo and redo work like other annotations. Glint keeps the boxes editable locally and includes the effect when you copy, save or share. The dimmed area remains readable. Use **Redact** for sensitive information.
 
 ## Build and open
 
@@ -80,7 +80,7 @@ Run `swift test` for desktop tests. A full Homebrew FFmpeg is used to generate s
 ./scripts/check.sh
 ```
 
-The default run uses local disk and disposable PostgreSQL. To exercise S3 and the desktop loopback client, follow the fixture setup in [server verification](server/README.md#verification) and [desktop verification](docs/sharing.md#verification). Supply all four GLINT_TEST variables together when using the combined script. Use only local test credentials. Set GLINT_CHROMIUM to a compatible local headless Chromium executable to reuse an existing browser.
+The default run uses local disk and disposable PostgreSQL. With a local RustFS executable you can also run `(cd server && GLINT_RUSTFS=/absolute/path/to/rustfs npm run integrated)` to create disposable S3 and API fixtures automatically. Run `python3 scripts/check-updater.py --install` after packaging to exercise the Sparkle installer on a disposable test host. To exercise S3 and the desktop loopback client, follow the fixture setup in [server verification](server/README.md#verification) and [desktop verification](docs/sharing.md#verification). Supply all four GLINT_TEST variables together when using the combined script. Use only local test credentials. Set GLINT_CHROMIUM to a compatible local headless Chromium executable to reuse an existing browser.
 
 See [verification and release checks](docs/verification.md), [signed update testing](docs/update-verification.md) and the [original system specification](SPEC.md).
 

@@ -24,6 +24,10 @@ func prepare() throws {
   // Use a new signing key per run. Only the public key and signatures leave this function.
   let key = Curve25519.Signing.PrivateKey()
   try run("/usr/bin/ditto", "old/Glint.app", "new/Glint.app")
+  let install = CommandLine.arguments.dropFirst(2).elementsEqual(["--install"])
+  if install {
+    try bundleID.write(toFile: "identity", atomically: true, encoding: .utf8)
+  }
   for (name, version) in [("old", "1"), ("new", "2")] {
     let bundle = "\(name)/Glint.app"
     let plist = URL(fileURLWithPath: "\(bundle)/Contents/Info.plist")
@@ -32,6 +36,17 @@ func prepare() throws {
         from: Data(contentsOf: plist),
         format: nil) as? [String: Any]
     else { fail("unreadable bundle settings") }
+    if install {
+      let fm = FileManager.default
+      // The original main executable is sealed to its real Info.plist. Only
+      // the fixture host should be present after switching bundle identity.
+      try fm.removeItem(atPath: bundle + "/Contents/MacOS/Glint")
+      try fm.copyItem(atPath: "InstallProbe", toPath: bundle + "/Contents/MacOS/InstallProbe")
+      info["CFBundleExecutable"] = "InstallProbe"
+      info["CFBundleName"] = "Glint Upgrade Test"
+      info["LSUIElement"] = true
+      info["GlintProbeDirectory"] = fm.currentDirectoryPath
+    }
     info["CFBundleIdentifier"] = bundleID
     info["CFBundleVersion"] = version
     info["CFBundleShortVersionString"] = "1.0.\(version)"

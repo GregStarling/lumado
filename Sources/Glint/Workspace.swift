@@ -385,17 +385,16 @@ struct Workspace: View {
         }
         Divider().frame(height: 20).padding(.horizontal, 3)
         ColorPicker(
-          "Color", selection: s.tool == .spotlight ? $s.spotlightColor : $s.color,
+          "Color", selection: $s.toolbarColor,
           supportsOpacity: false
-        ).labelsHidden().frame(
-          width: 32)
+        ).disabled(!s.canSetColor).labelsHidden().frame(width: 32)
         Menu {
-          ForEach([2, 4, 6, 10, 16], id: \.self) { n in Button("\(n) px") { s.stroke = CGFloat(n) }
+          ForEach([2, 4, 6, 10, 16], id: \.self) { n in Button("\(n) px") { s.toolbarWidth = CGFloat(n) }
           }
         } label: {
-          Text("\(Int(s.stroke)) px").foregroundStyle(.primary)
-        }.fixedSize().buttonStyle(.borderless).padding(.horizontal, 4).help("Stroke and text size")
-          .accessibilityLabel("Stroke and text size, \(Int(s.stroke)) pixels")
+          Text("\(Int(s.toolbarWidth)) px").foregroundStyle(.primary)
+        }.disabled(!s.canSetWidth).fixedSize().buttonStyle(.borderless).padding(.horizontal, 4).help("Stroke and text size")
+          .accessibilityLabel("Stroke and text size, \(Int(s.toolbarWidth)) pixels")
         Glyph("arrow.uturn.backward", "Undo", compact: compact) { s.undo() }.disabled(
           s.undoList.isEmpty
         )
