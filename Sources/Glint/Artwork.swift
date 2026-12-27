@@ -35,6 +35,17 @@ enum Tool: String, CaseIterable, Codable {
 }
 let unitSquare = CGRect(x: 0, y: 0, width: 1, height: 1)
 extension CGRect {
+  // Normalized AppKit coordinates use the bottom-left origin. Snap only
+  // floating-point noise at pixel boundaries before expanding fractional edges.
+  func imagePixels(in image: CGImage) -> CGRect {
+    func edge(_ n: CGFloat) -> CGFloat {
+      abs(n - n.rounded()) < 1e-7 ? n.rounded() : n
+    }
+    let w = CGFloat(image.width), h = CGFloat(image.height)
+    let left = floor(edge(minX * w)), top = floor(edge((1 - maxY) * h))
+    let right = ceil(edge(maxX * w)), bottom = ceil(edge((1 - minY) * h))
+    return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+  }
   func point(_ p: CGPoint) -> CGPoint { .init(x: minX + p.x * width, y: minY + p.y * height) }
   func relative(_ p: CGPoint) -> CGPoint {
     .init(x: max(0, min(1, (p.x - minX) / width)), y: max(0, min(1, (p.y - minY) / height)))
@@ -179,10 +190,7 @@ struct Artwork: Codable, Equatable {
       output = result
     }
     if !ignoringCrop && crop != unitSquare {
-      let rect = CGRect(
-        x: crop.minX * frame.width, y: (1 - crop.maxY) * frame.height,
-        width: crop.width * frame.width, height: crop.height * frame.height)
-      guard let clipped = output.cropping(to: rect.integral) else {
+      guard let clipped = output.cropping(to: crop.imagePixels(in: output)) else {
         throw Problem("Select a larger crop area.")
       }
       output = clipped

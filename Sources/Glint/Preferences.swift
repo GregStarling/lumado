@@ -18,8 +18,12 @@ import SwiftUI
   private var registered = [EventHotKeyRef]()
   var trigger: (Int) -> Void = { _ in }
   var handler: EventHandlerRef?
-  init() {
-    let saved = UserDefaults.standard.stringArray(forKey: "shortcuts")
+  private let defaults: UserDefaults
+  private let bindings: [(String, Int)]
+  init(defaults: UserDefaults = .standard, bindings: [(String, Int)]? = nil) {
+    self.defaults = defaults
+    self.bindings = bindings ?? Self.keys
+    let saved = defaults.stringArray(forKey: "shortcuts")
     choices = saved?.count == 5 ? saved! : ["1", "2", "3", "R", "G"]
     var type = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -41,26 +45,35 @@ import SwiftUI
       }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
     register()
   }
+  deinit {
+    for ref in registered { UnregisterEventHotKey(ref) }
+    if let handler { RemoveEventHandler(handler) }
+  }
   func register() {
     for ref in registered { UnregisterEventHotKey(ref) }
     registered = []
     issues = []
+    var used = Set<Int>()
     for (i, key) in choices.enumerated() {
-      guard let code = Self.keys.first(where: { $0.0 == key })?.1 else { continue }
+      guard let code = bindings.first(where: { $0.0 == key })?.1 else { continue }
+      guard handler != nil, used.insert(code).inserted else {
+        issues.insert(i)
+        continue
+      }
       var ref: EventHotKeyRef?
       let status = RegisterEventHotKey(
         UInt32(code), UInt32(cmdKey | shiftKey | optionKey),
         EventHotKeyID(signature: 0x474c_4e54, id: UInt32(i)), GetApplicationEventTarget(), 0, &ref)
       if status == noErr, let ref { registered.append(ref) } else { issues.insert(i) }
     }
-    UserDefaults.standard.set(choices, forKey: "shortcuts")
+    defaults.set(choices, forKey: "shortcuts")
   }
 }
 struct PreferencesView: View {
   @ObservedObject var shortcuts: Shortcuts
   let sharing: () -> Void
   let update: (() -> Void)?
-  @State var login = SMAppService.mainApp.status == .enabled
+  @State var login = SMAppService.mainApp.status
   @State var issue = ""
   @State var screen = CGPreflightScreenCaptureAccess()
   @State var mic = AVCaptureDevice.authorizationStatus(for: .audio)
@@ -77,7 +90,7 @@ struct PreferencesView: View {
         Toggle(
           "Open at login",
           isOn: Binding(
-            get: { login },
+            get: { login == .enabled || login == .requiresApproval },
             set: { value in
               do {
                 if value {
@@ -85,10 +98,13 @@ struct PreferencesView: View {
                 } else {
                   try SMAppService.mainApp.unregister()
                 }
-                login = SMAppService.mainApp.status == .enabled
-                issue = value && !login ? "Enable Glint in Login Items in System Settings." : ""
+                login = SMAppService.mainApp.status
+                issue = ""
               } catch { issue = error.localizedDescription }
             }))
+        if login == .requiresApproval {
+          Button("Approve Glint in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+        }
         if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
         Text(
           "Glint keeps editable originals and recognized text in your local library. Delete a version to remove its local files."
@@ -129,6 +145,7 @@ struct PreferencesView: View {
       }
     }.formStyle(.grouped).frame(width: 500, height: 610)
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+        login = SMAppService.mainApp.status
         screen = CGPreflightScreenCaptureAccess()
         mic = AVCaptureDevice.authorizationStatus(for: .audio)
         camera = AVCaptureDevice.authorizationStatus(for: .video)
@@ -149,7 +166,7 @@ struct PreferencesView: View {
       Button("Settings…") {
         NSWorkspace.shared.open(
           URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + target)!)
-      }
+      }.accessibilityLabel("Open \(title) settings")
     }
   }
 }

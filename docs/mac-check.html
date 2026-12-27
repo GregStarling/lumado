@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Glint · Mac check</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0; font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif; background:#f6f7f4; color:#172c2e}
+main {max-width:1080px; margin:auto; padding:32px clamp(14px,4vw,58px) 52px}
+header,.row {display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
+header {border-bottom:1px solid #c7d3d1; padding-bottom:20px; margin-bottom:30px}
+.word {display:flex;align-items:center;gap:10px;font-weight:700;font-size:22px;letter-spacing:-.6px}
+svg {width:32px;height:32px}
+.eyebrow {font-size:12px; letter-spacing:1.5px; font-weight:650; text-transform:uppercase}
+h1 {font-size:clamp(30px,4.7vw,50px);letter-spacing:-.04em;line-height:1.09;margin:0 0 12px}
+h2 {font-size:21px;letter-spacing:-.4px;margin:0}
+p {margin:8px 0 14px}
+.intro {max-width:760px;color:#475e60}
+#target {position:relative;overflow:hidden;margin:26px auto 14px;background:#12393e;color:white;border-radius:18px;padding:clamp(20px,3vw,38px)}
+#target:before {position:absolute;content:"";inset:0;background-image:radial-gradient(#a0e4ce40 1px, transparent 1px);background-size:20px 20px;mask-image:linear-gradient(100deg,transparent 20%,black)}
+#target>* {position:relative}
+#target .eyebrow {color:#b3e5da}
+#clock {font-variant-numeric:tabular-nums; font-weight:550;font-size:clamp(64px,10vw,124px);line-height:1.35;letter-spacing:-.065em}
+#lamp {border:2px solid #c5f3db;width:clamp(42px,7vw,74px);aspect-ratio:1;border-radius:100%;margin-right:14px;display:grid;place-items:center}
+#lamp:before {content:"";width:18%;aspect-ratio:1;border-radius:50%;background:#c5f3db}
+#lamp.lit {background:#c5f3db}
+#lamp.lit:before {background:#12393e}
+button {background:#106860;border:0;color:white;font:inherit;font-weight:600;border-radius:9px;padding:11px 17px;cursor:pointer}
+button:hover {background:#094e49}
+button:focus-visible,input:focus-visible {outline:3px solid #c0582c;outline-offset:3px}
+#target button {border:1px solid #83afa6;background:#153738;padding:7px 12px;font-size:14px}
+#target button:hover {background:#286459}
+#code {font:600 17px ui-monospace,monospace;letter-spacing:1px}
+#status {color:#42595b;font-size:14px}
+.steps {margin:26px 0 20px; border-top:1px solid #c7d3d1}
+label {display:flex;align-items:flex-start;gap:16px;padding:19px 0;border-bottom:1px solid #c7d3d1;cursor:pointer}
+strong {display:block;font-size:18px; margin:0 0 4px;color:#143234}
+label span {color:#354e51;flex:1;min-width:0}
+input {margin:4px 0 0;width:22px;height:22px;accent-color:#106860}
+kbd {white-space:nowrap; font:600 15px -apple-system,system-ui,sans-serif; padding:1px 5px; background:#e1ebe6; border-radius:5px;color:#173f40}
+footer {font-size:14px;color:#42595b}
+@media(max-width:520px){.row.run {align-items:stretch;flex-direction:column}main{padding-top:18px}label{gap:10px}}
+</style>
+<main>
+<header><div class="word"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#116860"/><path d="M7 13V8H12M20 8H25V13M7 19V24H12M20 24H25V19" stroke="white" stroke-linejoin="round" stroke-width="2"/><circle cx="16" cy="16" r="4" fill="#c5f3db"/></svg>Glint</div><div class="eyebrow">Mac check &nbsp; / &nbsp; 1.0 RC 1</div></header>
+<h1>One window for the live checks</h1>
+<p class="intro">Open Glint on a desktop with only harmless content. Hide notifications and put unrelated audio on hold. This page works offline. It never uses the microphone, camera or screen. Only Glint needs those permissions.</p>
+<section id="target" aria-label="Sample capture target">
+<div class="row"><span class="eyebrow">Sync test &nbsp; / &nbsp; Seconds</span><span id="code">FRAME A</span></div>
+<div class="row"><div id="clock" aria-hidden="true">00.0</div><div id="lamp" aria-hidden="true"></div></div>
+<div class="row"><span id="sample">Harbor · First draft</span><button id="swap">Change sample</button></div>
+</section>
+<div class="row run"><button id="run">Start 45-second sound check</button><span id="status" role="status">A soft click accompanies each pulse. Headphones help isolate your voice.</span></div>
+<div class="steps">
+<label><input type="checkbox"><span><strong>Check capture and permission recovery</strong>Press <kbd>⌥⇧⌘1</kbd>. If macOS offers a choice, try declining once. Glint should point to Settings. Allow Screen &amp; System Audio Recording for Glint when ready and reopen it if asked. Capture the sample. A floating preview should appear. Edit it, then change the sample above and recapture using the viewfinder beside the title. Compare A and B.</span></label>
+<label><input type="checkbox"><span><strong>Check the menu, window and display</strong>Use <kbd>⌥⇧⌘2</kbd> to select this browser window and <kbd>⌥⇧⌘3</kbd> for the display under the pointer. Look for missing or shifted pixels. Try Escape during a region selection. If a second display is connected, try it there too. Save a PNG and drag it onto the Glint menu bar icon. When ready to replace your clipboard, copy an edit and paste into Preview using <kbd>⌘N</kbd>.</span></label>
+<label><input type="checkbox"><span><strong>Record 15 seconds with two pauses</strong>Use <kbd>⌥⇧⌘R</kbd>, select Video, System and Microphone, then Camera bubble if you want to test it. Start the sound check above. Restart the timer if permission prompts interrupt the test. Record the timer panel. Say a number or clap on camera during each five-second stretch. Pause and resume twice. Stop at 15 seconds on Glint’s timer. Play it back. Check clicks against pulses, voice against lips, and both joins. The web timer keeps running while Glint is paused.</span></label>
+<label><input type="checkbox"><span><strong>Check macOS login once</strong>In Glint Settings turn on Open at login. If prompted, approve Glint in Login Items. At your next normal restart, look for Glint in the menu bar before launching it. Turn the setting back off if you prefer.</span></label>
+</div>
+<footer><div class="row"><h2 id="count">0 of 4 checked</h2><span>Checks reset on reload.</span></div>
+<p>Tell me which steps worked and where anything went wrong. Keep your recordings on your Mac. You can skip any permission you don’t want to grant.</p></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+let variant = false, audio, timer, last = -1, start
+$('swap').onclick = () => {
+  variant = !variant
+  $('sample').textContent = variant ? 'Harbor · Final draft' : 'Harbor · First draft'
+  $('code').textContent = variant ? 'FRAME B' : 'FRAME A'
+  $('target').style.backgroundColor = variant ? '#2f385b' : '#12393e'
+}
+function stop() {
+  cancelAnimationFrame(timer)
+  timer = null
+  $('lamp').classList.remove('lit')
+  $('run').textContent = 'Restart sound check'
+  $('status').textContent = 'Stopped. Replay the recording in Glint to compare the pulses and clicks.'
+}
+function tick() {
+  const t = audio.currentTime - start
+  if (t >= 45) { $('clock').textContent = '45.0'; stop(); return }
+  $('clock').textContent = (Math.floor(t*10)/10).toFixed(1).padStart(4,'0')
+  const second = Math.floor(t)
+  $('lamp').classList.toggle('lit',second>0 && t-second<0.16)
+  if (second>0 && last !== second) {
+    last = second
+    const click = audio.createOscillator(), envelope = audio.createGain(), now = audio.currentTime
+    click.frequency.value = 880
+    envelope.gain.setValueAtTime(0,now)
+    envelope.gain.linearRampToValueAtTime(0.11,now+0.003)
+    envelope.gain.exponentialRampToValueAtTime(0.0001,now+0.055)
+    click.connect(envelope).connect(audio.destination)
+    click.start(now)
+    click.stop(now+0.06)
+  }
+  timer = requestAnimationFrame(tick)
+}
+$('run').onclick = async () => {
+  if(timer) return stop()
+  try {
+    audio ??= new AudioContext()
+    await audio.resume()
+    last = -1
+    start = audio.currentTime
+    $('run').textContent = 'Stop sound check'
+    $('status').textContent = 'Keep this page visible. Start your Glint recording now.'
+    tick()
+  } catch { $('status').textContent = 'Sound unavailable. Open this file in a browser that supports Web Audio.' }
+}
+document.querySelectorAll('input').forEach(c=>c.onchange=()=>{
+  $('count').textContent = document.querySelectorAll('input:checked').length + ' of 4 checked'
+})
+</script>
+</html>

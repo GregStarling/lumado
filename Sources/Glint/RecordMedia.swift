@@ -69,13 +69,23 @@ struct RecordSession {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    /// On an unclean exit the current MP4 might not have a finalized index.
+    /// An interrupted writer can leave no index, audio alone, or even a valid
+    /// index referencing media beyond EOF. isPlayable accepts the latter two.
     func readableParts() async -> [URL] {
         var playable: [URL] = []
         for file in parts {
+            if Task.isCancelled { break }
             let asset = AVURLAsset(url: file)
             do {
-                guard try await asset.load(.isPlayable), try await asset.load(.duration).seconds > 0 else { continue }
+                guard try await asset.load(.isPlayable), try await asset.load(.duration).seconds > 0,
+                      let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { continue }
+                let tracks = try await asset.load(.tracks).filter { $0.mediaType == .video || $0.mediaType == .audio }
+                guard tracks.contains(where: { $0.mediaType == .video }),
+                      tracks.allSatisfy({ track in
+                          guard let last = track.makeSampleCursorAtLastSampleInDecodeOrder() else { return false }
+                          let range = last.currentSampleStorageRange
+                          return range.offset >= 0 && range.length > 0 && range.offset <= Int64(size) - range.length
+                      }) else { continue }
                 playable.append(file)
             } catch {
                 continue
@@ -115,7 +125,14 @@ final class RecordEncoder: @unchecked Sendable {
         self.executable = executable
     }
 
-    var isRunning: Bool { lock.withLock { child?.isRunning ?? false } }
+    var runningProcessID: Int32? {
+        lock.withLock {
+            guard let child, child.isRunning else { return nil }
+            return child.processIdentifier
+        }
+    }
+
+    var isRunning: Bool { runningProcessID != nil }
 
     func cancel() {
         lock.withLock {
@@ -150,11 +167,59 @@ final class RecordEncoder: @unchecked Sendable {
         }
     }
 
+    /// The concat demuxer matches streams by position. A silent first part can
+    /// hide every later audio track, even though FFmpeg reports success.
+    private struct TrackLayout: Equatable {
+        let type: AVMediaType
+        let codec: FourCharCode
+        let timeScale: CMTimeScale
+        var dimensions: CGSize?
+        var rate: Double?
+        var channels: UInt32?
+    }
+
+    private func validateParts(_ parts: [URL], options: RecordOptions) async throws -> Int {
+        let incompatible = RecordProblem("Recording parts have different audio or video formats. " +
+            "Your originals are safe. Choose Open folder to recover them separately.")
+        var expected: [TrackLayout]?
+        for file in parts {
+            try Task.checkCancellation()
+            let tracks = try await AVURLAsset(url: file).load(.tracks)
+            var layout = [TrackLayout]()
+            for track in tracks {
+                let (formats, scale) = try await track.load(.formatDescriptions, .naturalTimeScale)
+                guard let format = formats.first else { throw incompatible }
+                var item = TrackLayout(type: track.mediaType, codec: format.mediaSubType.rawValue, timeScale: scale)
+                if track.mediaType == .video {
+                    item.dimensions = try await track.load(.naturalSize)
+                } else if track.mediaType == .audio {
+                    guard let audio = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee else {
+                        throw incompatible
+                    }
+                    item.rate = audio.mSampleRate
+                    item.channels = audio.mChannelsPerFrame
+                }
+                layout.append(item)
+            }
+            if let expected, expected != layout { throw incompatible }
+            expected = layout
+        }
+        guard let expected, expected.filter({ $0.type == .video }).count == 1 else { throw incompatible }
+        let count = expected.filter { $0.type == .audio }.count
+        let inputs = options.gif ? 0 : [options.systemAudio, options.microphone].filter { $0 }.count
+        // A recording with both inputs may already have one mixed track.
+        guard count <= inputs, count > 0 || inputs == 0 else {
+            throw RecordProblem("The saved audio tracks don’t match your recording settings. " +
+                "Your originals are safe. Choose Open folder to inspect them.")
+        }
+        return count
+    }
+
     func finish(_ session: RecordSession, parts: [URL]) async throws -> URL {
-        guard let first = parts.first, parts.allSatisfy(session.parts.contains) else {
+        guard !parts.isEmpty, parts.allSatisfy(session.parts.contains) else {
             throw RecordProblem("No finished video segments were found. Keep the recording folder for manual recovery.")
         }
-        let audioCount = try await AVURLAsset(url: first).loadTracks(withMediaType: .audio).count
+        let audioCount = try await validateParts(parts, options: session.options)
         let directory = session.directory
         let options = session.options
         return try await Task.detached(priority: .userInitiated) { [self] in
@@ -180,12 +245,18 @@ final class RecordEncoder: @unchecked Sendable {
                                       "[0:v]\(filter)[frames];[frames][1:v]paletteuse=dither=bayer",
                                       "-loop", "0", "-t", String(RecordOptions.gifLimit), output.path], in: directory)
                 } else {
-                    var audio = ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "192k"]
+                    // amix pairs samples by index. Honor each track's packet timestamps first,
+                    // including late microphone starts and gaps at pause/resume boundaries.
+                    let align = "aresample=async=1:first_pts=0:min_hard_comp=0.005"
+                    var audio = ["-an"]
                     if audioCount > 1 {
-                        audio = ["-filter_complex", "[0:a:0][0:a:1]amix=inputs=2:duration=longest[mix]",
-                                 "-map", "[mix]", "-c:a", "aac", "-b:a", "192k"]
+                        let mix = "[0:a:0]\(align)[a];[0:a:1]\(align)[b];[a][b]amix=inputs=2:duration=longest[mix]"
+                        audio = ["-filter_complex", mix, "-map", "[mix]"]
+                    } else if audioCount == 1 {
+                        audio = ["-map", "0:a:0", "-af", align]
                     }
-                    try run(source + ["-map", "0:v:0", "-c:v", "copy"] + audio +
+                    if audioCount > 0 { audio += ["-c:a", "aac", "-b:a", "192k"] }
+                    try run(source + ["-xerror", "-abort_on", "empty_output_stream", "-map", "0:v:0", "-c:v", "copy"] + audio +
                             ["-map_metadata", "-1", "-movflags", "+faststart", output.path], in: directory)
                 }
                 return output

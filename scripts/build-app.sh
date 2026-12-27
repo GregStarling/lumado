@@ -1,6 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ -n "${GLINT_UPDATE_FEED:-}" || -n "${GLINT_UPDATE_PUBLIC_KEY:-}" ]]; then
+  : "${GLINT_UPDATE_FEED:?Configure both the feed and public key}"
+  : "${GLINT_UPDATE_PUBLIC_KEY:?Configure both the feed and public key}"
+  [[ "$GLINT_UPDATE_FEED" == https://?* ]] || { echo "Expected an HTTPS update feed" >&2; exit 1; }
+  [[ $(printf %s "$GLINT_UPDATE_PUBLIC_KEY" | base64 -D | wc -c) -eq 32 ]] ||
+    { echo "Expected a base64 Ed25519 public key" >&2; exit 1; }
+fi
 ./scripts/prepare-sparkle.sh
 if [[ ! -x .build/record-tools/ffmpeg ]]; then ./scripts/build-ffmpeg.sh; fi
 flags=(-c release -j "${GLINT_JOBS:-4}" -Xlinker -rpath -Xlinker @executable_path/../Frameworks)

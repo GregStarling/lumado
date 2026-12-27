@@ -8,10 +8,7 @@ extension NSScreen {
 }
 extension Region {
   func crop(_ image: CGImage) throws -> CGImage {
-    let pixelRect = CGRect(
-      x: rect.minX * CGFloat(image.width), y: (1 - rect.maxY) * CGFloat(image.height),
-      width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
-    guard let output = image.cropping(to: pixelRect.integral) else {
+    guard let output = image.cropping(to: rect.imagePixels(in: image)) else {
       throw Problem("Select a larger area on one display.")
     }
     return output
@@ -23,7 +20,16 @@ extension Region {
   var overlays = [NSWindow]()
   var busy = false
   var onSettings: () -> Void = {}
-  init(_ s: Studio) { self.s = s }
+  private let preflight: () -> Bool
+  private let request: () -> Bool
+  init(
+    _ s: Studio, preflight: @escaping () -> Bool = CGPreflightScreenCaptureAccess,
+    request: @escaping () -> Bool = CGRequestScreenCaptureAccess
+  ) {
+    self.s = s
+    self.preflight = preflight
+    self.request = request
+  }
   enum Target {
     case area(Region?, Capture?)
     case full, window
@@ -34,7 +40,7 @@ extension Region {
     Task {
       defer { busy = false }
       do {
-        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+        guard preflight() || request() else {
           throw Problem("Allow Screen Recording for Glint in System Settings, then reopen Glint.")
         }
         let catalog = try await SCShareableContent.excludingDesktopWindows(
@@ -96,7 +102,7 @@ extension Region {
         }
       } catch {
         dismiss()
-        if !CGPreflightScreenCaptureAccess() {
+        if !preflight() {
           onSettings()
         } else {
           s.failure = error.localizedDescription
@@ -158,12 +164,17 @@ extension Region {
 final class RegionWindow: NSWindow { override var canBecomeKey: Bool { true } }
 final class RegionPicker: NSView {
   let image: CGImage
+  private var keyboardSelection = false
   var anchor: CGPoint?
   var point = CGPoint.zero
   var finish: ((CGRect?) -> Void)?
   init(frame: CGRect, image: CGImage) {
     self.image = image
     super.init(frame: frame)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.group)
+    setAccessibilityLabel("Screenshot area")
+    setAccessibilityHelp(Keyboard.selectionHelp)
   }
   required init?(coder: NSCoder) { fatalError() }
   override var acceptsFirstResponder: Bool { true }
@@ -220,16 +231,22 @@ final class RegionPicker: NSView {
       ])
   }
   override func mouseMoved(with event: NSEvent) {
+    guard !keyboardSelection else { return }
     point = convert(event.locationInWindow, from: nil)
     needsDisplay = true
   }
   override func mouseDown(with event: NSEvent) {
+    keyboardSelection = false
+    setAccessibilityValue(nil)
     mouseMoved(with: event)
     anchor = point
   }
   override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
   override func mouseUp(with event: NSEvent) {
     mouseMoved(with: event)
+    confirm()
+  }
+  private func confirm() {
     let r = selection
     guard r.width >= 1, r.height >= 1 else {
       anchor = nil
@@ -241,5 +258,21 @@ final class RegionPicker: NSView {
         height: r.height / bounds.height))
   }
   override func rightMouseDown(with event: NSEvent) { finish?(nil) }
-  override func keyDown(with event: NSEvent) { if event.keyCode == 53 { finish?(nil) } }
+  override func keyDown(with event: NSEvent) {
+    switch event.keyCode {
+    case 53: finish?(nil)
+    case 36, 76: confirm()
+    default:
+      guard let rect = Keyboard.selection(event, current: selection, bounds: bounds, minimum: 1)
+      else {
+        super.keyDown(with: event)
+        return
+      }
+      keyboardSelection = true
+      anchor = rect.origin
+      point = CGPoint(x: rect.maxX, y: rect.maxY)
+      Keyboard.describe(rect, in: self)
+      needsDisplay = true
+    }
+  }
 }

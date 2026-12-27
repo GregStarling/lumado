@@ -28,6 +28,10 @@ final class RecordSegment: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
 
         // Leave the live camera layer in the compositor, but never capture the control palette.
         let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: included)
+        try await start(filter: filter, area: area, options: options, file: file)
+    }
+
+    func start(filter: SCContentFilter, area: CGRect, options: RecordOptions, file: URL) async throws {
         let config = SCStreamConfiguration()
         config.sourceRect = area
         let size = RecordOptions.pixels(area: area, scale: CGFloat(filter.pointPixelScale))
@@ -173,6 +177,10 @@ final class RecordSelectionWindow: NSWindow {
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let view = RegionView(frame: CGRect(origin: .zero, size: display.frame.size))
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.group)
+        view.setAccessibilityLabel("Recording area")
+        view.setAccessibilityHelp(Keyboard.selectionHelp)
         view.completion = completion
         contentView = view
         makeFirstResponder(view)
@@ -186,7 +194,18 @@ final class RecordSelectionWindow: NSWindow {
 
         override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
         override func keyDown(with event: NSEvent) {
-            if event.keyCode == 53 { completion?(nil) } else { super.keyDown(with: event) }
+            switch event.keyCode {
+            case 53: completion?(nil)
+            case 36, 76: confirm()
+            default:
+                guard let rect = Keyboard.selection(event, current: region, bounds: bounds, minimum: 48) else {
+                    super.keyDown(with: event)
+                    return
+                }
+                region = rect
+                Keyboard.describe(rect, in: self)
+                needsDisplay = true
+            }
         }
         override func mouseDown(with event: NSEvent) {
             origin = event.locationInWindow
@@ -202,6 +221,9 @@ final class RecordSelectionWindow: NSWindow {
         }
         override func mouseUp(with event: NSEvent) {
             mouseDragged(with: event)
+            confirm()
+        }
+        private func confirm() {
             guard region.width >= 48, region.height >= 48, let window else {
                 region = .zero
                 needsDisplay = true

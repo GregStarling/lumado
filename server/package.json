@@ -1,7 +1,7 @@
 {
   "name": "glint-server",
   "private": true,
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-rc.1",
   "type": "module",
   "license": "AGPL-3.0-only",
   "engines": {
@@ -12,7 +12,8 @@
     "start": "node dist/index.js",
     "test": "npm run build && node --test test/*.test.mjs",
     "demo": "npm run build && node test/demo.mjs",
-    "browser": "npm run build && node test/browser.mjs"
+    "browser": "npm run build && node test/browser.mjs && node test/accessibility.mjs && node test/viewer-recovery.mjs",
+    "accessibility": "npm run build && node test/accessibility.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",
@@ -32,6 +33,7 @@
     "@types/multer": "^2.3.0",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
+    "axe-core": "^4.14.1",
     "embedded-postgres": "^17.12.0-beta.19",
     "playwright": "^1.61.1",
     "prettier": "^3.10.3",

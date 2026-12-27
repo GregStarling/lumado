@@ -19,6 +19,45 @@ import SwiftUI
       return
     }
     let delegate = AppDelegate()
+    let arguments = CommandLine.arguments.dropFirst()
+    let accessibility = arguments.elementsEqual(["--accessibility-fixture"])
+    if accessibility || arguments.elementsEqual(["--measure-idle"]) {
+      app.setActivationPolicy(.prohibited)
+      let fm = FileManager.default
+      let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? fm.removeItem(at: root) }
+      do {
+        try delegate.bootstrap(at: root, isolated: true)
+        withExtendedLifetime(delegate) {
+          if accessibility {
+            let window = delegate.window!
+            window.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+            window.ignoresMouseEvents = true
+            window.order(.below, relativeTo: 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+              app.stop(nil)
+              if let wake = NSEvent.otherEvent(
+                with: .applicationDefined, location: .zero,
+                modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                subtype: 0, data1: 0, data2: 0)
+              {
+                app.postEvent(wake, atStart: false)
+              }
+            }
+            app.run()
+            window.orderOut(nil)
+          } else {
+            print("Empty library loaded, measuring for 15 seconds")
+            fflush(stdout)
+            RunLoop.main.run(until: Date().addingTimeInterval(15))
+          }
+        }
+      } catch {
+        fputs(error.localizedDescription + "\n", stderr)
+        exit(1)
+      }
+      return
+    }
     app.delegate = delegate
     app.setActivationPolicy(.accessory)
     withExtendedLifetime(delegate) { app.run() }
@@ -54,17 +93,25 @@ import SwiftUI
       let root = try FileManager.default.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appendingPathComponent("Glint")
-      studio = try Studio(at: root)
-      let s = studio!
-      recorder = RecordingController(directory: root.appendingPathComponent("recordings")) { url in
-        let old = s.selected
-        s.ingest(url)
-        if s.selected == old { throw Problem(s.failure ?? "Import failed.") }
-      }
-      sharing = SharingController(directory: root) { id, url in s.shared(id, url: url) }
-      shortcuts = Shortcuts()
-      shortcuts.trigger = { [weak self] index in self?.performCommand(index) }
-      capturer = Screenshot(s)
+      try bootstrap(at: root)
+    } catch {
+      NSAlert(error: error).runModal()
+      NSApp.terminate(nil)
+    }
+  }
+  // The idle benchmark starts the same local controllers and empty library
+  // in a fresh directory without touching global shortcuts, login or the menu bar.
+  func bootstrap(at root: URL, isolated: Bool = false) throws {
+    studio = try Studio(at: root)
+    let s = studio!
+    recorder = RecordingController(directory: root.appendingPathComponent("recordings")) { url in
+      let old = s.selected
+      s.ingest(url)
+      if s.selected == old { throw Problem(s.failure ?? "Import failed.") }
+    }
+    sharing = SharingController(directory: root) { id, url in s.shared(id, url: url) }
+    capturer = Screenshot(s)
+    if !isolated {
       capturer.onSettings = { [weak self] in self?.settings() }
       s.onCapture = { [weak self] region, prior in self?.shoot(.area(region, prior)) }
       s.onWindow = { [weak self] in self?.shoot(.window) }
@@ -85,36 +132,39 @@ import SwiftUI
       s.onPin = { [weak self] image in self?.pin(image) }
       s.onSettings = { [weak self] in self?.settings() }
       s.onOpen = { [weak self] in self?.open() }
-      window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 1120, height: 700),
-        styleMask: [.titled, .resizable, .closable, .miniaturizable], backing: .buffered,
-        defer: false)
-      window.title = "Glint"
-      window.isReleasedWhenClosed = false
-      window.contentView = NSHostingView(
-        rootView: Workspace(s: s).frame(minWidth: 820, minHeight: 520))
-      window.contentMinSize = NSSize(width: 820, height: 520)
-      window.setContentSize(NSSize(width: 1120, height: 700))
-      window.center()
-      window.setFrameAutosaveName("Glint Library")
-      #if canImport(Sparkle)
-        if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil,
-          Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
-        {
-          updater = SPUStandardUpdaterController(
-            startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
-        }
-      #endif
-      menus()
-      if !UserDefaults.standard.bool(forKey: "welcomed") {
-        open()
-        UserDefaults.standard.set(true, forKey: "welcomed")
-      }
-      recorder.offerRecovery()
-    } catch {
-      NSAlert(error: error).runModal()
-      NSApp.terminate(nil)
     }
+    window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1120, height: 700),
+      styleMask: [.titled, .resizable, .closable, .miniaturizable], backing: .buffered,
+      defer: false)
+    window.title = "Glint"
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(
+      rootView: Workspace(s: s).frame(minWidth: 820, minHeight: 520))
+    window.contentMinSize = NSSize(width: 820, height: 520)
+    window.setContentSize(NSSize(width: 1120, height: 700))
+    window.center()
+    if isolated {
+      window.contentView?.layoutSubtreeIfNeeded()
+      return
+    }
+    shortcuts = Shortcuts()
+    shortcuts.trigger = { [weak self] index in self?.performCommand(index) }
+    window.setFrameAutosaveName("Glint Library")
+    #if canImport(Sparkle)
+      if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil,
+        Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
+      {
+        updater = SPUStandardUpdaterController(
+          startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+      }
+    #endif
+    menus()
+    if !UserDefaults.standard.bool(forKey: "welcomed") {
+      open()
+      UserDefaults.standard.set(true, forKey: "welcomed")
+    }
+    recorder.offerRecovery()
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if recorder?.deferQuit() == true { return .terminateLater }
@@ -197,17 +247,20 @@ import SwiftUI
         + (choice.isEmpty || shortcuts.issues.contains(item.tag) ? "" : "     ⌥⇧⌘" + choice)
     }
   }
+  func dropTarget(frame: CGRect) -> DropTarget {
+    let drop = DropTarget(frame: frame)
+    drop.autoresizingMask = [.width, .height]
+    drop.registerForDraggedTypes([.fileURL, .png, .tiff])
+    drop.handle = { [weak self] pb in self?.studio.paste(pb) }
+    return drop
+  }
   func menus() {
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     if let button = status.button {
       button.image = NSImage(
         systemSymbolName: "viewfinder.circle.fill", accessibilityDescription: "Glint")
       button.toolTip = "Glint"
-      let drop = DropTarget(frame: button.bounds)
-      drop.autoresizingMask = [.width, .height]
-      drop.registerForDraggedTypes([.fileURL, .png, .tiff])
-      drop.handle = { [weak self] pb in self?.studio.paste(pb) }
-      button.addSubview(drop)
+      button.addSubview(dropTarget(frame: button.bounds))
     }
     let menu = NSMenu()
     let names =

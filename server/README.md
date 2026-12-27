@@ -72,6 +72,10 @@ npm run browser
 
 For an existing Chromium executable set `GLINT_CHROMIUM` and skip the installation. Set `GLINT_RENDER` to a directory for browser screenshots. Screenshots of Settings may contain temporary demo tokens. Do not publish them. The browser pass covers setup, tokens, invitations, upload, comments, version comparison, password sharing, view counts, and video seeking at desktop and phone widths. The automated non-crawler branch uses a synthetic viewer identifier.
 
+The browser command also runs a keyboard walkthrough and axe-core scans. Run `npm run accessibility` for that check alone. It exercises setup, settings, upload, discussion, zoom and password-protected guest access in Chromium with a temporary local database. It checks focus behavior and scans each screen at 320 and 1290 CSS pixels in both light and dark modes. Real device and screen reader usability still need human review.
+
+The browser command also runs a local viewer recovery test. It delays and fails discussion requests, expires image and download URLs during comparison, and simulates a third version becoming current. You can repeat this check after a build with `node test/viewer-recovery.mjs`.
+
 By default the API suite runs against disk. To repeat with S3 set `GLINT_TEST_S3` to an HTTP URL of the form `http://testkey:testsecret@127.0.0.1:9000/throwaway-bucket` for a disposable local path-style service in us-east-1. Create its bucket first. The fixture only accepts loopback, stores test objects under fresh prefixes and leaves bucket disposal to the operator. Never use production data or credentials.
 
 ## Data and API notes

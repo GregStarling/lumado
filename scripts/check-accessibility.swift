@@ -1,0 +1,96 @@
+import ApplicationServices
+import Foundation
+
+// Only inspect the isolated child created here. Never ask for authorization or
+// search the desktop for existing instances. No keystrokes or pointer events.
+guard AXIsProcessTrusted() else {
+  fputs("Run from a host that already has Accessibility access.\n", stderr)
+  exit(1)
+}
+guard let bundle = Bundle(path: ".build/Glint.app"),
+  bundle.bundleIdentifier == "app.glint.desktop",
+  bundle.object(forInfoDictionaryKey: "GlintIsolatedFixtures") as? Bool == true
+else {
+  fputs("Rebuild the app first. This bundle lacks isolated fixtures.\n", stderr)
+  exit(1)
+}
+let child = Process()
+child.executableURL = URL(fileURLWithPath: ".build/Glint.app/Contents/MacOS/Glint")
+child.arguments = ["--accessibility-fixture"]
+try child.run()
+let started = ProcessInfo.processInfo.systemUptime
+func finish() {
+  while child.isRunning && ProcessInfo.processInfo.systemUptime - started < 16 {
+    Thread.sleep(forTimeInterval: 0.05)
+  }
+  if child.isRunning {
+    child.terminate()
+    fputs("Isolated app exceeded its time limit.\n", stderr)
+    exit(1)
+  }
+}
+let app = AXUIElementCreateApplication(child.processIdentifier)
+AXUIElementSetMessagingTimeout(app, 1)
+func attribute(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
+  var result: CFTypeRef?
+  guard child.isRunning,
+    AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success
+  else { return nil }
+  return result
+}
+func nodes() -> [String: AXUIElement] {
+  var result = [String: AXUIElement]()
+  func walk(_ item: AXUIElement, depth: Int) {
+    guard depth <= 18 else { return }
+    for key in ["AXDescription", "AXTitle", "AXValue"] {
+      if let text = attribute(item, key) as? String, !text.isEmpty { result[text] = item }
+    }
+    for next in attribute(item, "AXChildren") as? [AXUIElement] ?? [] {
+      walk(next, depth: depth + 1)
+    }
+  }
+  for win in attribute(app, "AXWindows") as? [AXUIElement] ?? [] { walk(win, depth: 0) }
+  return result
+}
+func check(_ required: [String], press label: String? = nil) throws {
+  let start = Date()
+  while true {
+    let current = nodes()
+    let missing = required.filter { current[$0] == nil }
+    if missing.isEmpty {
+      print("PASS", required.joined(separator: ", "))
+      if let label {
+        guard let item = current[label],
+          AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+        else {
+          throw NSError(domain: "Unable to activate " + label, code: 1)
+        }
+      }
+      return
+    }
+    if !child.isRunning || Date().timeIntervalSince(start) > 2.5 {
+      print("Missing", missing, "in", current.keys.sorted())
+      throw NSError(domain: "Unexpected Glint accessibility tree", code: 2)
+    }
+    Thread.sleep(forTimeInterval: 0.1)
+  }
+}
+do {
+  try check(
+    [
+      "Search captures", "Choose a file…", "Select a region", "Try a sample", "Capture options",
+      "Settings", "Uploads", "Record",
+    ], press: "Try a sample")
+  try check(
+    ["Image markup canvas", "Share", "Compare with previous version", "Save as…", "Redact (X)"],
+    press: "Compare with previous version")
+  try check(["Version 1", "Version 2"], press: "Compare with previous version")
+  try check(["Image markup canvas", "Share"])
+  finish()
+  guard child.terminationStatus == 0 else { exit(1) }
+  print("PASS isolated Mac accessibility walkthrough")
+} catch {
+  finish()
+  fputs("\(error)\n", stderr)
+  exit(1)
+}

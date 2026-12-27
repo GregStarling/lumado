@@ -10,10 +10,16 @@ const demo = await fixture({ s3: !!process.env.GLINT_TEST_S3 })
 let browser
 const errors = []
 try {
-  browser = await chromium.launch({ executablePath: process.env.GLINT_CHROMIUM, headless: true })
+  browser = await chromium.launch({
+    executablePath: process.env.GLINT_CHROMIUM,
+    headless: true,
+  })
   const desktop = { width: 1290, height: 890 },
     phone = { width: 390, height: 850 }
-  const page = await browser.newPage({ viewport: desktop, colorScheme: 'light' })
+  const page = await browser.newPage({
+    viewport: desktop,
+    colorScheme: 'light',
+  })
   page.setDefaultTimeout(8000)
   page.on('pageerror', (err) => {
     errors.push(err.message)
@@ -28,7 +34,10 @@ try {
   async function inspect(name) {
     if (process.env.GLINT_RENDER) {
       await mkdir(process.env.GLINT_RENDER, { recursive: true })
-      await page.screenshot({ path: join(process.env.GLINT_RENDER, name + '.png'), fullPage: true })
+      await page.screenshot({
+        path: join(process.env.GLINT_RENDER, name + '.png'),
+        fullPage: true,
+      })
     }
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -80,18 +89,38 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' })
   await inspect('viewer-dark')
   await page.setViewportSize(desktop)
-  const second = { ...image, buffer: await sharp(image.buffer).grayscale().png().toBuffer() }
+  const second = {
+    ...image,
+    buffer: await sharp(image.buffer).resize(450).grayscale().png().toBuffer(),
+  }
   await click('Replace')
   await page.locator('input[type=file]').setInputFiles(second)
   await click('Upload')
   await text('No comments on this version yet.')
   assert.equal(new URL(page.url()).pathname, new URL(url).pathname)
   const latest = await page.locator('.stage img').getAttribute('src')
+  const download = page.getByRole('link', { name: 'Download', exact: true })
+  const latestDownload = await download.getAttribute('href')
+  await text('450 × 280 · IMAGE')
   await click('Compare with v1')
   await text('Showing v1 · Back to v2')
+  await text('Copy current link')
   assert.notEqual(await page.locator('.stage img').getAttribute('src'), latest)
+  assert.match(await download.getAttribute('href'), /\/1\/download/)
+  assert.equal(await page.locator('.media .row small').first().innerText(), '900 × 560 · IMAGE')
   await click('Showing v1 · Back to v2')
-  assert.equal(await page.locator('.stage img').getAttribute('src'), latest)
+  await text('Compare with v1')
+  await text('Copy link')
+  async function verifyRenewedURL(actual, expected) {
+    assert.equal(new URL(actual).origin, new URL(expected).origin)
+    assert.equal(new URL(actual).pathname, new URL(expected).pathname)
+    const response = await page.request.get(actual)
+    assert.equal(response.status(), 200)
+    assert.equal((await sharp(await response.body()).metadata()).width, 450)
+  }
+  await verifyRenewedURL(await download.getAttribute('href'), latestDownload)
+  await text('450 × 280 · IMAGE')
+  await verifyRenewedURL(await page.locator('.stage img').getAttribute('src'), latest)
   await click('Replace')
   await page.locator('input[type=file]').setInputFiles({ ...image, buffer: image.buffer.subarray(0, 52) })
   await click('Upload')
@@ -107,7 +136,10 @@ try {
     document.querySelector('.title .eyebrow')?.innerText.toLowerCase().includes('password'),
   )
   // Exercise the non-crawler branch in this disposable test deployment.
-  const guest = await browser.newPage({ viewport: phone, userAgent: 'GlintViewerTest/1.0' })
+  const guest = await browser.newPage({
+    viewport: phone,
+    userAgent: 'GlintViewerTest/1.0',
+  })
   await guest.goto(url)
   await guest.getByText('Protected capture').waitFor({ timeout: 5000 })
   await guest.getByLabel('Enter the link password').fill(pass)
@@ -126,7 +158,10 @@ try {
   await page.getByText('Activity · 1 view').click()
   await text('1 unique session · 1 total view')
   await page.getByRole('link', { name: 'Library' }).click()
-  await page.locator('.tile').waitFor()
+  await page.waitForFunction(() => {
+    const thumbnail = document.querySelector('.tile img')
+    return thumbnail?.naturalWidth > 0 && thumbnail.clientWidth > 0 && thumbnail.clientHeight > 0
+  })
   await inspect('library')
   const clip = join(demo.root, 'walkthrough.mp4')
   execFileSync('ffmpeg', [

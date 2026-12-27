@@ -14,7 +14,7 @@ Use a test desktop when recording sensitive workflows. Other applications and no
 
 Unfinished takes live under Glint’s recording directory in `in-progress/<UUID>/`. Each take stores its options and sequential MP4 parts. A pause finalizes one part and releases the inputs. Resume starts another part. A normal stop combines the parts, mixes audio if needed, and moves the MP4 index ahead of its media. GIF creation reads the parts twice to generate and apply a palette without buffering a full recording in memory.
 
-Choose **Recover recordings** to retry after an interrupted export. If the last part lost its MP4 index during a crash, Glint can still combine the readable parts of the recording. Partial recovery keeps the original folder available for inspection. If no part is playable, recovery may be impossible. **Open folder** reveals the files. **Discard…** requires confirmation and removes the entire unfinished take.
+Choose **Recover recordings** to retry after an interrupted export. Glint skips parts with no video, a missing MP4 index or an index that points past the end of the file. Partial recovery keeps the original folder available for inspection. If an audio track disappears, the video dimensions change, or the recordings have incompatible formats, Glint preserves the originals for separate recovery. Use **Open folder** to inspect them. If no part is playable, recovery may be impossible. **Open folder** reveals the files. **Discard…** requires confirmation and removes the entire unfinished take.
 
 Glint uses ScreenCaptureKit’s SCRecordingOutput on macOS 15 and later. The camera is an AVCaptureVideoPreviewLayer in a circular floating panel. ScreenCaptureKit excludes Glint’s other windows while retaining the bubble in the captured display. This approach lets macOS composite the bubble and write H.264 directly. Recording is SDR with a 30 fps target. Output scales down as needed to fit the H.264 size limit.
 
@@ -35,7 +35,11 @@ Bundle the helper as `Glint.app/Contents/Helpers/ffmpeg` and sign nested executa
 
 ## Checks
 
-`swift test --filter RecordTests` uses a separate full FFmpeg installation with lavfi and libx264 at `/opt/homebrew/bin/ffmpeg` or `/usr/local/bin/ffmpeg` to generate synthetic inputs. Build the helper first to exercise the bundled conversion pipeline. Tests inspect MP4 track formats, duration alignment, fast-start layout, trimming, muted clips, GIF dimensions and frame count, interrupted conversion, partial recovery and coordinate transforms.
+`swift test --filter RecordTests` uses a separate full FFmpeg installation with lavfi and libx264 at `/opt/homebrew/bin/ffmpeg` or `/usr/local/bin/ffmpeg` to generate synthetic inputs and measure decoded output. Build the helper first to exercise the bundled conversion pipeline.
+
+- The sync test combines three five-second clips. It simulates system audio at 48 kHz and a microphone at 44.1 kHz that starts 250 ms late in each clip. The test compares 12 tone onsets with white frames and reports the maximum offset. Each cue must land within one frame at 30 fps.
+- The GIF tests check 50 frames at 10 fps and five seconds of playback. They check that the helper process exits on success, during palette cancellation and after canceling a partially written GIF. Canceled exports must leave only the original recording and its settings.
+- Recovery tests cover missing indexes, truncated media with an intact index, audio-only files and takes with no playable parts. Other checks cover MP4 track formats, fast-start layout, trimming, muted clips and coordinate transforms.
 
 Hardware validation is separate. In a disposable account on each supported Mac, check the following with consent.
 

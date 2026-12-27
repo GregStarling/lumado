@@ -34,6 +34,7 @@ struct Glyph: View {
       .background(active ? Color.glint : Color.clear, in: RoundedRectangle(cornerRadius: 7))
       .contentShape(Rectangle())
     }.buttonStyle(.plain).help(name).accessibilityLabel(name)
+      .accessibilityAddTraits(active ? .isSelected : [])
   }
 }
 struct Workspace: View {
@@ -109,12 +110,13 @@ struct Workspace: View {
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         TextField("Search captures", text: $s.query).textFieldStyle(.plain).focused($search)
+          .accessibilityLabel("Search captures")
         if !s.query.isEmpty {
           Button {
             s.query = ""
           } label: {
             Image(systemName: "xmark.circle.fill")
-          }.buttonStyle(.plain)
+          }.buttonStyle(.plain).accessibilityLabel("Clear search")
         }
       }.padding(8).background(.background.opacity(0.78), in: RoundedRectangle(cornerRadius: 8))
       HStack {
@@ -190,6 +192,7 @@ struct Workspace: View {
         in: RoundedRectangle(cornerRadius: 9)
       ).contentShape(Rectangle())
     }.buttonStyle(.plain).help(item.display)
+      .accessibilityAddTraits(s.selected == item.id ? .isSelected : [])
       .contextMenu {
         Button("Open") { s.select(item) }
         Button("Copy") { s.copy(item) }
@@ -229,7 +232,7 @@ struct Workspace: View {
         isRenaming = true
       } label: {
         Text(item.title).font(.headline).lineLimit(1).truncationMode(.middle)
-      }.buttonStyle(.plain).help("Rename capture")
+      }.buttonStyle(.plain).help("Rename capture").accessibilityLabel("Rename \(item.title)")
       Text("v\(item.version)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
       Spacer(minLength: 0)
       if item.region != nil {
@@ -339,6 +342,7 @@ struct Workspace: View {
         } label: {
           Text("\(Int(s.stroke)) px").foregroundStyle(.primary)
         }.fixedSize().buttonStyle(.borderless).padding(.horizontal, 4).help("Stroke and text size")
+          .accessibilityLabel("Stroke and text size, \(Int(s.stroke)) pixels")
         Glyph("arrow.uturn.backward", "Undo") { s.undo() }.disabled(s.undoList.isEmpty)
           .keyboardShortcut("z")
         Glyph("arrow.uturn.forward", "Redo") { s.redo() }.disabled(s.redoList.isEmpty)

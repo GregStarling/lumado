@@ -34,7 +34,10 @@ struct EditorCanvas: NSViewRepresentable {
     super.init(frame: .zero)
     setAccessibilityElement(true)
     setAccessibilityLabel("Image markup canvas")
-    setAccessibilityRole(.image)
+    setAccessibilityRole(.group)
+    setAccessibilityHelp(
+      "Brackets select annotations. Arrows move a selection. Option and arrows move ten pixels. Delete removes it."
+    )
   }
   required init?(coder: NSCoder) { fatalError() }
   override func resetCursorRects() {
@@ -175,8 +178,45 @@ struct EditorCanvas: NSViewRepresentable {
     art.marks.append(mark)
     studio.edit(art)
   }
+  override func accessibilityValue() -> Any? {
+    guard let marks = studio.current?.art.marks else { return nil }
+    guard let index = studio.activeMark, marks.indices.contains(index) else {
+      return "\(marks.count) annotations"
+    }
+    return "\(marks[index].kind.rawValue.capitalized) \(index + 1) of \(marks.count)"
+  }
   override func keyDown(with event: NSEvent) {
-    if event.keyCode == 51 {
+    guard event.modifierFlags.intersection([.command, .control]).isEmpty else {
+      super.keyDown(with: event)
+      return
+    }
+    defer {
+      needsDisplay = true
+      NSAccessibility.post(element: self, notification: .valueChanged)
+    }
+    if let key = event.charactersIgnoringModifiers, key == "[" || key == "]",
+      let marks = studio.current?.art.marks, !marks.isEmpty
+    {
+      let forward = key == "]"
+      let current = studio.activeMark ?? (forward ? -1 : 0)
+      draft = nil
+      initial = nil
+      studio.tool = .select
+      studio.activeMark = (current + (forward ? 1 : -1) + marks.count) % marks.count
+    } else if let offset = Keyboard.step(event), tool == .select, var art = studio.current?.art,
+      let i = studio.activeMark, art.marks.indices.contains(i), let base = studio.base
+    {
+      let dx = offset.x / CGFloat(base.width)
+      let dy = offset.y / CGFloat(base.height)
+      let moved = art.marks[i].points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+      guard
+        moved.contains(where: { art.crop.contains($0) })
+          || art.marks[i].box.offsetBy(dx: dx, dy: dy).intersects(art.crop)
+      else { return }
+      art.marks[i].points = moved
+      studio.edit(art)
+      studio.activeMark = i
+    } else if event.keyCode == 51 || event.keyCode == 117 {
       studio.deleteMark()
     } else if event.keyCode == 53 {
       draft = nil
@@ -186,6 +226,7 @@ struct EditorCanvas: NSViewRepresentable {
       String($0.key) == event.charactersIgnoringModifiers
     }) {
       studio.tool = tool
+      studio.activeMark = nil
     } else {
       super.keyDown(with: event)
     }

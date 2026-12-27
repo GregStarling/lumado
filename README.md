@@ -2,7 +2,7 @@
 
 Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**Local beta · macOS 15 or newer.** The app and self-hosted server are implemented. Live capture, device permissions, audio sync and distribution checks remain open. No public release has been published from this checkout.
+**1.0 release candidate 1 · macOS 15 or newer.** This local build uses an ad hoc signature. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
 
 ## Build and open
 
@@ -34,6 +34,8 @@ Glint lives in the menu bar. Closing the library leaves shortcuts active. Select
 | ⌥⇧⌘G | Library |
 | ⌘O / ⌘V / ⌘F | Import, paste or search in Glint |
 
+With the screenshot or recording area picker open, press an arrow key to start with a centered region. Arrows move the region, Shift and arrows resize it, and Option changes the step to ten points. Return confirms and Escape cancels. On the markup canvas use the left and right bracket keys to select annotations. Move them with arrows, or Option and arrows for ten pixels.
+
 Hold the pointer over a markup tool to see its shortcut. Select a mark to move it, drag its top-right handle to resize, double-click text to edit it or press Delete to remove it. Use the zoom controls for detail. In Settings, change shortcut keys or disable individual shortcuts, choose the post-capture action and manage login startup.
 
 ## Choose where captures live
@@ -55,7 +57,7 @@ Run `swift test` for desktop tests. A full Homebrew FFmpeg is used to generate s
 
 The default run uses local disk and disposable PostgreSQL. To exercise S3 and the desktop loopback client, follow the fixture setup in [server verification](server/README.md#verification) and [desktop verification](docs/sharing.md#verification). Supply all four GLINT_TEST variables together when using the combined script. Use only local test credentials. Set GLINT_CHROMIUM to a compatible local headless Chromium executable to reuse an existing browser.
 
-See [verification and release checks](docs/verification.md) and the [original system specification](SPEC.md).
+See [verification and release checks](docs/verification.md), [signed update testing](docs/update-verification.md) and the [original system specification](SPEC.md).
 
 ## Licensing
 

@@ -387,8 +387,8 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
                     throw RecordProblem("Some recording parts are incomplete. Recover the readable parts or open the folder.")
                 }
                 let file = try await encoder.finish(session, parts: parts)
-                try Task.checkCancellation()
                 defer { try? FileManager.default.removeItem(at: file) }
+                try Task.checkCancellation()
                 try importClip(file, title: session.options.gif ? "Animated GIF" : "Screen recording")
                 if partial {
                     warning = "Saved the playable parts. The original folder is still available in Recover Recordings."

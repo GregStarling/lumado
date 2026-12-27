@@ -12,7 +12,11 @@ const esc = (value) =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;')
 const date = (value) =>
-  new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  new Date(value).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
 const mark = '<img width="48" height="48" alt="" src="/mark.svg">'
 const titleOf = (i) => esc(i.title || 'Untitled')
 function notice(message) {
@@ -26,13 +30,15 @@ function action(selector, fn, root: ParentNode = document) {
   const el = $(selector, root)
   if (!el) return
   el.onclick = async () => {
-    el.disabled = true
+    // Native disabled buttons lose focus, including the return target of a modal.
+    if (el.getAttribute('aria-disabled') === 'true') return
+    el.setAttribute('aria-disabled', 'true')
     try {
       await fn(el)
     } catch (err) {
       notice(err.message)
     } finally {
-      el.disabled = false
+      el.removeAttribute('aria-disabled')
     }
   }
 }
@@ -42,16 +48,17 @@ function submit(selector, fn, root: ParentNode = document) {
   form.onsubmit = async (e) => {
     e.preventDefault()
     const button = $('button[type=submit]', form) || $('button:last-of-type', form)
+    if (button?.getAttribute('aria-disabled') === 'true') return
     const error = $('.error', form)
     if (error) error.textContent = ''
-    if (button) button.disabled = true
+    if (button) button.setAttribute('aria-disabled', 'true')
     try {
       await fn(Object.fromEntries(new FormData(form)), form)
     } catch (err) {
       if (error) error.textContent = err.message
       else notice(err.message)
     } finally {
-      if (button) button.disabled = false
+      button?.removeAttribute('aria-disabled')
     }
   }
 }
@@ -75,7 +82,9 @@ async function api(
   if (res.status === 204) return {}
   const data = await res.json()
   if (!res.ok)
-    throw Object.assign(new Error(data.error?.message || 'Request failed.'), { code: data.error?.code })
+    throw Object.assign(new Error(data.error?.message || 'Request failed.'), {
+      code: data.error?.code,
+    })
   return data
 }
 async function copy(value) {
@@ -142,7 +151,13 @@ async function settings() {
     const el = $(id)
     el.hidden = false
     el.innerHTML = '<div>' + caption + '</div><code>' + esc(value) + '</code><button>Copy</button>'
+    const button = $('button', el)
+    button.setAttribute('aria-label', id === '#newtoken' ? 'Copy access token' : 'Copy invitation link')
+    const description = $('div', el)
+    description.id = el.id + '-description'
+    button.setAttribute('aria-describedby', description.id)
     action('button', () => copy(value), el)
+    button.focus()
   }
   submit('#token', async ({ name }, form) => {
     const { token } = await api('/auth/tokens', { name })
@@ -159,6 +174,7 @@ async function settings() {
         if (confirm('Revoke this device’s access?')) {
           await api('/auth/tokens/' + el.dataset.id, null, 'DELETE')
           await settings()
+          $('#token input').focus()
         }
       },
       el.parentElement,
@@ -299,14 +315,16 @@ async function library() {
       )
       return
     }
+    const previousTile = $('#results').lastElementChild
     for (const item of items) {
       $('#results').insertAdjacentHTML(
         'beforeend',
         `<a class="tile" href="/${item.short_code}"><div class="preview">
     ${item.thumbnail ? '<img loading="lazy" src="' + esc(item.thumbnail) + '" alt="">' : '<strong>' + esc(item.status === 'ready' ? item.type : item.status) + '</strong>'}</div>
-    <div class="caption"><h3>${titleOf(item)}</h3><div class="row"><small>${date(item.created_at)} · v${item.current_version}</small><span class="tag">${item.visibility}</span></div></div></a>`,
+    <div class="caption"><h2>${titleOf(item)}</h2><div class="row"><small>${date(item.created_at)} · v${item.current_version}</small><span class="tag">${item.visibility}</span></div></div></a>`,
       )
     }
+    if (document.activeElement === $('#more')) previousTile?.nextElementSibling?.focus()
     cursor = next_cursor
     $('#more').hidden = !cursor
   }
@@ -359,7 +377,8 @@ function tracking(video) {
 const clock = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0')
 async function comments(item, video) {
   const path = '/items/' + item.id + '/comments'
-  const { comments: notes } = await api(path + '?version=' + item.version_no)
+  const load = async () => (await api(path + '?version=' + item.version_no)).comments
+  let notes = await load()
   const can = state.user || state.anonymous_comments
   const box = $('#thread')
   const display = (parent, depth = 0) =>
@@ -368,21 +387,24 @@ async function comments(item, video) {
       .map(
         (n) => `
  <div class="note"><div class="row"><h3>${esc(n.author_name)}</h3><time>${date(n.created_at)}</time></div>
- ${n.resolved ? '<small>Resolved</small>' : ''}
- <div class="text">${esc(n.body)}</div>
+ <small class="resolution" ${n.resolved ? '' : 'hidden'}>Resolved</small>
+ <div class="text" id="note-${n.id}" tabindex="-1">${esc(n.body)}</div>
  <div class="actions">${video && n.timestamp_ms !== null ? '<button class="ghost" data-seek="' + n.timestamp_ms + '">▷ ' + clock(n.timestamp_ms) + '</button>' : ''}
- ${can ? '<button class="ghost" data-reply="' + n.id + '">Reply</button>' : ''}
- ${item.owner ? '<button class="ghost" data-resolve="' + n.id + '">' + (n.resolved ? 'Reopen' : 'Resolve') + '</button>' : ''}</div>
+ ${can ? '<button class="ghost" aria-describedby="note-' + n.id + '" data-reply="' + n.id + '">Reply</button>' : ''}
+ ${item.owner ? '<button class="ghost" aria-describedby="note-' + n.id + '" data-resolve="' + n.id + '">' + (n.resolved ? 'Reopen' : 'Resolve') + '</button>' : ''}</div>
  <div class="stack ${depth < 3 ? 'replies' : ''}">${display(n.id, depth + 1)}</div>
  </div>`,
       )
       .join('')
   box.innerHTML = `<div class="row"><h2>Discussion</h2><span class="tag">v${item.version_no}</span></div>
- ${notes.length ? display(null) : '<p>No comments on this version yet.</p>'}
+ <div class="stack" id="notes"></div>
+ <div id="refresh-notes" hidden>
+ <p role="status">Comment posted. The discussion couldn’t be refreshed.</p>
+ <button type="button" class="ghost">Refresh discussion</button></div>
  ${
    can
      ? `<form id="comment">
- <div id="reply" hidden><span></span><button type="button" class="ghost">Cancel</button></div>
+ <div id="reply" hidden><span id="reply-to"></span><button type="button" class="ghost">Cancel</button></div>
  <textarea rows="3" aria-label="Comment" name="body" placeholder="Add a comment…" required maxlength="4096"></textarea>
  ${video ? '<label class="check"><input type="checkbox" name="stamp" checked>Attach current time</label>' : ''}
  <button type="submit" class="primary">Post comment</button>
@@ -390,43 +412,85 @@ async function comments(item, video) {
      : '<a href="/login?return=' + code + '">Sign in to comment</a>'
  }`
   let parent_id
-  for (const el of box.querySelectorAll('button[data-seek]'))
-    el.onclick = () => {
-      video.currentTime = Number(el.dataset.seek) / 1000
-      video.focus()
-    }
-  for (const el of box.querySelectorAll('button[data-reply]'))
-    el.onclick = () => {
-      parent_id = el.dataset.reply
-      $('#reply').hidden = false
-      $('#reply span').textContent = 'Replying to ' + notes.find((c) => c.id === parent_id).author_name
-      $('#comment textarea').focus()
-    }
-  action('#reply button', () => {
+  function renderNotes() {
+    $('#notes').innerHTML = notes.length ? display(null) : '<p>No comments on this version yet.</p>'
+    for (const el of box.querySelectorAll('button[data-seek]'))
+      el.onclick = () => {
+        video.currentTime = Number(el.dataset.seek) / 1000
+        video.focus()
+      }
+    for (const el of box.querySelectorAll('button[data-reply]'))
+      el.onclick = () => {
+        parent_id = el.dataset.reply
+        $('#reply').hidden = false
+        $('#reply span').textContent = 'Replying to ' + notes.find((c) => c.id === parent_id).author_name
+        $('#comment textarea').setAttribute('aria-describedby', 'reply-to')
+        $('#comment textarea').focus()
+      }
+    for (const el of box.querySelectorAll('button[data-resolve]'))
+      action(
+        'button[data-resolve]',
+        async () => {
+          const note = notes.find((c) => c.id === el.dataset.resolve)
+          await api(path + '/' + note.id, { resolved: !note.resolved }, 'PATCH')
+          note.resolved = !note.resolved
+          el.textContent = note.resolved ? 'Reopen' : 'Resolve'
+          $('.resolution', el.closest('.note')).hidden = !note.resolved
+        },
+        el.parentElement,
+      )
+  }
+  renderNotes()
+  if (!can) return
+  const textarea = $('#comment textarea')
+  let edits = 0
+  textarea.oninput = () => edits++
+  function clearReply() {
+    textarea.removeAttribute('aria-describedby')
     parent_id = null
     $('#reply').hidden = true
+  }
+  action('#reply button', () => {
+    $('[data-reply="' + parent_id + '"]', box)?.focus()
+    clearReply()
   })
-  for (const el of box.querySelectorAll('button[data-resolve]'))
-    el.onclick = async () => {
-      try {
-        const note = notes.find((c) => c.id === el.dataset.resolve)
-        await api(path + '/' + note.id, { resolved: !note.resolved }, 'PATCH')
-        note.resolved = !note.resolved
-        el.textContent = note.resolved ? 'Reopen' : 'Resolve'
-        if (!$('#comment textarea')?.value) await commentsForCurrentVersion()
-      } catch (e) {
-        notice(e.message)
-      }
+  const recovery = $('#refresh-notes')
+  let refresh = 0
+  async function refreshNotes(id, trigger) {
+    // Ignore late retries if a newer comment has already started its own refresh.
+    const request = ++refresh
+    try {
+      const updated = await load()
+      if (request !== refresh) return
+      notes = updated
+    } catch {
+      if (request !== refresh) return
+      recovery.dataset.posted = id
+      recovery.hidden = false
+      if (trigger === $('button', recovery)) notice('Discussion is still unavailable. Try again later.')
+      return
     }
-  const commentsForCurrentVersion = () => comments(item, video)
-  submit('#comment', async (data) => {
-    await api(path, {
+    const focusPosted = document.activeElement === trigger || recovery.contains(document.activeElement)
+    recovery.hidden = true
+    renderNotes()
+    if (focusPosted) document.getElementById('note-' + id)?.focus()
+  }
+  action('#refresh-notes button', (button) => refreshNotes(recovery.dataset.posted, button))
+  submit('#comment', async (data, form) => {
+    const sentEdits = edits,
+      sentParent = parent_id
+    const { id } = await api(path, {
       body: data.body,
-      parent_id,
+      parent_id: sentParent,
       version_no: item.version_no,
       timestamp_ms: data.stamp ? Math.round(video.currentTime * 1000) : null,
     })
-    await commentsForCurrentVersion()
+    // The write committed. Refresh only the notes, leaving the live composer intact.
+    if (edits === sentEdits && textarea.value === data.body) {
+      textarea.value = ''
+      if (parent_id === sentParent) clearReply()
+    }
+    await refreshNotes(id, edits === sentEdits ? $('button[type=submit]', form) : null)
   })
 }
 
@@ -438,7 +502,7 @@ async function manage(i) {
  <form id="access"><label>Title<input name="title" value="${titleOf(i)}" maxlength="512"></label>${visibility(i.visibility)}
  <label>Expires<input type="datetime-local" name="expires_at" value="${i.expires_at ? localDate(new Date(i.expires_at)) : ''}"></label>
  <label class="check"><input name="download_enabled" type="checkbox" ${i.download_enabled ? 'checked' : ''}>Allow download</label>
- <small>Hiding download controls cannot prevent saving media someone can view.</small>
+ <small>${i.type === 'file' ? 'This file has no preview. Without downloads, recipients cannot open it.' : 'Hiding download controls cannot prevent saving media someone can view.'}</small>
  <button class="primary" type="submit">Save changes</button>
  <p class="error" role="alert"></p></form>
  <button class="danger" id="remove">Remove link</button></details>
@@ -483,7 +547,14 @@ async function viewer() {
     i = await api('/items/' + i.id + '?version=' + version)
   const old = i.version_no !== i.current_version,
     ready = i.status === 'ready'
-  const dimensions = i.width ? i.width + ' × ' + i.height : ''
+  const mediaDetails = (file) =>
+    [
+      file.width ? file.width + ' × ' + file.height : '',
+      file.duration_ms ? clock(file.duration_ms) : '',
+      file.type.toUpperCase(),
+    ]
+      .filter(Boolean)
+      .join(' · ')
   const expired = i.expires_at && Date.parse(i.expires_at) < Date.now()
   document.title = (i.title || 'Capture') + ' · Glint'
   const versions = i.versions || []
@@ -507,14 +578,15 @@ async function viewer() {
         ? '<p>' +
           (i.download_url ? 'Use Download to open this file.' : 'Download is disabled for this file.') +
           '</p>'
-        : `<img tabindex="0" role="button" aria-label="Zoom image" title="Zoom image" src="${esc(i.media_url)}" alt="${titleOf(i)}">`
+        : `<img tabindex="0" role="button" aria-pressed="false" aria-label="Zoom image" title="Zoom image" src="${esc(i.media_url)}" alt="${titleOf(i)}">`
+  const unlocking = $('#unlock')?.contains(document.activeElement)
   main.innerHTML = `<div class="title"><div><p class="eyebrow">${expired ? 'Expired · ' : ''}${old ? (i.version_no > i.current_version ? 'Replacement · ' : 'Earlier version · ') : ''}${i.owner ? esc(i.visibility) : 'Shared capture'} · ${date(i.created_at)}</p>
- <h1>${titleOf(i)}</h1></div>
+ <h1 tabindex="-1">${titleOf(i)}</h1></div>
  <div class="actions">${i.download_url ? '<a class="button" href="' + esc(i.download_url) + '">Download</a>' : ''}
  ${i.owner ? '<button id="replace">Replace</button>' : ''}
  <button class="primary" id="copy">${old ? 'Copy current link' : 'Copy link'}</button></div></div>
  <div class="viewer"><section class="media"><div class="stage">${stage}</div>
- <div class="row"><small>${[dimensions, i.duration_ms ? clock(i.duration_ms) : '', i.type.toUpperCase()].filter(Boolean).join(' · ')}</small>
+ <div class="row"><small id="media-details">${esc(mediaDetails(i))}</small>
  ${compare ? '<button id="compare" class="ghost" aria-pressed="false">Compare with v' + prior + '</button>' : ''}
  ${
    i.owner && versions.length > 1
@@ -537,31 +609,59 @@ async function viewer() {
  }
  </div></section><aside class="stack"><div id="controls" class="stack" ${i.owner ? '' : 'hidden'}></div>
  <section id="thread" class="box stack" ${ready ? '' : 'hidden'}></section></aside></div>`
+  if (unlocking) $('h1', main).focus()
   action('#copy', () => copy(location.origin + '/' + code))
   action('#replace', () => upload(i))
   if ($('#version'))
     $('#version').onchange = (e) => location.assign('/' + code + '?version=' + e.target.value)
+  let displayed = i
+  const versionInfo = (number) => api('/items/' + i.id + '?version=' + number)
+  let knownCurrent = i.current_version
+  function showLinks(links) {
+    if (links.current_version > knownCurrent) {
+      knownCurrent = links.current_version
+      notice('There is a newer version. Refresh when ready.')
+      const versions = $('#version')
+      if (versions) {
+        for (const option of versions.options) option.text = option.text.replace(' (current)', '')
+        const current = new Option('Version ' + knownCurrent + ' (current)', String(knownCurrent))
+        const existing = versions.querySelector('option[value="' + knownCurrent + '"]')
+        if (existing) existing.replaceWith(current)
+        else versions.prepend(current)
+        versions.value = String(i.version_no)
+      }
+    }
+    $('#copy').textContent = links.version_no === knownCurrent ? 'Copy link' : 'Copy current link'
+    const download = $('.title a.button')
+    if (download) {
+      download.hidden = !links.download_url
+      if (links.download_url) download.href = links.download_url
+      else download.removeAttribute('href')
+    }
+  }
   const image = $('.stage img')
   if (image) {
     if (compare) {
-      let previous
       action('#compare', async (btn) => {
         const on = btn.getAttribute('aria-pressed') === 'true'
-        if (!on) {
-          previous ??= await api('/items/' + i.id + '?version=' + prior)
-          if (previous.type !== 'image' || previous.status !== 'ready')
-            throw Error('The previous version is not a viewable image.')
-          const ready = new Image()
-          ready.src = previous.media_url
-          await ready.decode()
-        }
-        image.src = on ? i.media_url : previous.media_url
+        // A replacement can invalidate signed URLs even before the periodic renewal.
+        const next = await versionInfo(on ? i.version_no : prior)
+        if (next.type !== 'image' || next.status !== 'ready')
+          throw Error('The previous version is not a viewable image.')
+        const decoded = new Image()
+        decoded.src = next.media_url
+        await decoded.decode()
+        displayed = next
+        image.src = next.media_url
+        $('#media-details').textContent = mediaDetails(next)
+        showLinks(next)
+        $('#version').hidden = !on
         btn.setAttribute('aria-pressed', String(!on))
         btn.textContent = on ? 'Compare with v' + prior : 'Showing v' + prior + ' · Back to v' + i.version_no
         $('#thread').hidden = !on
       })
     }
-    image.onclick = () => $('.stage').classList.toggle('zoom')
+    image.onclick = () => image.setAttribute('aria-pressed', String($('.stage').classList.toggle('zoom')))
     image.onkeydown = (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
@@ -575,12 +675,14 @@ async function viewer() {
     await comments(i, video)
     if (!old) tracking(video)
     async function refreshLinks() {
-      const latest = await api(old ? '/items/' + i.id + '?version=' + i.version_no : '/share/' + code)
-      if (latest.version_no !== i.version_no) {
+      const current = displayed
+      const latest = i.owner ? await versionInfo(current.version_no) : await api('/share/' + code)
+      if (current !== displayed) return
+      if (latest.version_no !== current.version_no) {
         notice('There is a newer version. Refresh when ready.')
         return
       }
-      if (latest.download_url && $('.media') && $('a.button')) $('a.button').href = latest.download_url
+      showLinks(latest)
       if (video) {
         const time = video.currentTime,
           playing = !video.paused
