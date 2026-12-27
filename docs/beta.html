@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Try Glint for Mac · Private beta</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f8f7;color:#182f30;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{max-width:724px;padding:36px 24px 60px;margin:auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:20px;border-bottom:1px solid #cddbd8}header strong{font-size:20px;display:flex;align-items:center;gap:9px}
+.tag,small,footer{font-size:13px;color:#465e60}h1,h2{letter-spacing:-.035em;line-height:1.14}h1{font-size:clamp(32px,5vw,43px);margin:34px 0 14px}h2{font-size:25px;margin:32px 0 8px}
+p{margin:8px 0 14px}button,input,textarea,select{font:inherit;color:inherit;border:1px solid #b5cac6;background:white;padding:10px 13px;border-radius:10px;min-width:0}
+button{cursor:pointer;color:#075e59;font-weight:600}button.primary{color:#fff;background:#076960;border-color:#076960}button:hover{box-shadow:0 2px 6px #10372e26}
+:focus-visible{outline:3px solid #188079;outline-offset:3px}
+label{display:block;margin-top:17px;font-weight:600}textarea,input,select{display:block;width:100%;margin:5px 0 0;font-weight:400;font-size:15px}textarea{resize:vertical}
+#card{margin:20px 0 12px;background:#073e42;color:white;padding:28px;border-radius:16px;position:relative;overflow:hidden}
+#card:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 96% 115%, transparent 0 97px,#6cdfbf55 98px 99px,transparent 100px 140px,#6cdfbf44 141px 142px,transparent 143px 185px,#6cdfbf33 186px 187px,transparent 188px)}
+#card>*{position:relative}#card strong{display:block;font:38px/1.2 Georgia,serif;letter-spacing:-.03em;margin:22px 0 8px}#card span{letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:600;color:#aaf6df}
+#card b{color:#fff;display:inline-block;margin-top:14px;font-weight:500;border-bottom:2px solid #78dabe}#card.changed{background:#3e3059}
+summary{font-weight:600;color:#075e59;cursor:pointer}details{padding:13px 0;border-bottom:1px solid #d0dcd9}li+li{margin-top:8px}
+section{margin-top:26px}.actions{justify-content:flex-start;margin-top:16px}.actions span{font-size:14px}
+footer{border-top:1px solid #cddbd8;margin-top:30px;padding-top:15px}#preview{background:#fff}
+@media(max-width:420px){main{padding:22px 16px}#card{padding:20px}#card strong{font-size:32px}}
+dialog{color:inherit;border:0;border-radius:20px;padding:18px;width:min(650px,96vw);height:min(740px,96dvh);max-width:96vw;max-height:96dvh;background:#f6f8f7}
+dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2027b0}dialog h2{font-size:20px;margin:0}
+#card{flex:none;margin:10px 0;padding:22px}#tasks{overflow:auto;overscroll-behavior:contain;margin-top:8px;padding:5px}
+#tasks:focus-visible{outline-offset:0}#tasks h2{margin:10px 0 4px}
+#swap{min-width:175px}#finish{font-size:14px;padding:8px 14px}
+@media(max-width:520px),(max-height:580px){dialog{padding:12px}#card{padding:12px}#card strong{margin:7px 0 0;font-size:24px}#card b{margin-top:4px}#card span{font-size:10px}#revision{display:none}#swap{font-size:14px;padding:7px 10px}}
+@media(max-height:420px){dialog[open]{overflow:auto}#tasks{overflow:visible}}
+</style>
+<main>
+<header><strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#076960"/><path d="M8 13V8H13 M23 8H28V13 M28 23V28H23 M13 28H8V23" stroke="#91f1da" stroke-width="2.2" fill="none"/><path d="M18 7 Q19 17 29 18 Q19 19 18 29 Q17 19 7 18 Q17 17 18 7" fill="white"/></svg> Glint</strong><span class="tag">Private beta · RC4 · macOS 15 or later</span></header>
+<h1>Show me what changed.</h1>
+<p>Try Glint on a real task or use the sample below. I’m curious where you hesitate. If you get stuck, that’s useful feedback too.</p>
+<p>Open the disk image, drag Glint to Applications, then open it from there. You don’t need an account. Captures start on your Mac.</p>
+<details><summary>Need help opening Glint or granting access?</summary>
+<p>If your Mac blocks the app, stop and tell me the exact message. Keep your security settings on.</p>
+<p>For screen capture, choose <strong>Set up screen access</strong>. In System Settings, go to Privacy &amp; Security → Screen &amp; System Audio Recording. Enable Glint in the top list. If missing, drag Glint’s tile into that list or use + to choose it from Applications. Reopen Glint if macOS asks. Microphone and camera are optional.</p>
+<p>You can also try the sample in Glint’s empty library without granting screen access.</p></details>
+<section>
+<h2>Make the time stand out</h2>
+<p>Capture this card, draw attention to the time and paste the result into a blank note. Avoid personal material. Notice how long it takes to get something you would send.</p>
+<button class="primary" id="begin">Open sample task</button>
+<dialog aria-labelledby="tasktitle">
+<div class="row"><h2 id="tasktitle">Harbor walks</h2><button id="finish">Done</button></div>
+<div id="card"><span id="version">Harbor walks &nbsp; / &nbsp; First draft</span><strong>Meet at the pier.</strong><b id="time">Saturday at 9:00 AM</b></div>
+<div class="row"><button id="swap">Change the time</button><small id="revision" role="status">Sample 1 of 2</small></div>
+<div id="tasks" tabindex="0" role="region" aria-label="Sample instructions">
+<p><strong>First,</strong> capture the card above, highlight the time and paste the result into a note. Leave the browser window in place.</p>
+<h2>Show the change</h2>
+<p>Change the time above. Can you capture the same area again and compare the two versions? Try finding the original a minute later. If you normally record videos, try a short one too.</p>
+<details><summary>Show me the steps</summary>
+<ol><li>Click Glint in the Dock or menu bar to see Quick Capture. Choose <strong>Annotate</strong> and drag over the card.</li><li>Choose <strong>Spotlight</strong> and drag around the time. Use <strong>Select</strong> to move or restyle the box. Click <strong>Copy</strong> and paste into a note. Dimming keeps the background readable. Use Redact to cover sensitive content.</li><li>After changing the time, keep the browser in the same position. In Glint’s recent captures, use the … menu on the original → <strong>Recapture region</strong>. Open the new version in the library. Find the split rectangle near the title, labeled <strong>Compare with previous version</strong> when you hover. Click it.</li><li>For video, choose <strong>Record</strong> and a small area. Hide private windows and notifications first. Keep sound and camera off unless you want them.</li></ol>
+<p>Use Copy or Save for this test. A shareable web link requires a configured server or storage account. You don’t need either to give feedback.</p></details>
+<p>Click <strong>Done</strong> when you’re ready to give feedback.</p>
+</div>
+</dialog>
+</section>
+<section>
+<h2>Tell me what happened</h2>
+<p>These answers stay on this page. Copy them into a reply to the person who invited you. Don’t include private content. Closing the page loses unsent answers.</p>
+<label>What would you normally use?<input id="usual" placeholder="An app, a shortcut, or something else"></label>
+<label>What happened when you installed Glint?<select id="setup"><option value="">Choose one</option><option>Opened without help</option><option>Needed help</option><option>Couldn’t open it</option><option>Haven’t tried</option></select></label>
+<label>How long from opening Glint to your first paste?<select id="speed"><option value="">Choose one</option><option>Under 30 seconds</option><option>30–60 seconds</option><option>Over a minute</option><option>Didn’t get there</option></select></label>
+<label>Where did you hesitate or get stuck?<textarea id="friction" rows="3" placeholder="What did you expect? What happened instead?"></textarea></label>
+<label>Which version would you send, and why?<textarea id="versions" rows="2" placeholder="Could you find the change?"></textarea></label>
+<label>Would you reach for Glint next time? Why?<textarea id="switch" rows="2"></textarea></label>
+<div class="row actions"><button id="copy" class="primary">Copy feedback</button><button id="show">Preview reply</button></div>
+<p id="status" role="status"></p>
+<textarea hidden id="preview" rows="10" readonly aria-label="Feedback for your reply"></textarea>
+</section>
+<details><summary>Updating, uninstalling and source code</summary>
+<p>This beta updates manually. Quit Glint before replacing it in Applications with a later signed copy. Eject the disk image when you’ve finished with this guide.</p>
+<p>To remove Glint, turn off Open at login in Glint if enabled, quit the app and move it from Applications to the Trash. Your local library remains in <code>~/Library/Application Support/Glint</code>. Export anything important before deleting a version. Shared links, if you configured them, are managed separately.</p>
+<p>The Beta Guide folder includes source, dependency archives and licenses. The client is GPLv3 and the optional server is AGPLv3.</p>
+</details>
+<footer>Glint for Mac · No analytics or automatic feedback uploads</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+el('preview').style.display='none'
+const dialog=document.querySelector('dialog')
+el('begin').onclick=()=>dialog.showModal()
+el('finish').onclick=()=>dialog.close()
+el('swap').onclick=()=>{
+ const changed=el('card').classList.toggle('changed')
+ el('version').textContent=changed?'Harbor walks  /  Final draft':'Harbor walks  /  First draft'
+ el('time').textContent=changed?'Saturday at 10:00 AM':'Saturday at 9:00 AM'
+ el('swap').textContent=changed?'Restore original':'Change the time'
+ el('revision').textContent=changed?'Sample 2 of 2':'Sample 1 of 2'
+}
+const fields=['usual','setup','speed','friction','versions','switch']
+function reply(){
+ return ['Glint RC4 feedback',...fields.map(id=>{
+ const field=el(id)
+ return field.value.trim()?field.parentElement.firstChild.textContent+'\n'+field.value.trim():''
+ })].filter(Boolean).join('\n\n')
+}
+function preview(){
+ const box=el('preview')
+ box.value=reply()
+ box.hidden=false
+ box.style.display='block'
+ return box
+}
+fields.forEach(id=>el(id).oninput=()=>{
+ el('status').textContent=''
+ if(!el('preview').hidden)preview()
+})
+el('show').onclick=()=>preview().focus()
+el('copy').onclick=async()=>{
+ if(!fields.some(id=>el(id).value.trim())){
+  el('status').textContent='Add an answer before copying.'
+  return
+ }
+ const box=preview()
+ try{
+  await navigator.clipboard.writeText(box.value)
+  el('status').textContent='Copied. Paste it into your reply. Nothing was sent.'
+ }catch{
+  box.focus();box.select()
+  el('status').textContent='Press ⌘C to copy the selected text, then paste it into your reply.'
+ }
+}
+</script>
+</html>

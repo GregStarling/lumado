@@ -1,0 +1,68 @@
+# Private Mac beta
+
+## What to give a tester
+
+Share just the notarized Glint-1.0-RC4.dmg with someone who has macOS 15 or later. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
+
+Quit any other Glint first. Drag Glint to Applications and open it there. Use **Set up screen access** if prompted. Mic and camera are optional. No account is required. Use Copy or Save for the local trial. Creating web links requires a configured destination. For this build, deliver upgrades manually, with Glint closed, using a newer signed app from the same team. If Gatekeeper blocks installation, record the message and stop.
+
+## RC4 record
+
+The executable comes from the universal RC4 archive built at `71d00497a16468edfb236b9bcbb74a1c35240e5a`. It retains version 1.0.0-rc.4 and build 6. The private beta is ready to share. No public release, hosted feedback collection or update feed was created.
+
+| File | SHA-256 |
+| --- | --- |
+| Original locally signed Glint.zip | `fe41cbc0a38a2eced97b4c2dccae3eced7ee259aa1d7f8b6f2323faf5a0f1abb` |
+| Final stapled Glint-1.0-RC4.dmg | `a9418eb41bd1e9a3919cbd01616f6de7170b3ad6624d93fdd71756f61a807301` |
+
+Both the application and final disk image have valid Apple tickets. A mounted copy installed into a disposable Applications directory retained all 102 app files and links after ejecting the image. It passed Gatekeeper and syspolicy_check and rendered 11 offscreen app states. The actual installation then used that same copy. This is local evidence. A new recipient downloading to a separate Mac is the next real install test.
+
+## Release workflow
+
+Use the same source tree and immutable inputs for the app and its included source. The scripts expect a clean build from the given commit. Verify the archive digest from the build record independently. Resolve and review any differences. Before a new beta, update the version and guide together, create a new staging path and use an authorized Developer ID identity and notarytool profile. The following commands include real submissions to Apple. They do not upload to a host or contact testers.
+
+```sh
+./scripts/build-app.sh
+./scripts/check.sh
+python3 scripts/check-updater.py --install
+node scripts/beta/check-guide.cjs
+python3 -m venv .build/dmg-tools
+.build/dmg-tools/bin/python -m pip install dmgbuild==1.6.7 ds_store==1.3.4 mac_alias==2.2.4
+export PATH="$PWD/.build/dmg-tools/bin:$PATH"
+export CODESIGN_ID='<Developer ID Application certificate SHA-1>'
+export GLINT_ZIP_SHA256='<reviewed Glint.zip digest>'
+export NOTARY_PROFILE='<approved Keychain profile name>'
+build_commit=$(git rev-parse HEAD)
+stage="$PWD/.build/beta-$(date +%Y%m%d-%H%M%S)"
+./scripts/beta/sign.sh "$stage"
+./scripts/beta/notarize.sh "$stage" app
+./scripts/beta/image.sh "$stage" "$build_commit"
+./scripts/beta/notarize.sh "$stage" dmg
+```
+
+Run the steps separately and stop on errors. A pending receipt is keyed by the submitted file digest. Resume the corresponding notarize step with the original folder and file. For an invalid submission review the Apple log, correct the inputs and work in a fresh stage. The signed runtime contains Sparkle. Its separate developer download contains tools that are unsuitable for shipping inside the notarized image. The exact release and hash are pinned in the included source.
+
+## Before handing over
+
+```sh
+xcrun stapler validate "$stage/Glint.dmg"
+codesign --verify --strict "$stage/Glint.dmg"
+spctl --assess --type open --context context:primary-signature -vv "$stage/Glint.dmg"
+hdiutil verify "$stage/Glint.dmg"
+testroot=$(mktemp -d)
+mkdir "$testroot/volume" "$testroot/renders"
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$testroot/volume" "$stage/Glint.dmg"
+test "$(readlink "$testroot/volume/Applications")" = /Applications
+node scripts/beta/check-guide.cjs "$testroot/volume/Beta Guide/Start Here.html"
+(cd "$testroot/volume/Beta Guide/Source and licenses" && shasum -a 256 -c SHA256SUMS)
+ditto "$testroot/volume/Glint.app" "$testroot/Glint.app"
+hdiutil detach "$testroot/volume"
+codesign --verify --deep --strict --all-architectures "$testroot/Glint.app"
+xcrun stapler validate "$testroot/Glint.app"
+spctl --assess --type exec -vv "$testroot/Glint.app"
+syspolicy_check distribution "$testroot/Glint.app"
+"$testroot/Glint.app/Contents/MacOS/Glint" --render-fixtures "$testroot/renders"
+shasum -a 256 "$stage/Glint.dmg"
+```
+
+Verify the copied artifact after delivery. See [Apple’s distribution checks](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) and [notarization workflow](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).

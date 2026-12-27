@@ -1,6 +1,8 @@
 # Glint 1.0 RC 4 verification
 
-**Local testing is ready. Public distribution is pending.** The universal app is ad hoc signed and has no live updater feed. The source includes the self-hosted server. No changes were pushed, no public server was deployed and no external accounts were used.
+**Private beta available.** The [RC4 disk image](private-beta.md) and its signed app both passed notarization and Gatekeeper. Delivery uses a manual download with no automatic update feed. The development archive and prior tests below predate signing.
+
+**Development archive.** The universal app is ad hoc signed and has no live updater feed. The source includes the self-hosted server. No changes were pushed, no public server was deployed and no external accounts were used.
 
 Tests ran on December 27, 2026 on an Apple silicon Mac with macOS 26.5.2 and Xcode 26.6. The measurements below describe this machine under the recorded workloads. They are not service guarantees.
 
@@ -22,7 +24,7 @@ RC 4 is available for local testing. The Mac used for verification retained its 
 
 **Measurements.** The final run recorded a 22.9 ms warm median for an owned 1920 × 1080 window and 38.6 ms through preview. Three segments joined to 439 frames over 15.10 seconds. The maximum frame gap was 243 ms, within the 500 ms test limit. A separate window rerun returned 445 frames over 15.10 seconds and a 68 ms maximum gap. These tests exclude live devices and desktop contents. Synthetic dual audio timing was within 4.37 ms across 12 cues. The 1440p preview callback took 182.3 ms. The 4K fixture with ten marks took 51.4 ms to draw and 225.2 ms to encode as PNG, both warm medians. The packaged isolated process occupied 60.9 MiB at 9, 12 and 14 seconds. Interrupted 52 MiB transfers finished in 1.55 s direct and 2.07 s through the API, both on loopback. These are single-machine observations.
 
-**Release checks still open.** Verify physical region, window and display capture on the candidate, repeat the real microphone, system sound and camera check, and verify permission denial and recovery on a test Mac. With Open at login enabled, quit Glint before a normal restart. After signing in, check the menu bar before opening it. A release for other Macs also needs the signed, notarized installation and update test. The historical results below document what was exercised on earlier builds.
+**Release checks still open.** Verify physical region, window and display capture on the candidate, repeat the real microphone, system sound and camera check, and verify permission denial and recovery on a test Mac. With Open at login enabled, quit Glint before a normal restart. After signing in, check the menu bar before opening it. Test the notarized image on a second Mac. Verify the signed updater before enabling a live feed. The historical results below document what was exercised on earlier builds.
 
 ## RC 3 Spotlight and permission setup
 
@@ -112,6 +114,6 @@ The unresolved allowlist experiment is a separate diagnostic. Run `swift test -X
 
 ## Distribution and other limits
 
-For distribution, arrange Developer ID signing, notarization, stapling and a controlled installation and relaunch with [a signed appcast](update-verification.md). The build script signs ad hoc by default. Keep the matching dependency sources, notices and licenses. Test a real Intel Mac and the minimum supported OS before promising support for them. An actual hosted deployment and internet storage provider have not been exercised.
+The private beta passed Developer ID signing, notarization, stapling and local installation. Automatic updates still need a controlled installation and relaunch with [a signed appcast](update-verification.md). The build script signs ad hoc by default. Keep the matching dependency sources, notices and licenses. Test a real Intel Mac and the minimum supported OS before promising support for them. An actual hosted deployment and internet storage provider have not been exercised.
 
 The owner can resolve or reopen discussion. Published comments cannot be edited or individually deleted. Invitations expire but cannot be revoked early. Removing a remote link takes all its revisions offline together. Test accounts and disposable storage suffice for local checks.

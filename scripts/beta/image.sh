@@ -1,0 +1,46 @@
+#!/bin/bash
+# Stage only the signed application and the source corresponding to its build.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+: "${CODESIGN_ID:?Set the Developer ID certificate hash}"
+[[ "$CODESIGN_ID" =~ ^[a-fA-F0-9]{40}$ ]] || exit 2
+root=${1:?Pass an absolute staging directory containing the signed Glint.app}
+commit=${2:?Pass the Git commit used to build the app}
+[[ "$root" == /* && "$commit" =~ ^[a-f0-9]{40}$ && ! -e "$root/Glint.dmg" ]] || {
+  echo "Expected an absolute directory, a full source commit and no existing disk image" >&2
+  exit 2
+}
+app="$root/Glint.app"
+codesign --verify --deep --strict --all-architectures -R '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
+git show "$commit:Resources/Info.plist" | cmp - "$app/Contents/Info.plist"
+git diff --exit-code "$commit" -- Sources Resources Package.swift scripts/{build-app.sh,build-ffmpeg.sh,Icon.swift,prepare-sparkle.sh}
+stage=$(mktemp -d "$root/assembly.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+ditto "$app" "$stage/Glint.app"
+guide="$stage/Beta Guide"
+mkdir "$guide"
+sources="$guide/Source and licenses"
+mkdir "$sources" "$sources/inputs"
+git archive --format=zip --prefix=glint/ -o "$sources/Glint-source.zip" "$commit"
+cp docs/beta.html "$guide/Start Here.html"
+cp docs/mac-check.html "$guide/Optional Mac checks.html"
+cp COPYING.GPLv3 COPYING.AGPLv3 "$sources/"
+cp "$app/Contents/Resources/Sparkle-LICENSE" "$sources/"
+# Sparkle's development ZIP contains build tools. The source tree already
+# pins and downloads that package. Ship only the signed runtime framework.
+git show "$commit:scripts/build-ffmpeg.sh" > "$stage/pins"
+for src in .build/record-tools/{ffmpeg-8.1.4.tar.xz,x264.tar.gz,pkgconf-2.4.3.tar.xz}; do
+  hash=$(shasum -a 256 "$src" | cut -d' ' -f1)
+  expected=$(awk -v name="${src##*/}" '$1 == "fetch" && $2 == name {print $NF}' "$stage/pins")
+  [[ "$hash" == "$expected" ]] || { echo "Unrecognized input $src" >&2; exit 1; }
+  cp "$src" "$sources/inputs/"
+done
+cp scripts/beta/Rebuild.txt "$sources/"
+(cd "$sources"; shasum -a 256 Glint-source.zip COPYING.* Sparkle-LICENSE Rebuild.txt inputs/* > SHA256SUMS)
+swift scripts/beta/Layout.swift "$stage"
+dmgbuild -s scripts/beta/layout.py -D "root=$stage" Glint "$stage/Glint.dmg"
+codesign --force --timestamp --sign "$CODESIGN_ID" --identifier app.glint.desktop.image "$stage/Glint.dmg"
+codesign --verify --strict "$stage/Glint.dmg"
+mv -n "$stage/Glint.dmg" "$root/Glint.dmg"
+test ! -e "$stage/Glint.dmg"
+echo 'Disk image signed. Check notarization and Gatekeeper before sharing.'

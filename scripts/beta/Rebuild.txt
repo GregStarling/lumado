@@ -1,0 +1,14 @@
+Glint for Mac · RC4 source
+
+Glint-source.zip contains the complete application and optional server source for this beta. The application is licensed under GPLv3. The server and web app are licensed under AGPLv3. See the enclosed licenses and the license notices in the dependency archives.
+
+To build on a Mac with Xcode and the prerequisites from the source README, copy this directory to a writable location and run the following commands in that copy.
+
+    shasum -a 256 -c SHA256SUMS
+    ditto -x -k Glint-source.zip .
+    mkdir -p glint/.build/record-tools
+    cp inputs/*.tar.* glint/.build/record-tools/
+    cd glint
+    ./scripts/build-app.sh
+
+This builds the bundled FFmpeg helper from the included FFmpeg, x264 and pkgconf source archives and downloads the checksum-pinned Sparkle release from its official GitHub repository. This step requires internet access. The installed application includes the signed Sparkle runtime and its license. The resulting development app has a local ad hoc signature. Distribution requires your own signing and notarization. Building is optional. To use the signed beta, drag Glint from the disk image into Applications.
