@@ -1,0 +1,230 @@
+import AppKit
+import CoreImage
+import ImageIO
+import UniformTypeIdentifiers
+import Vision
+
+struct Problem: LocalizedError {
+  var errorDescription: String?
+  init(_ message: String) { errorDescription = message }
+}
+enum Tool: String, CaseIterable, Codable {
+  case select, arrow, line, rectangle, ellipse, pen, highlight, text, step, redact, blur, pixelate,
+    crop
+  var icon: String {
+    switch self {
+    case .select: "cursorarrow"
+    case .arrow: "arrow.up.right"
+    case .line: "line.diagonal"
+    case .rectangle: "rectangle"
+    case .ellipse: "circle"
+    case .pen: "pencil.tip"
+    case .highlight: "highlighter"
+    case .text: "textformat"
+    case .step: "1.circle"
+    case .redact: "rectangle.fill"
+    case .blur: "drop"
+    case .pixelate: "square.grid.3x3.fill"
+    case .crop: "crop"
+    }
+  }
+  var key: Character {
+    Array("valreph tsxbic".filter { $0 != " " })[Self.allCases.firstIndex(of: self)!]
+  }
+  var hides: Bool { [.redact, .blur, .pixelate].contains(self) }
+}
+let unitSquare = CGRect(x: 0, y: 0, width: 1, height: 1)
+extension CGRect {
+  func point(_ p: CGPoint) -> CGPoint { .init(x: minX + p.x * width, y: minY + p.y * height) }
+  func relative(_ p: CGPoint) -> CGPoint {
+    .init(x: max(0, min(1, (p.x - minX) / width)), y: max(0, min(1, (p.y - minY) / height)))
+  }
+  func fit(_ size: CGSize) -> CGRect {
+    let scale = min(width / size.width, height / size.height)
+    return CGRect(
+      x: midX - size.width * scale / 2, y: midY - size.height * scale / 2,
+      width: size.width * scale, height: size.height * scale)
+  }
+}
+struct Mark: Codable, Equatable {
+  var kind: Tool
+  var points: [CGPoint]
+  var rgb: [CGFloat] = [1, 0.25, 0.15]
+  var width: CGFloat = 4
+  var label = ""
+  var box: CGRect {
+    let a = points.first ?? .zero
+    let b = points.last ?? a
+    return CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y).standardized
+  }
+  func bounds(_ frame: CGRect) -> CGRect {
+    let pts = points.map(frame.point)
+    guard let a = pts.first else { return .zero }
+    if kind == .step {
+      let r = width * 5
+      return CGRect(x: a.x - r, y: a.y - r, width: 2 * r, height: 2 * r)
+    }
+    if kind == .text {
+      return CGRect(
+        origin: a,
+        size: (label as NSString).size(withAttributes: [
+          .font: NSFont.systemFont(ofSize: width * 6, weight: .semibold)
+        ]))
+    }
+    return pts.dropFirst().reduce(CGRect(origin: a, size: .zero)) {
+      $0.union(CGRect(origin: $1, size: .zero))
+    }
+  }
+  func draw(_ frame: CGRect, factor: CGFloat = 1, source: CGImage? = nil) {
+    guard let first = points.first, let last = points.last else { return }
+    let a = frame.point(first)
+    let b = frame.point(last)
+    let rect = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y).standardized
+    let color = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
+    let w = width * factor
+    color.set()
+    var path = NSBezierPath()
+    switch kind {
+    case .select: return
+    case .redact:
+      NSColor.black.setFill()
+      rect.integral.fill()
+      return
+    case .pixelate, .blur:
+      guard let source else {
+        NSColor.black.withAlphaComponent(0.65).setFill()
+        rect.fill()
+        return
+      }
+      let region = rect.integral.intersection(frame)
+      guard !region.isEmpty else { return }
+      let base = CIImage(cgImage: source).cropped(to: region).clampedToExtent()
+      let effect =
+        kind == .blur
+        ? base.applyingGaussianBlur(sigma: max(12, w * 4))
+        : base.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: max(12, w * 5)])
+      if let filtered = Artwork.ci.createCGImage(effect, from: region) {
+        let cg = NSGraphicsContext.current!.cgContext
+        cg.saveGState()
+        cg.setBlendMode(.copy)
+        cg.draw(filtered, in: region)
+        cg.restoreGState()
+      } else {
+        NSColor.black.setFill()
+        region.fill()
+      }
+      return
+    case .text, .step:
+      let step = kind == .step
+      if step {
+        NSBezierPath(ovalIn: CGRect(x: a.x - w * 5, y: a.y - w * 5, width: w * 10, height: w * 10))
+          .fill()
+      }
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: w * (step ? 5.6 : 6), weight: .semibold),
+        .foregroundColor: step ? NSColor.white : color,
+      ]
+      let size = (label as NSString).size(withAttributes: attrs)
+      (label as NSString).draw(
+        at: step ? CGPoint(x: a.x - size.width / 2, y: a.y - size.height / 2) : a,
+        withAttributes: attrs)
+      return
+    case .highlight:
+      color.withAlphaComponent(0.33).setFill()
+      rect.fill()
+      return
+    case .ellipse: path = NSBezierPath(ovalIn: rect)
+    case .rectangle, .crop:
+      path = NSBezierPath(rect: rect)
+      if kind == .crop { path.setLineDash([5, 4], count: 2, phase: 0) }
+    case .line, .arrow, .pen:
+      path.move(to: a)
+      points.dropFirst().forEach { path.line(to: frame.point($0)) }
+      if kind == .arrow {
+        let angle = atan2(b.y - a.y, b.x - a.x)
+        for direction in [angle - 0.55, angle + 0.55] {
+          path.move(to: b)
+          path.line(to: CGPoint(x: b.x - w * 5 * cos(direction), y: b.y - w * 5 * sin(direction)))
+        }
+      }
+    }
+    path.lineJoinStyle = .round
+    path.lineCapStyle = .round
+    path.lineWidth = w
+    path.stroke()
+  }
+}
+struct Artwork: Codable, Equatable {
+  static let ci = CIContext(options: [.cacheIntermediates: false])
+  var marks: [Mark] = []
+  var crop: CGRect = unitSquare
+  func render(_ base: CGImage, ignoringCrop: Bool = false) throws -> CGImage {
+    let frame = CGRect(x: 0, y: 0, width: base.width, height: base.height)
+    var output = base
+    if !marks.isEmpty {
+      guard
+        let ctx = CGContext(
+          data: nil, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { throw Problem("Image too large to edit.") }
+      ctx.draw(base, in: frame)
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      for m in marks {
+        m.draw(frame, source: m.kind.hides ? ctx.makeImage() : nil)
+      }
+      guard let result = ctx.makeImage() else { throw Problem("Could not render your edits.") }
+      output = result
+    }
+    if !ignoringCrop && crop != unitSquare {
+      let rect = CGRect(
+        x: crop.minX * frame.width, y: (1 - crop.maxY) * frame.height,
+        width: crop.width * frame.width, height: crop.height * frame.height)
+      guard let clipped = output.cropping(to: rect.integral) else {
+        throw Problem("Select a larger crop area.")
+      }
+      output = clipped
+    }
+    return output
+  }
+}
+enum Raster {
+  static func load(_ url: URL, maxDimension: Int? = nil) throws -> CGImage {
+    guard let file = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let props = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
+      let width = props[kCGImagePropertyPixelWidth] as? Int,
+      let height = props[kCGImagePropertyPixelHeight] as? Int,
+      width > 0, height > 0, width <= 100_000_000 / height,
+      let result = CGImageSourceCreateThumbnailAtIndex(
+        file, 0,
+        [
+          kCGImageSourceCreateThumbnailWithTransform: true,
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceThumbnailMaxPixelSize: maxDimension ?? max(width, height),
+        ] as CFDictionary)
+    else { throw Problem("Choose a readable image up to 100 megapixels.") }
+    return result
+  }
+  static func encode(_ img: CGImage, jpeg: CGFloat? = nil) throws -> Data {
+    let data = NSMutableData()
+    guard
+      let dest = CGImageDestinationCreateWithData(
+        data, (jpeg == nil ? UTType.png : .jpeg).identifier as CFString, 1, nil)
+    else { throw Problem("No image encoder available.") }
+    var options: [CFString: Any] = [:]
+    if let jpeg { options[kCGImageDestinationLossyCompressionQuality] = jpeg }
+    CGImageDestinationAddImage(dest, img, options as CFDictionary)
+    guard CGImageDestinationFinalize(dest) else { throw Problem("Could not encode capture.") }
+    return data as Data
+  }
+  static func recognize(_ img: CGImage) throws -> String {
+    let req = VNRecognizeTextRequest()
+    req.recognitionLevel = .accurate
+    req.usesLanguageCorrection = true
+    try VNImageRequestHandler(cgImage: img).perform([req])
+    return req.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+      ?? ""
+  }
+}

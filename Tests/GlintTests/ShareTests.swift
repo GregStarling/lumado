@@ -1,0 +1,423 @@
+import Foundation
+import XCTest
+
+@testable import Glint
+
+/// URLSession remains real. All requests, including presigned destinations, stay in memory.
+private final class ShareHTTPFixture: URLProtocol {
+  struct Step {
+    let method: String
+    let url: String
+    let authPrefix: String?
+    let status: Int
+    let body: String
+    let headers: [String: String]
+
+    init(
+      _ method: String, _ url: String, _ authPrefix: String? = nil, _ status: Int = 200,
+      _ body: String = "", headers: [String: String] = [:]
+    ) {
+      self.method = method
+      self.url = url
+      self.authPrefix = authPrefix
+      self.status = status
+      self.body = body
+      self.headers = headers
+    }
+  }
+  private static let lock = NSLock()
+  private static var script = [Step]()
+  static func configuration(_ steps: [Step]) -> URLSessionConfiguration {
+    lock.withLock { script = steps }
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [ShareHTTPFixture.self]
+    return config
+  }
+  static func verify() { lock.withLock { XCTAssertEqual(script.count, 0) } }
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func startLoading() {
+    guard let step = Self.lock.withLock({ Self.script.isEmpty ? nil : Self.script.removeFirst() })
+    else {
+      XCTFail("Unexpected request to \(String(describing: request.url))")
+      client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+      return
+    }
+    XCTAssertEqual(request.httpMethod, step.method)
+    XCTAssertEqual(request.url?.absoluteString, step.url)
+    let auth = request.value(forHTTPHeaderField: "Authorization")
+    if let prefix = step.authPrefix {
+      XCTAssertEqual(auth?.hasPrefix(prefix), true)
+    } else {
+      XCTAssertNil(auth)
+    }
+    if step.status == 0 {
+      client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+      return
+    }
+    let res = HTTPURLResponse(
+      url: request.url!, statusCode: step.status, httpVersion: nil, headerFields: step.headers)!
+    client?.urlProtocol(self, didReceive: res, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(step.body.utf8))
+    client?.urlProtocolDidFinishLoading(self)
+  }
+  override func stopLoading() {}
+}
+
+final class ShareTests: XCTestCase {
+  private let credentials = ShareCredentials(
+    identifier: "test-fixture", secret: "example-secret-for-testing")
+  private let auth = "Bearer example-secret-for-testing"
+  private let host = "https://glint.example.com"
+  private let storage = "https://storage.example.com"
+  private let cdn = "https://media.example.com"
+  private let signed = "AWS4-HMAC-SHA256"
+
+  private func settings(_ destination: ShareDestination) -> ShareSettings {
+    var result = ShareSettings()
+    result.destination = destination
+    result.bucket = "glint-testing"
+    result.endpoint = storage
+    result.publicBase = cdn
+    result.server = host
+    return result
+  }
+  private func folder() throws -> URL {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: path) }
+    return path
+  }
+
+  func testCanonicalRequestMatchesBotocore() throws {
+    // Reference generated independently by botocore.auth.S3SigV4Auth.
+    let signer = ShareS3(settings: settings(.s3), credentials: credentials)
+    let req = try signer.request(
+      method: "PUT", key: "notes plus+.png",
+      query: ["uploadId": "a/b=", "partNumber": "2"], body: Data("fixture".utf8),
+      headers: ["content-type": "image/png"], date: Date(timeIntervalSince1970: 1_767_225_600))
+    XCTAssertEqual(
+      req.url?.absoluteString,
+      "\(storage)/glint-testing/notes%20plus%2B.png?partNumber=2&uploadId=a%2Fb%3D")
+    let actual = try XCTUnwrap(req.value(forHTTPHeaderField: "Authorization"))
+    XCTAssertTrue(
+      actual.hasSuffix("Signature=e227545222bd0a02ebbd5226f56a946d3657d2674ecb161636b41853c49a3e6e")
+    )
+  }
+
+  func testLocalDefaultAndDestinationChecks() throws {
+    XCTAssertEqual(ShareSettings().destination, .local)
+    for value in [
+      "http://example.com", "https://user:pass@example.com", "https://example.com?secret=x",
+      "file:///tmp",
+    ] {
+      XCTAssertThrowsError(try ShareSettings.validatedURL(value))
+    }
+    _ = try ShareSettings.validatedURL("http://127.0.0.1:8080")
+    var profile = settings(.s3)
+    let account = profile.account
+    profile.endpoint = "https://other.example.com"
+    XCTAssertNotEqual(profile.account, account)
+    profile.prefix = "a/../other"
+    XCTAssertThrowsError(try profile.validate())
+  }
+
+  func testClipboardRespectsLaterCopyAndOfflineRetry() {
+    var job = ShareJob(
+      captureID: "abc", file: URL(fileURLWithPath: "a.png"), title: "Example",
+      settings: settings(.server))
+    let now = Date()
+    let intent = ShareClipboardIntent(job: job.id, changeCount: 12, requested: now)
+    XCTAssertTrue(intent.shouldCopy(job, changeCount: 12, now: now))
+    XCTAssertFalse(intent.shouldCopy(job, changeCount: 14, now: now))
+    XCTAssertFalse(intent.shouldCopy(job, changeCount: 12, now: now.addingTimeInterval(20)))
+    job.failed(URLError(.timedOut), now: now)
+    XCTAssertEqual(job.nextAttempt, now.addingTimeInterval(5))
+    job.failed(URLError(.timedOut), now: now)
+    XCTAssertEqual(job.nextAttempt, now.addingTimeInterval(10))
+    XCTAssertFalse(intent.shouldCopy(job, changeCount: 12, now: now))
+    job.failed(ShareHTTPFailure(code: 401).problem, now: now)
+    XCTAssertNil(job.nextAttempt)
+  }
+
+  @MainActor func testDurableSnapshotCancelAndDestinationPause() throws {
+    let root = try folder()
+    let file = root.appendingPathComponent("private-title.png")
+    let payload = Data("edited, flattened image".utf8)
+    try payload.write(to: file)
+    var job = ShareJob(captureID: "local", file: file, title: "test", settings: settings(.s3))
+    do {
+      let queue = try ShareQueue(directory: root)
+      try queue.stage(job, source: file)
+      try Data("later revision".utf8).write(to: file)
+      job.failed(URLError(.notConnectedToInternet))
+      try queue.save(job)
+    }
+    let queue = try ShareQueue(directory: root)
+    let restored = try XCTUnwrap(try queue.all().first)
+    XCTAssertEqual(restored.id, job.id)
+    XCTAssertEqual(restored.attempts, 1)
+    XCTAssertEqual(try Data(contentsOf: queue.file(restored)), payload)
+    let controller = SharingController(directory: root) { _, _ in XCTFail("Must stay local") }
+    XCTAssertFalse(controller.canRun(restored))
+    XCTAssertNil(controller.activeID)
+    controller.cancel(restored)
+    XCTAssertTrue(try queue.all().isEmpty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: queue.file(job).path))
+    XCTAssertEqual(try Data(contentsOf: file), Data("later revision".utf8))
+  }
+
+  @MainActor func testPublicLinkVerifiedWithoutForwardingCredentialsOrReuploading() async throws {
+    let file = try folder().appendingPathComponent("capture.png")
+    try Data([1, 2, 3]).write(to: file)
+    var job = ShareJob(captureID: "capture", file: file, title: "test", settings: settings(.s3))
+    let object = "\(storage)/glint-testing/\(job.key)"
+    let link = "\(cdn)/\(job.key)"
+    let config = ShareHTTPFixture.configuration([
+      .init("PUT", object, signed), .init("HEAD", link, nil, 403), .init("HEAD", link),
+    ])
+    let transfer = ShareTransfer(
+      job: job, file: file, credentials: credentials, configuration: config
+    ) { job = $0 }
+    do {
+      _ = try await transfer.run()
+      XCTFail("A non-public link was accepted.")
+    } catch let error as ShareProblem {
+      XCTAssertTrue(error.message.contains("403"))
+    }
+    XCTAssertNil(job.link)
+    XCTAssertTrue(job.objectStored)
+    let result = try await ShareTransfer(
+      job: job, file: file, credentials: credentials, configuration: config
+    ).run()
+    XCTAssertEqual(result.link?.absoluteString, link)
+    ShareHTTPFixture.verify()
+  }
+
+  func testS3MultipartEmbeddedFailure() async throws {
+    let file = try folder().appendingPathComponent("capture.mp4")
+    try Data(repeating: 0, count: ShareTransfer.threshold).write(to: file)
+    let job = ShareJob(captureID: "video", file: file, title: "test", settings: settings(.s3))
+    let object = "\(storage)/glint-testing/\(job.key)"
+    let config = ShareHTTPFixture.configuration([
+      .init(
+        "POST", object + "?uploads=", signed, 200,
+        "<InitiateMultipartUploadResult><UploadId>a/b=</UploadId></InitiateMultipartUploadResult>"),
+      .init("PUT", object + "?partNumber=1&uploadId=a%2Fb%3D", signed, headers: ["ETag": "one"]),
+      .init(
+        "POST", object + "?uploadId=a%2Fb%3D", signed, 200,
+        "<Error><Code>InternalError</Code></Error>"),
+    ])
+    let transfer = ShareTransfer(
+      job: job, file: file, credentials: credentials, configuration: config)
+    do {
+      _ = try await transfer.run()
+      XCTFail("Embedded S3 error was accepted.")
+    } catch let e as ShareProblem { XCTAssertTrue(e.retryable) }
+    XCTAssertNil(transfer.job.link)
+    ShareHTTPFixture.verify()
+  }
+
+  @MainActor func testServerResumeWithoutDuplicatingPartsOrLeakingBearer() async throws {
+    let root = try folder()
+    let file = root.appendingPathComponent("capture.mp4")
+    try Data(repeating: 17, count: ShareTransfer.threshold + 1).write(to: file)
+    let job = ShareJob(captureID: "video", file: file, title: "test", settings: settings(.server))
+    let url = host + "/api/v1/uploads"
+    let session = url + "/upload-1"
+    let second = storage + "/part2?signature=old"
+    let refreshed = storage + "/part2?signature=new"
+    let initial = """
+      {"upload_id":"upload-1","part_size":5242880,"parts":[
+      {"part_number":1,"url":"\(session)/parts/1"},{"part_number":2,"url":"\(second)"}]}
+      """
+    let resumed = """
+      {"upload_id":"upload-1","completed_part_etags":[{"part_number":1,"etag":"one"}],
+      "next_parts":[{"part_number":2,"url":"\(refreshed)"}]}
+      """
+    let complete = """
+      {"item":{"status":"ready","id":"remote-1","share_url":"\(host)/abc"}}
+      """
+    let config = ShareHTTPFixture.configuration([
+      .init("POST", url, auth, 201, initial),
+      .init("PUT", session + "/parts/1", auth, headers: ["ETag": "one"]),
+      .init("PUT", second, nil, 0),
+      .init("GET", session, auth, 200, resumed),
+      .init("PUT", refreshed, headers: ["ETag": "two"]),
+      .init("POST", session + "/complete", auth, 201, complete),
+    ])
+    do {
+      let queue = try ShareQueue(directory: root)
+      try queue.stage(job, source: file)
+      let transfer = ShareTransfer(
+        job: job, file: queue.file(job), credentials: credentials, configuration: config
+      ) {
+        try queue.save($0)
+      }
+      do {
+        _ = try await transfer.run()
+        XCTFail("Expected interruption")
+      } catch let e as URLError { XCTAssertEqual(e.code, .notConnectedToInternet) }
+    }
+    let queue = try ShareQueue(directory: root)
+    let state = try XCTUnwrap(try queue.all().first)
+    XCTAssertEqual(state.etags, [1: "one"])
+    let encoded = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
+    XCTAssertFalse(encoded.contains("signature=old"))
+    XCTAssertFalse(encoded.contains(credentials.secret))
+    let retry = ShareTransfer(
+      job: state, file: queue.file(state), credentials: credentials, configuration: config)
+    let done = try await retry.run()
+    XCTAssertEqual(done.link?.absoluteString, host + "/abc")
+    XCTAssertEqual(done.itemID, "remote-1")
+    ShareHTTPFixture.verify()
+  }
+
+  @MainActor func testControllerResumesAfterRelaunchAndClearsSnapshotOnlyOnSuccess() async throws {
+    let root = try folder()
+    let file = root.appendingPathComponent("export.png")
+    try Data([10, 20, 30, 40]).write(to: file)
+    let destination = settings(.server)
+    try JSONEncoder().encode(destination).write(to: root.appendingPathComponent("sharing.json"))
+    let pending = ShareJob(captureID: "id", file: file, title: "Test", settings: destination)
+    let store = try ShareQueue(directory: root)
+    try store.stage(pending, source: file)
+    let endpoint = host + "/api/v1/items"
+    let fixture = ShareHTTPFixture.configuration([
+      .init("POST", endpoint, auth, 0),
+      .init(
+        "POST", endpoint, auth, 201,
+        "{\"item\":{\"status\":\"ready\",\"id\":\"saved\",\"share_url\":\"\(host)/done\"}}"),
+    ])
+    let creds = credentials
+    var links: [String] = []
+    func launch() -> SharingController {
+      SharingController(
+        directory: root, credentialReader: { _ in creds }, sessionConfiguration: { fixture }
+      ) { id, link in
+        XCTAssertEqual(id, pending.captureID)
+        links.append(link.absoluteString)
+      }
+    }
+    do {
+      let first = launch()
+      for _ in 0..<200 where first.activeID != nil { try await Task.sleep(for: .milliseconds(10)) }
+      XCTAssertNil(first.activeID)
+      XCTAssertTrue(links.isEmpty)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: store.file(pending).path))
+    }
+    var saved = try XCTUnwrap(try store.all().first)
+    XCTAssertEqual(saved.attempts, 1)
+    XCTAssertNotNil(saved.nextAttempt)
+    // Advance only this job's due time instead of changing the host's clock.
+    saved.nextAttempt = .distantPast
+    try store.save(saved)
+    let second = launch()
+    for _ in 0..<200 where second.activeID != nil { try await Task.sleep(for: .milliseconds(10)) }
+    XCTAssertEqual(links, [host + "/done"])
+    XCTAssertEqual(try store.all().first?.itemID, "saved")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.file(pending).path))
+    XCTAssertEqual(try Data(contentsOf: file), Data([10, 20, 30, 40]))
+    ShareHTTPFixture.verify()
+  }
+
+  func testServerVersionUsesExistingItemEndpoint() async throws {
+    let file = try folder().appendingPathComponent("capture.png")
+    try Data([1, 2, 3]).write(to: file)
+    let job = ShareJob(
+      captureID: "new", file: file, title: "test", settings: settings(.server),
+      itemID: "existing", groupID: "stable")
+    let config = ShareHTTPFixture.configuration([
+      .init(
+        "POST", host + "/api/v1/items/existing/versions", auth, 201,
+        "{\"item\":{\"status\":\"ready\",\"id\":\"existing\",\"share_url\":\"\(host)/original\"}}")
+    ])
+    let done = try await ShareTransfer(
+      job: job, file: file, credentials: credentials, configuration: config
+    ).run()
+    XCTAssertEqual(done.link?.absoluteString, host + "/original")
+    ShareHTTPFixture.verify()
+  }
+
+  @MainActor func testAsyncFailureNeverPublishesOldLink() async throws {
+    let dir = try folder()
+    let file = dir.appendingPathComponent("new.png")
+    try Data([1, 2, 3]).write(to: file)
+    let q = try ShareQueue(directory: dir)
+    let job = ShareJob(
+      captureID: "abc", file: file, title: "Updated", settings: settings(.server), itemID: "id")
+    try q.stage(job, source: file)
+    let steps: [ShareHTTPFixture.Step] = [
+      .init(
+        "POST", host + "/api/v1/items/id/versions", auth, 201,
+        #"{"item":{"id":"id","status":"processing","version_no":2,"current_version":1,"share_url":"https://glint.example.com/demo"}}"#
+      ),
+      .init(
+        "GET", host + "/api/v1/items/id?version=2", auth, 200,
+        #"{"id":"id","status":"failed","version_no":2,"current_version":1}"#),
+    ]
+    let client = ShareTransfer(
+      job: job, file: q.file(job), credentials: credentials,
+      configuration: ShareHTTPFixture.configuration(steps)
+    ) { try q.save($0) }
+    do {
+      _ = try await client.run()
+      XCTFail("Must not finish a failed upload")
+    } catch let problem as ShareProblem {
+      XCTAssertTrue(problem.message.contains("could not process"))
+    }
+    let saved = try XCTUnwrap(try q.all().first)
+    XCTAssertEqual(saved.processingVersion, 2)
+    XCTAssertNil(saved.link)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: q.file(job).path))
+    ShareHTTPFixture.verify()
+  }
+  func testProcessingResumePollsWithoutReposting() async throws {
+    let file = try folder().appendingPathComponent("new.png")
+    try Data([1]).write(to: file)
+    var job = ShareJob(
+      captureID: "abc", file: file, title: "Updated", settings: settings(.server), itemID: "id")
+    job.processingVersion = 3
+    job.processingURL = URL(string: host + "/demo")
+    let url = host + "/api/v1/items/id?version=3"
+    let config = ShareHTTPFixture.configuration([
+      .init(
+        "GET", url, auth, 200,
+        #"{"id":"id","status":"processing","version_no":3,"current_version":1}"#),
+      .init(
+        "GET", url, auth, 200, #"{"id":"id","status":"ready","version_no":3,"current_version":3}"#),
+    ])
+    let result = try await ShareTransfer(
+      job: job, file: file, credentials: credentials, configuration: config
+    ).run()
+    XCTAssertEqual(result.link, job.processingURL)
+    XCTAssertNil(result.processingVersion)
+    ShareHTTPFixture.verify()
+  }
+}
+
+extension ShareTests {
+  @MainActor func testResumesAfterStorageCommitBeforeDatabaseCommit() async throws {
+    let file = try folder().appendingPathComponent("capture.mp4")
+    try Data(repeating: 1, count: ShareTransfer.threshold).write(to: file)
+    var job = ShareJob(
+      captureID: "capture", file: file, title: "fixture", settings: settings(.server))
+    job.uploadID = "done-at-storage"
+    job.etags = [1: "stored"]
+    let response = """
+      {"upload_id":"done-at-storage","total_parts":1,"completed_part_etags":[],"completed_parts":[1],"next_parts":[]}
+      """
+
+    let cfg = ShareHTTPFixture.configuration([
+      .init("GET", host + "/api/v1/uploads/done-at-storage", auth, 200, response),
+      .init(
+        "POST", host + "/api/v1/uploads/done-at-storage/complete", auth, 200,
+        #"{"item":{"id":"new","share_url":"https://glint.example.com/resumed","status":"ready"}}"#),
+    ])
+    let transfer = ShareTransfer(job: job, file: file, credentials: credentials, configuration: cfg)
+    let done = try await transfer.run()
+    XCTAssertEqual(done.link?.absoluteString, host + "/resumed")
+    ShareHTTPFixture.verify()
+  }
+}

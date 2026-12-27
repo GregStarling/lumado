@@ -1,0 +1,607 @@
+'use strict'
+const $ = (s: string, root: ParentNode = document): any => root.querySelector(s)
+const main = $('main')
+const params = new URLSearchParams(location.search)
+const code = location.pathname.slice(1)
+let state, noticeTimer
+const esc = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+const date = (value) =>
+  new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+const mark = '<img width="48" height="48" alt="" src="/mark.svg">'
+const titleOf = (i) => esc(i.title || 'Untitled')
+function notice(message) {
+  const el = $('#notice')
+  el.textContent = message
+  el.hidden = false
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => (el.hidden = true), 4500)
+}
+function action(selector, fn, root: ParentNode = document) {
+  const el = $(selector, root)
+  if (!el) return
+  el.onclick = async () => {
+    el.disabled = true
+    try {
+      await fn(el)
+    } catch (err) {
+      notice(err.message)
+    } finally {
+      el.disabled = false
+    }
+  }
+}
+function submit(selector, fn, root: ParentNode = document) {
+  const form = $(selector, root)
+  if (!form) return
+  form.onsubmit = async (e) => {
+    e.preventDefault()
+    const button = $('button[type=submit]', form) || $('button:last-of-type', form)
+    const error = $('.error', form)
+    if (error) error.textContent = ''
+    if (button) button.disabled = true
+    try {
+      await fn(Object.fromEntries(new FormData(form)), form)
+    } catch (err) {
+      if (error) error.textContent = err.message
+      else notice(err.message)
+    } finally {
+      if (button) button.disabled = false
+    }
+  }
+}
+async function api(
+  path: string,
+  body?: unknown,
+  method = body ? 'POST' : 'GET',
+  extra = {},
+  signal?: AbortSignal,
+) {
+  const json = body && !(body instanceof FormData)
+  const headers: Record<string, string> = { ...extra }
+  if (state?.csrf) headers['X-CSRF-Token'] = state.csrf
+  if (json) headers['Content-Type'] = 'application/json'
+  const res = await fetch('/api/v1' + path, {
+    method,
+    headers,
+    signal,
+    body: json ? JSON.stringify(body) : (body as FormData | undefined),
+  })
+  if (res.status === 204) return {}
+  const data = await res.json()
+  if (!res.ok)
+    throw Object.assign(new Error(data.error?.message || 'Request failed.'), { code: data.error?.code })
+  return data
+}
+async function copy(value) {
+  try {
+    await navigator.clipboard.writeText(value)
+    notice('Copied to clipboard.')
+  } catch {
+    prompt('Copy this value', value)
+  }
+}
+function failed(err) {
+  main.innerHTML =
+    '<section class="auth stack">' +
+    mark +
+    '<h1>Unable to open</h1><p></p><a href="/">Go to Glint</a></section>'
+  $('.auth p').textContent = err.message
+}
+function login() {
+  const setup = state.setup_required,
+    register = code === 'register',
+    newUser = setup || register
+  const title = setup ? 'Set up Glint' : register ? 'Join Glint' : 'Welcome back'
+  const destination = /^[a-zA-Z0-9]{10}$/.test(params.get('return') || '') ? '/' + params.get('return') : '/'
+  main.innerHTML = `<section class="auth stack">${mark}<div><p class="eyebrow">${setup ? 'First run' : register ? 'Create account' : 'Your library'}</p>
+ <h1>${title}</h1></div>${setup ? '<p>Create the administrator account for this server. You can invite people later.</p>' : ''}
+ <form id="signin">
+ ${newUser ? '<label>Display name<input name="display_name" autocomplete="name" required maxlength="100"></label>' : ''}
+ <label>Email<input name="email" type="email" required autocomplete="email"></label>
+ <label>Password<input name="password" type="password" autocomplete="${newUser ? 'new-password' : 'current-password'}" minlength="8" required>${newUser ? '<small>Use at least eight characters.</small>' : ''}</label>
+ <button class="primary" type="submit">${setup ? 'Create administrator' : register ? 'Create account' : 'Sign in'}</button>
+ <p class="error" role="alert"></p></form>
+ ${register ? '<a href="/login">Already registered? Sign in</a>' : state.signup_allowed && !newUser ? '<a href="/register">Create account</a>' : ''}
+ </section>`
+  submit('#signin', async (data) => {
+    if (register) data.invite_token = params.get('invite')
+    await api(setup ? '/auth/setup' : register ? '/auth/register' : '/auth/login', data)
+    location.assign(destination)
+  })
+}
+async function settings() {
+  const { tokens } = await api('/auth/tokens')
+  main.innerHTML = `<section class="page stack"><div class="title"><div><h1>Settings</h1><p>${esc(state.user.display_name)} · ${esc(state.user.email)}</p></div><button id="signout">Sign out</button></div>
+ <section class="box stack"><h2>Connect your Mac</h2>
+ <p>In Glint on your Mac, choose your own Glint server. Enter this address and a new access token.</p>
+ <div class="row"><code>${esc(location.origin)}</code><button class="ghost" id="copy">Copy address</button></div>
+ <form id="token"><label>Device name<input name="name" placeholder="Studio Mac" required maxlength="120"></label>
+ <button class="primary">Create access token</button></form>
+ <div id="newtoken" class="secret stack" hidden></div>
+ <div id="tokens" class="stack">${tokens.map((t) => `<div class="token row"><div><h3>${esc(t.name)}</h3><small>${esc(t.token_prefix)}… · ${t.last_used_at ? 'Used ' + date(t.last_used_at) : 'Not used yet'}</small></div><button class="danger" data-id="${t.id}">Revoke</button></div>`).join('')}</div></section>
+ ${
+   state.user.is_admin
+     ? `<section class="box stack"><h2>Invite someone</h2>
+ <p>Only one person can use this link. It expires in seven days.</p>
+ <form id="invite"><button>Create invitation link</button></form><div id="newinvite" class="stack secret" hidden></div>
+ </section>`
+     : ''
+ }</section>`
+  action('#signout', async () => {
+    await api('/auth/logout', {})
+    location.assign('/')
+  })
+  action('#copy', () => copy(location.origin))
+  function secret(id, value, caption) {
+    const el = $(id)
+    el.hidden = false
+    el.innerHTML = '<div>' + caption + '</div><code>' + esc(value) + '</code><button>Copy</button>'
+    action('button', () => copy(value), el)
+  }
+  submit('#token', async ({ name }, form) => {
+    const { token } = await api('/auth/tokens', { name })
+    await settings()
+    secret('#newtoken', token, 'Save this token now. It is shown only once.')
+  })
+  submit('#invite', async () =>
+    secret('#newinvite', (await api('/auth/invites', {})).invite_url, 'Invitation link'),
+  )
+  for (const el of document.querySelectorAll<HTMLButtonElement>('.token button')) {
+    action(
+      'button',
+      async () => {
+        if (confirm('Revoke this device’s access?')) {
+          await api('/auth/tokens/' + el.dataset.id, null, 'DELETE')
+          await settings()
+        }
+      },
+      el.parentElement,
+    )
+  }
+}
+const visibility = (current) => `<label>Who can view<select name="visibility">${[
+  ['private', 'Only me'],
+  ['password', 'Anyone with the password'],
+  ['public', 'Anyone with the link'],
+]
+  .map(
+    ([value, label]) =>
+      '<option value="' + value + '"' + (value === current ? ' selected' : '') + '>' + label + '</option>',
+  )
+  .join('')}</select></label>
+<label id="passrow" ${current === 'password' ? '' : 'hidden'}>${current === 'password' ? 'New password (optional)' : 'Password'}<input name="password" type="password" autocomplete="new-password" minlength="8"></label>`
+function wireVisibility(form) {
+  const select = $('select[name=visibility]', form)
+  if (!select) return
+  const current = select.value
+  select.onchange = () => {
+    $('#passrow', form).hidden = select.value !== 'password'
+    $('input[name=password]', form).required = select.value === 'password' && current !== 'password'
+  }
+}
+async function upload(item?: { id: string }) {
+  const dialog = document.createElement('dialog')
+  dialog.setAttribute('aria-label', item ? 'Replace capture' : 'Upload a capture')
+  dialog.innerHTML = `<form id="upload">
+ <h2>${item ? 'Replace capture' : 'Upload a capture'}</h2>
+ ${item ? '<p>The link stays the same. Prior versions and their comments stay available to you.</p>' : ''}
+ <label>File<input required type="file" name="file"></label>
+ ${item ? '' : '<label>Title<input name="title" placeholder="Use file name" maxlength="500"></label>' + visibility('private')}
+ <p class="error" role="alert"></p>
+ <div class="row"><button type="button" id="cancel">Cancel</button><button type="submit" class="primary">Upload</button></div></form>`
+  document.body.append(dialog)
+  dialog.onclose = () => dialog.remove()
+  dialog.showModal()
+  wireVisibility(dialog)
+  action('#cancel', () => dialog.close())
+  submit(
+    '#upload',
+    async (data, f) => {
+      const { file } = data
+      if (!file.size) throw Error('Choose a non-empty file.')
+      if (file.size > 524288000) throw Error('This web uploader accepts files up to 500 MiB.')
+      const button = $('button[type=submit]', f)
+      const headers = { 'Idempotency-Key': crypto.randomUUID() }
+      const task = new AbortController()
+      dialog.oncancel = () => task.abort()
+      $('#cancel', f).onclick = () => {
+        task.abort()
+        dialog.close()
+      }
+      try {
+        button.textContent = 'Preparing…'
+        const hash = Array.from(
+          new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())),
+          (n) => n.toString(16).padStart(2, '0'),
+        ).join('')
+        task.signal.throwIfAborted()
+        let result
+        if (file.size < 5242880) {
+          const form = new FormData(f)
+          form.set('sha256', hash)
+          result = await api(
+            item ? '/items/' + item.id + '/versions' : '/items',
+            form,
+            'POST',
+            headers,
+            task.signal,
+          )
+        } else {
+          const { file: _, ...meta } = data
+          let batch = await api(
+            '/uploads',
+            {
+              ...meta,
+              item_id: item?.id,
+              filename: file.name,
+              mime_type: file.type || 'application/octet-stream',
+              size_bytes: file.size,
+            },
+            'POST',
+            headers,
+            task.signal,
+          )
+          const path = '/uploads/' + batch.upload_id,
+            parts = []
+          while (batch.next_parts.length) {
+            for (const p of batch.next_parts) {
+              button.textContent = 'Uploading ' + p.part_number + ' / ' + batch.total_parts
+              const offset = (p.part_number - 1) * batch.part_size
+              const res = await fetch(p.url, {
+                method: 'PUT',
+                body: file.slice(offset, offset + batch.part_size),
+                signal: task.signal,
+                headers: new URL(p.url).origin === location.origin ? { 'X-CSRF-Token': state.csrf } : {},
+              })
+              if (!res.ok) throw Error('Upload interrupted. Try again.')
+              const etag = res.headers.get('etag')
+              if (etag) parts.push({ part_number: p.part_number, etag })
+            }
+            batch = await api(path)
+          }
+          task.signal.throwIfAborted()
+          result = await api(path + '/complete', { parts, sha256: hash }, 'POST', headers, task.signal)
+        }
+        if (item) location.replace(result.item.share_url + '?version=' + result.item.version_no)
+        else location.assign(result.item.share_url)
+      } finally {
+        button.textContent = 'Upload'
+      }
+    },
+    dialog,
+  )
+}
+async function library() {
+  const query = params.get('q') || '',
+    type = params.get('type') || ''
+  main.innerHTML = `<div class="title"><div><p class="eyebrow">Your server</p><h1>Captures</h1></div><button class="primary" id="uploadBtn">＋ Upload</button></div>
+ <form class="search" role="search"><input type="search" name="q" aria-label="Search captures" value="${esc(query)}" placeholder="Search by title"><select name="type" aria-label="File type"><option value="">All types</option><option value="image">Images</option><option value="video">Videos</option><option value="gif">GIFs</option><option value="file">Files</option></select><button type="submit">Search</button></form>
+ <div id="results" class="grid"></div><button id="more" hidden>Load more</button>`
+  $('select').value = type
+  action('#uploadBtn', () => upload())
+  let cursor
+  async function more() {
+    const search = new URLSearchParams({ q: query })
+    if (type) search.set('type', type)
+    if (cursor) search.set('cursor', cursor)
+    const { items, next_cursor } = await api('/items?' + search)
+    if (!items.length && !cursor) {
+      main.insertAdjacentHTML(
+        'beforeend',
+        `<section class="empty">${mark}<h2>${type || query ? 'No matching captures' : 'Your library is ready'}</h2>
+   ${type || query ? '<a href="/">Clear search</a>' : '<p>Upload your first capture here, or connect the Mac app.</p><a class="button" href="/settings">Connect your Mac</a>'}</section>`,
+      )
+      return
+    }
+    for (const item of items) {
+      $('#results').insertAdjacentHTML(
+        'beforeend',
+        `<a class="tile" href="/${item.short_code}"><div class="preview">
+    ${item.thumbnail ? '<img loading="lazy" src="' + esc(item.thumbnail) + '" alt="">' : '<strong>' + esc(item.status === 'ready' ? item.type : item.status) + '</strong>'}</div>
+    <div class="caption"><h3>${titleOf(item)}</h3><div class="row"><small>${date(item.created_at)} · v${item.current_version}</small><span class="tag">${item.visibility}</span></div></div></a>`,
+      )
+    }
+    cursor = next_cursor
+    $('#more').hidden = !cursor
+  }
+  action('#more', more)
+  await more()
+}
+function tracking(video) {
+  const endpoint = '/api/v1/share/' + code + '/events'
+  if (params.get('preview') === '1') return
+  const session = sessionStorage.glint || crypto.randomUUID()
+  sessionStorage.glint = session
+  let watch = 0,
+    start = 0,
+    pct = 0
+  function send(type) {
+    if (start) {
+      watch += performance.now() - start
+      start = video?.paused ? 0 : performance.now()
+    }
+    if (video?.duration) pct = Math.max(pct, Math.round((video.currentTime / video.duration) * 100))
+    navigator.sendBeacon(
+      endpoint,
+      new Blob(
+        [
+          JSON.stringify({
+            csrf: state.csrf,
+            event_type: type,
+            session_id: session,
+            watch_ms: Math.round(watch),
+            completion_pct: pct,
+          }),
+        ],
+        { type: 'application/json' },
+      ),
+    )
+  }
+  send('started')
+  if (video) {
+    video.addEventListener('playing', () => (start = performance.now()))
+    video.addEventListener('pause', () => send('heartbeat'))
+    setInterval(() => {
+      if (!video.paused) send('heartbeat')
+    }, 15000)
+  }
+  addEventListener('pagehide', () => send('ended'))
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) send('ended')
+  })
+}
+const clock = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0')
+async function comments(item, video) {
+  const path = '/items/' + item.id + '/comments'
+  const { comments: notes } = await api(path + '?version=' + item.version_no)
+  const can = state.user || state.anonymous_comments
+  const box = $('#thread')
+  const display = (parent, depth = 0) =>
+    notes
+      .filter((n) => n.parent_id === parent)
+      .map(
+        (n) => `
+ <div class="note"><div class="row"><h3>${esc(n.author_name)}</h3><time>${date(n.created_at)}</time></div>
+ ${n.resolved ? '<small>Resolved</small>' : ''}
+ <div class="text">${esc(n.body)}</div>
+ <div class="actions">${video && n.timestamp_ms !== null ? '<button class="ghost" data-seek="' + n.timestamp_ms + '">▷ ' + clock(n.timestamp_ms) + '</button>' : ''}
+ ${can ? '<button class="ghost" data-reply="' + n.id + '">Reply</button>' : ''}
+ ${item.owner ? '<button class="ghost" data-resolve="' + n.id + '">' + (n.resolved ? 'Reopen' : 'Resolve') + '</button>' : ''}</div>
+ <div class="stack ${depth < 3 ? 'replies' : ''}">${display(n.id, depth + 1)}</div>
+ </div>`,
+      )
+      .join('')
+  box.innerHTML = `<div class="row"><h2>Discussion</h2><span class="tag">v${item.version_no}</span></div>
+ ${notes.length ? display(null) : '<p>No comments on this version yet.</p>'}
+ ${
+   can
+     ? `<form id="comment">
+ <div id="reply" hidden><span></span><button type="button" class="ghost">Cancel</button></div>
+ <textarea rows="3" aria-label="Comment" name="body" placeholder="Add a comment…" required maxlength="4096"></textarea>
+ ${video ? '<label class="check"><input type="checkbox" name="stamp" checked>Attach current time</label>' : ''}
+ <button type="submit" class="primary">Post comment</button>
+ </form>`
+     : '<a href="/login?return=' + code + '">Sign in to comment</a>'
+ }`
+  let parent_id
+  for (const el of box.querySelectorAll('button[data-seek]'))
+    el.onclick = () => {
+      video.currentTime = Number(el.dataset.seek) / 1000
+      video.focus()
+    }
+  for (const el of box.querySelectorAll('button[data-reply]'))
+    el.onclick = () => {
+      parent_id = el.dataset.reply
+      $('#reply').hidden = false
+      $('#reply span').textContent = 'Replying to ' + notes.find((c) => c.id === parent_id).author_name
+      $('#comment textarea').focus()
+    }
+  action('#reply button', () => {
+    parent_id = null
+    $('#reply').hidden = true
+  })
+  for (const el of box.querySelectorAll('button[data-resolve]'))
+    el.onclick = async () => {
+      try {
+        const note = notes.find((c) => c.id === el.dataset.resolve)
+        await api(path + '/' + note.id, { resolved: !note.resolved }, 'PATCH')
+        note.resolved = !note.resolved
+        el.textContent = note.resolved ? 'Reopen' : 'Resolve'
+        if (!$('#comment textarea')?.value) await commentsForCurrentVersion()
+      } catch (e) {
+        notice(e.message)
+      }
+    }
+  const commentsForCurrentVersion = () => comments(item, video)
+  submit('#comment', async (data) => {
+    await api(path, {
+      body: data.body,
+      parent_id,
+      version_no: item.version_no,
+      timestamp_ms: data.stamp ? Math.round(video.currentTime * 1000) : null,
+    })
+    await commentsForCurrentVersion()
+  })
+}
+
+const localDate = (d) => new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+async function manage(i) {
+  const path = '/items/' + i.id
+  const stats = await api(path + '/analytics')
+  $('#controls').innerHTML = `<details><summary>Link settings</summary>
+ <form id="access"><label>Title<input name="title" value="${titleOf(i)}" maxlength="512"></label>${visibility(i.visibility)}
+ <label>Expires<input type="datetime-local" name="expires_at" value="${i.expires_at ? localDate(new Date(i.expires_at)) : ''}"></label>
+ <label class="check"><input name="download_enabled" type="checkbox" ${i.download_enabled ? 'checked' : ''}>Allow download</label>
+ <small>Hiding download controls cannot prevent saving media someone can view.</small>
+ <button class="primary" type="submit">Save changes</button>
+ <p class="error" role="alert"></p></form>
+ <button class="danger" id="remove">Remove link</button></details>
+ <details><summary>Activity · ${stats.total_views} view${stats.total_views === 1 ? '' : 's'}</summary>
+ <div class="stack"><p>${stats.unique_views} unique session${stats.unique_views === 1 ? '' : 's'} · ${stats.total_views} total view${stats.total_views === 1 ? '' : 's'}</p>
+ ${i.type === 'video' ? '<p>' + stats.avg_completion_pct + '% average completion</p>' : ''}
+ ${stats.recent_views.map((r) => '<div class="row"><small>' + date(r.created_at) + ' · ' + esc(r.device_type) + '</small><small>' + (i.type === 'video' ? clock(r.watch_ms) + ' watched' : '') + '</small></div>').join('')}</div></details>`
+  wireVisibility($('#access'))
+  submit('#access', async (data, f) => {
+    data.expires_at = data.expires_at ? new Date(data.expires_at).toISOString() : null
+    data.download_enabled = !!data.download_enabled
+    await api(path, data, 'PATCH', { 'If-Match': String(i.version_lock) })
+    location.reload()
+  })
+  action('#remove', async () => {
+    if (confirm('Remove this link and take all its versions offline? The address cannot be reused.')) {
+      await api(path, null, 'DELETE')
+      location.assign('/')
+    }
+  })
+}
+async function viewer() {
+  let i
+  try {
+    i = await api('/share/' + code)
+  } catch (err) {
+    if (err.code === 'SIGN_IN_REQUIRED') {
+      location.replace('/login?return=' + code)
+      return
+    }
+    if (err.code !== 'PASSWORD_REQUIRED') throw err
+    main.innerHTML = `<section class="auth stack">${mark}<h1>Protected capture</h1><form id="unlock"><label>Enter the link password<input name="password" type="password" required></label>
+   <button class="primary">Unlock</button><p class="error" role="alert"></p></form></section>`
+    submit('#unlock', async (data) => {
+      await api('/share/' + code + '/unlock', data)
+      await viewer()
+    })
+    return
+  }
+  const version = Number(params.get('version'))
+  if (i.owner && version && version !== i.current_version)
+    i = await api('/items/' + i.id + '?version=' + version)
+  const old = i.version_no !== i.current_version,
+    ready = i.status === 'ready'
+  const dimensions = i.width ? i.width + ' × ' + i.height : ''
+  const expired = i.expires_at && Date.parse(i.expires_at) < Date.now()
+  document.title = (i.title || 'Capture') + ' · Glint'
+  const versions = i.versions || []
+  const prior = versions.find(
+    (v) => v.version_no < i.version_no && v.processing_state === 'ready',
+  )?.version_no
+  const compare = i.owner && ready && prior && i.type === 'image'
+  const stage = !ready
+    ? '<p>' +
+      (i.status === 'failed'
+        ? i.owner && old
+          ? 'Replacement failed. Version ' +
+            i.current_version +
+            ' is still at your link. Choose it below or try another file.'
+          : 'Processing failed. Try replacing this file.'
+        : 'Preparing your capture…') +
+      '</p>'
+    : i.type === 'video'
+      ? `<video controls playsinline preload="metadata" poster="${esc(i.poster_url)}" src="${esc(i.media_url)}" aria-label="${titleOf(i)}"></video>`
+      : i.type === 'file'
+        ? '<p>' +
+          (i.download_url ? 'Use Download to open this file.' : 'Download is disabled for this file.') +
+          '</p>'
+        : `<img tabindex="0" role="button" aria-label="Zoom image" title="Zoom image" src="${esc(i.media_url)}" alt="${titleOf(i)}">`
+  main.innerHTML = `<div class="title"><div><p class="eyebrow">${expired ? 'Expired · ' : ''}${old ? (i.version_no > i.current_version ? 'Replacement · ' : 'Earlier version · ') : ''}${i.owner ? esc(i.visibility) : 'Shared capture'} · ${date(i.created_at)}</p>
+ <h1>${titleOf(i)}</h1></div>
+ <div class="actions">${i.download_url ? '<a class="button" href="' + esc(i.download_url) + '">Download</a>' : ''}
+ ${i.owner ? '<button id="replace">Replace</button>' : ''}
+ <button class="primary" id="copy">${old ? 'Copy current link' : 'Copy link'}</button></div></div>
+ <div class="viewer"><section class="media"><div class="stage">${stage}</div>
+ <div class="row"><small>${[dimensions, i.duration_ms ? clock(i.duration_ms) : '', i.type.toUpperCase()].filter(Boolean).join(' · ')}</small>
+ ${compare ? '<button id="compare" class="ghost" aria-pressed="false">Compare with v' + prior + '</button>' : ''}
+ ${
+   i.owner && versions.length > 1
+     ? '<select id="version" aria-label="Version">' +
+       versions
+         .map(
+           ({ version_no: v, processing_state: s }) =>
+             '<option value="' +
+             v +
+             '"' +
+             (i.version_no === v ? ' selected' : '') +
+             '>Version ' +
+             v +
+             (v === i.current_version ? ' (current)' : s === 'ready' ? '' : ' (' + s + ')') +
+             '</option>',
+         )
+         .join('') +
+       '</select>'
+     : '<small>Version ' + i.version_no + '</small>'
+ }
+ </div></section><aside class="stack"><div id="controls" class="stack" ${i.owner ? '' : 'hidden'}></div>
+ <section id="thread" class="box stack" ${ready ? '' : 'hidden'}></section></aside></div>`
+  action('#copy', () => copy(location.origin + '/' + code))
+  action('#replace', () => upload(i))
+  if ($('#version'))
+    $('#version').onchange = (e) => location.assign('/' + code + '?version=' + e.target.value)
+  const image = $('.stage img')
+  if (image) {
+    if (compare) {
+      let previous
+      action('#compare', async (btn) => {
+        const on = btn.getAttribute('aria-pressed') === 'true'
+        if (!on) {
+          previous ??= await api('/items/' + i.id + '?version=' + prior)
+          if (previous.type !== 'image' || previous.status !== 'ready')
+            throw Error('The previous version is not a viewable image.')
+          const ready = new Image()
+          ready.src = previous.media_url
+          await ready.decode()
+        }
+        image.src = on ? i.media_url : previous.media_url
+        btn.setAttribute('aria-pressed', String(!on))
+        btn.textContent = on ? 'Compare with v' + prior : 'Showing v' + prior + ' · Back to v' + i.version_no
+        $('#thread').hidden = !on
+      })
+    }
+    image.onclick = () => $('.stage').classList.toggle('zoom')
+    image.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        image.click()
+      }
+    }
+  }
+  const video = $('video')
+  if (i.owner) await manage(i)
+  if (ready) {
+    await comments(i, video)
+    if (!old) tracking(video)
+    async function refreshLinks() {
+      const latest = await api(old ? '/items/' + i.id + '?version=' + i.version_no : '/share/' + code)
+      if (latest.version_no !== i.version_no) {
+        notice('There is a newer version. Refresh when ready.')
+        return
+      }
+      if (latest.download_url && $('.media') && $('a.button')) $('a.button').href = latest.download_url
+      if (video) {
+        const time = video.currentTime,
+          playing = !video.paused
+        video.src = latest.media_url
+        video.currentTime = time
+        if (playing) await video.play()
+      }
+    }
+    setInterval(() => refreshLinks().catch((err) => notice(err.message)), 8 * 60000)
+  } else if (i.status === 'processing') setTimeout(() => viewer().catch(failed), 1600)
+}
+async function boot() {
+  state = await api('/auth/status')
+  $('#nav').innerHTML = state.user
+    ? '<a href="/">Library</a><a href="/settings">Settings</a>'
+    : state.setup_required
+      ? ''
+      : '<a href="/login">Sign in</a>'
+  if (/^[a-zA-Z0-9]{10}$/.test(code)) return viewer()
+  if (!state.user || state.setup_required || code === 'register') return login()
+  if (code === 'settings') return settings()
+  return library()
+}
+boot().catch(failed)

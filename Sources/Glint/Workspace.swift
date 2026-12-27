@@ -1,0 +1,398 @@
+import AVKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+extension Color {
+  static let glint = Color(red: 0.03, green: 0.44, blue: 0.43)
+}
+struct PrimaryAction: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+      .padding(.vertical, 7).padding(.horizontal, 12)
+      .background(
+        configuration.isPressed ? Color.glint.opacity(0.85) : Color.glint,
+        in: RoundedRectangle(cornerRadius: 9))
+  }
+}
+struct Glyph: View {
+  let symbol: String
+  let name: String
+  var active = false
+  var action: () -> Void
+  init(_ symbol: String, _ name: String, active: Bool = false, action: @escaping () -> Void) {
+    self.symbol = symbol
+    self.name = name
+    self.active = active
+    self.action = action
+  }
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(
+        width: 28, height: 30
+      )
+      .foregroundStyle(active ? .white : Color.primary)
+      .background(active ? Color.glint : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain).help(name).accessibilityLabel(name)
+  }
+}
+struct Workspace: View {
+  @ObservedObject var s: Studio
+  @State private var delete = false
+  @State private var isRenaming = false
+  @State private var name = ""
+  @State private var hovered = false
+  @FocusState private var search: Bool
+  var body: some View {
+    HStack(spacing: 0) {
+      sidebar.frame(width: 214)
+      Divider()
+      Group {
+        if let item = s.current {
+          VStack(spacing: 0) {
+            header(item)
+            Divider()
+            content(item)
+            footer(item)
+          }
+        } else {
+          empty
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .background(Color(nsColor: .windowBackgroundColor))
+    .tint(.glint)
+    .overlay {
+      if hovered {
+        RoundedRectangle(cornerRadius: 12).stroke(Color.glint, lineWidth: 4).allowsHitTesting(false)
+      }
+    }
+    .onDrop(of: [.fileURL], isTargeted: $hovered) { providers in
+      for p in providers {
+        _ = p.loadObject(ofClass: URL.self) { url, _ in
+          if let url { DispatchQueue.main.async { s.ingest(url) } }
+        }
+      }
+      return true
+    }
+    .alert("Delete this version from this Mac?", isPresented: $delete) {
+      Button("Cancel", role: .cancel) {}
+      Button("Delete", role: .destructive) { s.remove() }
+    } message: {
+      Text(
+        "Its editable original and local edits will be removed. Shared files and queued uploads are separate."
+      )
+    }
+    .alert("Rename capture", isPresented: $isRenaming) {
+      TextField("Title", text: $name)
+      Button("Cancel", role: .cancel) {}
+      Button("Rename") { s.rename(name) }
+    }
+    .alert(
+      "Glint", isPresented: Binding(get: { s.failure != nil }, set: { if !$0 { s.failure = nil } })
+    ) {
+      Button("OK") { s.failure = nil }
+    } message: {
+      Text(s.failure ?? "")
+    }
+    .background(Button("") { search = true }.keyboardShortcut("f").hidden())
+  }
+  var sidebar: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(spacing: 8) {
+        Image(systemName: "viewfinder.circle.fill").font(.system(size: 23)).foregroundStyle(
+          Color.glint)
+        Text("Glint").font(.system(size: 19, weight: .semibold))
+        Spacer()
+        Glyph("square.and.arrow.down", "Import file") { s.onImport() }
+      }.padding(.horizontal, 5)
+      HStack {
+        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        TextField("Search captures", text: $s.query).textFieldStyle(.plain).focused($search)
+        if !s.query.isEmpty {
+          Button {
+            s.query = ""
+          } label: {
+            Image(systemName: "xmark.circle.fill")
+          }.buttonStyle(.plain)
+        }
+      }.padding(8).background(.background.opacity(0.78), in: RoundedRectangle(cornerRadius: 8))
+      HStack {
+        Text("Library").font(.headline)
+        Spacer()
+        Text(String(s.items.count)).font(.callout.monospacedDigit())
+      }.foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
+      ScrollView {
+        LazyVStack(spacing: 4) {
+          ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item) }
+          if !s.query.isEmpty && !s.items.contains(where: { $0.matches(s.query) }) {
+            Text("No captures found").foregroundStyle(.secondary).padding()
+          }
+        }
+      }
+      HStack(spacing: 6) {
+        Button {
+          s.onCapture(nil, nil)
+        } label: {
+          Label("Capture", systemImage: "viewfinder").frame(maxWidth: .infinity)
+        }
+        .controlSize(.large).buttonStyle(PrimaryAction())
+        Menu {
+          Button("Select region") { s.onCapture(nil, nil) }
+          Button("Capture window") { s.onWindow() }
+          Button("Capture display") { s.onFull() }
+          Divider()
+          Button("Record screen or GIF") { s.onRecord() }
+          Button("Paste") { s.paste() }
+        } label: {
+          Image(systemName: "chevron.down")
+        }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Capture options")
+      }
+      HStack {
+        Glyph("gearshape", "Settings") { s.onSettings() }
+        Glyph("arrow.up.circle", "Uploads") { s.onQueue() }
+        Spacer()
+        Button {
+          s.onRecord()
+        } label: {
+          Label("Record", systemImage: "record.circle")
+        }.buttonStyle(.plain)
+      }.padding(.horizontal, 3)
+    }.padding(12).background(Color.primary.opacity(0.035))
+  }
+  func row(_ item: Capture) -> some View {
+    Button {
+      s.select(item)
+      search = false
+    } label: {
+      HStack(spacing: 9) {
+        Group {
+          if let thumbnail = NSImage(contentsOf: s.library.thumb(item)) {
+            Image(nsImage: thumbnail).resizable().scaledToFill()
+          } else {
+            Image(systemName: item.movie ? "film" : item.image ? "photo" : "doc").foregroundStyle(
+              .secondary)
+          }
+        }.frame(width: 49, height: 39).background(Color.primary.opacity(0.06)).clipShape(
+          RoundedRectangle(cornerRadius: 5))
+        VStack(alignment: .leading, spacing: 4) {
+          Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(2).truncationMode(
+            .middle)
+          HStack(spacing: 3) {
+            Text(item.created, format: .dateTime.month(.abbreviated).day())
+            Text("· v\(item.version)")
+            if item.shared != nil { Image(systemName: "link") }
+          }.font(.caption).foregroundStyle(.secondary)
+        }
+        Spacer(minLength: 0)
+      }.padding(8).background(
+        s.selected == item.id ? Color.teal.opacity(0.19) : .clear,
+        in: RoundedRectangle(cornerRadius: 9)
+      ).contentShape(Rectangle())
+    }.buttonStyle(.plain).help(item.display)
+      .contextMenu {
+        Button("Open") { s.select(item) }
+        Button("Copy") { s.copy(item) }
+        Button("Save as…") { s.save(item) }
+        if item.image { Button("Add image revision…") { s.importRevision(of: item) } }
+        Button("Share") { s.share(item) }
+        Divider()
+        Button("Delete this version…", role: .destructive) {
+          s.select(item)
+          delete = true
+        }
+      }
+  }
+  var empty: some View {
+    VStack(spacing: 17) {
+      Image(systemName: "viewfinder").font(.system(size: 54, weight: .thin)).foregroundStyle(
+        Color.glint)
+      Text("Your first capture").font(.system(size: 25, weight: .semibold))
+      Text(
+        "Select a region, paste an image, or drop a file here.\nYour library stays on this Mac until you share."
+      )
+      .foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(3)
+      HStack {
+        Button("Choose a file…") { s.onImport() }
+        Button("Select a region") { s.onCapture(nil, nil) }.buttonStyle(PrimaryAction())
+      }.controlSize(.large)
+      HStack(spacing: 18) {
+        Button("Try a sample") { s.addSample() }.buttonStyle(.link)
+        Button("Permissions and shortcuts") { s.onSettings() }.buttonStyle(.link)
+      }
+    }
+  }
+  func header(_ item: Capture) -> some View {
+    HStack(spacing: 9) {
+      Button {
+        name = item.title
+        isRenaming = true
+      } label: {
+        Text(item.title).font(.headline).lineLimit(1).truncationMode(.middle)
+      }.buttonStyle(.plain).help("Rename capture")
+      Text("v\(item.version)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      Spacer(minLength: 0)
+      if item.region != nil {
+        Glyph("viewfinder", "Recapture this region as a new version") {
+          s.onCapture(item.region, item)
+        }
+      }
+      if s.previous != nil {
+        Glyph("rectangle.split.2x1", "Compare with previous version", active: s.comparing) {
+          s.comparing.toggle()
+        }
+      }
+      if let image = s.preview { Glyph("pin", "Pin above other windows") { s.onPin(image) } }
+      Glyph("square.and.arrow.down", "Save as…") { s.save(item) }
+      Button {
+        s.copy(item)
+      } label: {
+        Label("Copy", systemImage: "doc.on.doc")
+      }.keyboardShortcut("c").help("Copy to clipboard")
+      Button("Share") { s.share(item) }.buttonStyle(PrimaryAction())
+      Menu {
+        Button("Rename…") {
+          name = item.title
+          isRenaming = true
+        }
+        Button("Save as…") { s.save(item) }.keyboardShortcut("s")
+        if item.image {
+          Button("Add image revision…") { s.importRevision(of: item) }
+          Button("Export JPEG…") { s.save(item, jpeg: true) }
+          Button("Copy recognized text") { s.copyString(item.text) }.disabled(item.text.isEmpty)
+          Button("Restore uncropped area") {
+            var art = item.art
+            art.crop = unitSquare
+            s.edit(art)
+          }.disabled(item.art.crop == unitSquare)
+          Button("Remove selected annotation") { s.deleteMark() }.disabled(s.activeMark == nil)
+        }
+        if let url = item.shared { Button("Copy shared link") { s.copyString(url.absoluteString) } }
+        if item.movie { Button("Trim video…") { s.onTrim(s.library.original(item)) } }
+        Divider()
+        Button("Delete this version…", role: .destructive) { delete = true }
+      } label: {
+        Image(systemName: "ellipsis.circle")
+      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+        "More actions")
+    }.padding(.horizontal, 15).frame(height: 54).controlSize(.regular)
+  }
+  @ViewBuilder func content(_ item: Capture) -> some View {
+    if let img = s.preview {
+      if s.comparing, let previous = s.previous, let old = try? s.rendered(previous) {
+        HStack {
+          compareColumn(old, version: previous.version)
+          Divider()
+          compareColumn(img, version: item.version)
+        }.padding(20)
+      } else {
+        VStack(spacing: 0) {
+          GeometryReader { proxy in
+            let w = max(1, proxy.size.width - 44)
+            let h = max(1, proxy.size.height - 32)
+            if s.zoom == 1 {
+              EditorCanvas(studio: s).frame(width: w, height: h).position(
+                x: proxy.size.width / 2, y: proxy.size.height / 2)
+            } else {
+              ScrollView([.horizontal, .vertical]) {
+                EditorCanvas(studio: s).frame(width: w * s.zoom, height: h * s.zoom).padding(8)
+              }
+            }
+          }
+          tools
+        }
+      }
+    } else if item.movie {
+      MoviePlayer(url: s.library.original(item)).id(item.id)
+    } else if item.suffix == "gif" {
+      AnimatedPreview(url: s.library.original(item)).id(item.id)
+    } else {
+      ContentUnavailableView(
+        item.title, systemImage: "doc", description: Text("Save, copy or share this file."))
+    }
+  }
+  func compareColumn(_ img: CGImage, version: Int) -> some View {
+    VStack {
+      Image(decorative: img, scale: 1).resizable().scaledToFit()
+      Text("Version \(version)").font(.headline)
+    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+  var tools: some View {
+    VStack(spacing: 7) {
+      HStack(spacing: 2) {
+        ForEach(Tool.allCases, id: \.self) { tool in
+          Glyph(
+            tool.icon, tool.rawValue.capitalized + " (" + String(tool.key).uppercased() + ")",
+            active: s.tool == tool
+          ) {
+            s.tool = tool
+            s.activeMark = nil
+          }
+          .keyboardShortcut(KeyEquivalent(tool.key), modifiers: [])
+        }
+        Divider().frame(height: 20).padding(.horizontal, 3)
+        ColorPicker("Color", selection: $s.color, supportsOpacity: false).labelsHidden().frame(
+          width: 32)
+        Menu {
+          ForEach([2, 4, 6, 10, 16], id: \.self) { n in Button("\(n) px") { s.stroke = CGFloat(n) }
+          }
+        } label: {
+          Text("\(Int(s.stroke)) px").foregroundStyle(.primary)
+        }.fixedSize().buttonStyle(.borderless).padding(.horizontal, 4).help("Stroke and text size")
+        Glyph("arrow.uturn.backward", "Undo") { s.undo() }.disabled(s.undoList.isEmpty)
+          .keyboardShortcut("z")
+        Glyph("arrow.uturn.forward", "Redo") { s.redo() }.disabled(s.redoList.isEmpty)
+          .keyboardShortcut("z", modifiers: [.command, .shift])
+      }.padding(7).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(.primary.opacity(0.09)))
+        .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
+    }.padding(.vertical, 7)
+  }
+  func footer(_ item: Capture) -> some View {
+    HStack {
+      if let img = s.preview {
+        Text("\(img.width) × \(img.height)").monospacedDigit()
+        Spacer()
+        if !s.notice.isEmpty {
+          Text(s.notice)
+        } else if item.art.marks.contains(where: { $0.kind.hides }) {
+          Text("Export flattened · Editable original kept on Mac")
+        } else if s.indexingJobs[item.id] != nil && s.indexing {
+          Text("Reading text…")
+        } else {
+          Text("Saved locally")
+        }
+        Spacer()
+        if !s.comparing {
+          Glyph("minus.magnifyingglass", "Zoom out") { s.zoom = max(1, s.zoom - 0.5) }.disabled(
+            s.zoom <= 1)
+          Button(s.zoom == 1 ? "Fit" : String(format: "%.1f×", s.zoom)) { s.zoom = 1 }.buttonStyle(
+            .plain)
+          Glyph("plus.magnifyingglass", "Zoom in") { s.zoom = min(8, s.zoom + 0.5) }
+        }
+      } else {
+        Text(s.notice.isEmpty ? "Saved locally" : s.notice)
+      }
+    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).frame(height: 38)
+  }
+}
+struct MoviePlayer: NSViewRepresentable {
+  let url: URL
+  func makeNSView(context: Context) -> AVPlayerView {
+    let v = AVPlayerView()
+    v.player = AVPlayer(url: url)
+    return v
+  }
+  func updateNSView(_ nsView: AVPlayerView, context: Context) {}
+  static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) { view.player?.pause() }
+}
+struct AnimatedPreview: NSViewRepresentable {
+  let url: URL
+  func makeNSView(context: Context) -> NSImageView {
+    let v = NSImageView()
+    v.image = NSImage(contentsOf: url)
+    v.animates = true
+    return v
+  }
+  func updateNSView(_ nsView: NSImageView, context: Context) {}
+}

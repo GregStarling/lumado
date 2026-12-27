@@ -1,0 +1,245 @@
+import AppKit
+import ScreenCaptureKit
+
+extension NSScreen {
+  var glintID: CGDirectDisplayID {
+    (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+  }
+}
+extension Region {
+  func crop(_ image: CGImage) throws -> CGImage {
+    let pixelRect = CGRect(
+      x: rect.minX * CGFloat(image.width), y: (1 - rect.maxY) * CGFloat(image.height),
+      width: rect.width * CGFloat(image.width), height: rect.height * CGFloat(image.height))
+    guard let output = image.cropping(to: pixelRect.integral) else {
+      throw Problem("Select a larger area on one display.")
+    }
+    return output
+  }
+}
+
+@MainActor final class Screenshot {
+  let s: Studio
+  var overlays = [NSWindow]()
+  var busy = false
+  var onSettings: () -> Void = {}
+  init(_ s: Studio) { self.s = s }
+  enum Target {
+    case area(Region?, Capture?)
+    case full, window
+  }
+  func take(_ target: Target) {
+    guard !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+          throw Problem("Allow Screen Recording for Glint in System Settings, then reopen Glint.")
+        }
+        let catalog = try await SCShareableContent.excludingDesktopWindows(
+          false, onScreenWindowsOnly: true)
+        switch target {
+        case .area(let region?, let prior):
+          guard let display = catalog.displays.first(where: { $0.displayID == region.display })
+          else {
+            throw Problem(
+              "The previous display is disconnected. Reconnect it or select another area.")
+          }
+          let img = try await frame(display, catalog: catalog)
+          s.add(try region.crop(img), region: region, prior: prior)
+        case .area(nil, _):
+          var frames = [(NSScreen, CGImage)]()
+          for screen in NSScreen.screens {
+            if let display = catalog.displays.first(where: { $0.displayID == screen.glintID }) {
+              let img = try await frame(display, catalog: catalog)
+              frames.append((screen, img))
+            }
+          }
+          guard !frames.isEmpty else { throw Problem("No displays available.") }
+          show(frames)
+        case .full:
+          let mouse = NSEvent.mouseLocation
+          let id = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.glintID
+          guard
+            let display = catalog.displays.first(where: { $0.displayID == id })
+              ?? catalog.displays.first
+          else { throw Problem("No display found.") }
+          let image = try await frame(display, catalog: catalog)
+          s.add(
+            image, title: "Display", region: Region(display: display.displayID, rect: unitSquare))
+        case .window:
+          let windows = catalog.windows.filter {
+            $0.windowLayer == 0
+              && $0.owningApplication?.processID != ProcessInfo.processInfo.processIdentifier
+              && $0.frame.width > 30 && $0.frame.height > 30
+          }
+          guard !windows.isEmpty else { throw Problem("Open a visible window to capture it.") }
+          let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 390, height: 28))
+          for (i, window) in windows.enumerated() {
+            menu.addItem(
+              withTitle:
+                "\(i+1)  \(window.owningApplication?.applicationName ?? "Window")  ·  \(window.title ?? "")"
+            )
+          }
+          let alert = NSAlert()
+          alert.messageText = "Capture a window"
+          alert.accessoryView = menu
+          alert.addButton(withTitle: "Capture")
+          alert.addButton(withTitle: "Cancel")
+          NSApp.activate(ignoringOtherApps: true)
+          guard alert.runModal() == .alertFirstButtonReturn else { return }
+          let w = windows[menu.indexOfSelectedItem]
+          let filter = SCContentFilter(desktopIndependentWindow: w)
+          let image = try await render(filter, points: w.frame.size)
+          s.add(image, title: w.owningApplication?.applicationName ?? "Window")
+        }
+      } catch {
+        dismiss()
+        if !CGPreflightScreenCaptureAccess() {
+          onSettings()
+        } else {
+          s.failure = error.localizedDescription
+          s.onOpen()
+        }
+      }
+    }
+  }
+  func frame(_ display: SCDisplay, catalog: SCShareableContent) async throws -> CGImage {
+    let mine = catalog.applications.filter {
+      $0.processID == ProcessInfo.processInfo.processIdentifier
+    }
+    let filter = SCContentFilter(
+      display: display, excludingApplications: mine, exceptingWindows: [])
+    return try await render(filter, points: display.frame.size)
+  }
+  func render(_ filter: SCContentFilter, points: CGSize) async throws -> CGImage {
+    let config = SCStreamConfiguration()
+    config.showsCursor = false
+    let scale = CGFloat(filter.pointPixelScale)
+    config.width = Int(points.width * scale)
+    config.height = Int(points.height * scale)
+    return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+  }
+  func show(_ frames: [(NSScreen, CGImage)]) {
+    dismiss()
+    NSApp.activate(ignoringOtherApps: true)
+    for (screen, image) in frames {
+      let panel = RegionWindow(
+        contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+      panel.level = .screenSaver
+      panel.isReleasedWhenClosed = false
+      panel.acceptsMouseMovedEvents = true
+      panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+      let selector = RegionPicker(
+        frame: NSRect(origin: .zero, size: screen.frame.size), image: image)
+      let id = screen.glintID
+      selector.finish = { [weak self] rect in
+        self?.dismiss()
+        guard let rect, let self else { return }
+        let region = Region(display: id, rect: rect)
+        do { s.add(try region.crop(image), region: region) } catch {
+          s.failure = error.localizedDescription
+          s.onOpen()
+        }
+      }
+      panel.contentView = selector
+      panel.makeFirstResponder(selector)
+      panel.orderFrontRegardless()
+      if screen.frame.contains(NSEvent.mouseLocation) { panel.makeKey() }
+      overlays.append(panel)
+    }
+  }
+  func dismiss() {
+    overlays.forEach { $0.orderOut(nil) }
+    overlays = []
+  }
+}
+final class RegionWindow: NSWindow { override var canBecomeKey: Bool { true } }
+final class RegionPicker: NSView {
+  let image: CGImage
+  var anchor: CGPoint?
+  var point = CGPoint.zero
+  var finish: ((CGRect?) -> Void)?
+  init(frame: CGRect, image: CGImage) {
+    self.image = image
+    super.init(frame: frame)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var acceptsFirstResponder: Bool { true }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+  var selection: CGRect {
+    let start = anchor ?? point
+    return CGRect(x: start.x, y: start.y, width: point.x - start.x, height: point.y - start.y)
+      .standardized.intersection(bounds)
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+    ctx.draw(image, in: bounds)
+    NSColor.black.withAlphaComponent(0.27).setFill()
+    bounds.fill()
+    if anchor != nil {
+      ctx.saveGState()
+      ctx.clip(to: selection)
+      ctx.draw(image, in: bounds)
+      ctx.restoreGState()
+      NSColor.white.setStroke()
+      NSBezierPath(rect: selection).stroke()
+    }
+    let sx = CGFloat(image.width) / bounds.width
+    let sy = CGFloat(image.height) / bounds.height
+    let px = Int(point.x * sx)
+    let py = Int((bounds.height - point.y) * sy)
+    let pos = CGPoint(
+      x: point.x + 200 < bounds.width ? point.x + 18 : point.x - 200,
+      y: point.y > 124 ? point.y - 116 : point.y + 18)
+    NSColor.black.withAlphaComponent(0.88).setFill()
+    NSBezierPath(
+      roundedRect: CGRect(origin: pos, size: CGSize(width: 186, height: 102)), xRadius: 10,
+      yRadius: 10
+    ).fill()
+    let lens = CGRect(x: pos.x + 6, y: pos.y + 34, width: 174, height: 62)
+    ctx.saveGState()
+    ctx.clip(to: lens)
+    ctx.interpolationQuality = .none
+    ctx.translateBy(x: lens.midX - point.x * sx * 6, y: lens.midY - point.y * sy * 6)
+    ctx.scaleBy(x: sx * 6, y: sy * 6)
+    ctx.draw(image, in: bounds)
+    ctx.restoreGState()
+    NSColor.white.setStroke()
+    NSBezierPath(rect: CGRect(x: lens.midX - 3, y: lens.midY - 3, width: 6, height: 6)).stroke()
+    let label =
+      anchor == nil
+      ? "\(px), \(py)  ·  Esc" : "\(Int(selection.width*sx)) × \(Int(selection.height*sy)) px"
+    (label as NSString).draw(
+      at: CGPoint(x: pos.x + 12, y: pos.y + 10),
+      withAttributes: [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+        .foregroundColor: NSColor.white,
+      ])
+  }
+  override func mouseMoved(with event: NSEvent) {
+    point = convert(event.locationInWindow, from: nil)
+    needsDisplay = true
+  }
+  override func mouseDown(with event: NSEvent) {
+    mouseMoved(with: event)
+    anchor = point
+  }
+  override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
+  override func mouseUp(with event: NSEvent) {
+    mouseMoved(with: event)
+    let r = selection
+    guard r.width >= 1, r.height >= 1 else {
+      anchor = nil
+      return
+    }
+    finish?(
+      CGRect(
+        x: r.minX / bounds.width, y: r.minY / bounds.height, width: r.width / bounds.width,
+        height: r.height / bounds.height))
+  }
+  override func rightMouseDown(with event: NSEvent) { finish?(nil) }
+  override func keyDown(with event: NSEvent) { if event.keyCode == 53 { finish?(nil) } }
+}

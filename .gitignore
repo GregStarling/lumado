@@ -20,3 +20,7 @@ dist/
 *.sqlite-wal
 *.sqlite-shm
 /data/
+
+# Private build notes and synthetic QA evidence
+.checklists/
+docs/plan.md

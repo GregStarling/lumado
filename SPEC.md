@@ -2,7 +2,15 @@
 
 **Document type:** Implementation specification for a from-scratch, open-source build of Glint — a local-first screen capture, annotation, recording, and optional self-hosted sharing product.  
 **Target release:** `v0.1`  
-**Status:** Settled design draft (greenfield — no existing repository; derived from this conversation's decisions).
+**Status:** Original design baseline. The local beta implements this plan with the amendments below. See [verification](docs/verification.md) for open acceptance checks.
+
+### Implementation amendments
+
+- The Mac target uses SwiftPM and AppKit with SwiftUI windows. The source lives in `Sources/Glint`. A small Carbon wrapper isolates system shortcut registration. Editable artwork uses normalized, bottom-left coordinates. The library keeps editable versions and on-device OCR results. The independent sharing queue uses its own WAL database so retries can continue after local edits.
+- A region belongs to one display. Full-display capture follows the pointer. Recapture creates a new version. Uploading it requires an explicit share action. A temporary export carries only the flattened image. Opaque redaction is a separate tool from blur and pixelation.
+- Segmented SCRecordingOutput files support pause and recovery. A camera panel is composed by the window server. Trimming re-encodes to a separate local version. See [recording notes](docs/recording.md).
+- The Node, Express, PostgreSQL and TypeScript viewer live together under `server`. See [server API notes](server/README.md#data-and-api-notes) for additive fields, revision polling and isolation. Failed replacements keep the preceding version live. The server row for each comment identifies the media version. Client and browser default to private links.
+- The local beta does not contact an update feed. Signed distribution requires release configuration. Scrolling capture, decorative background templates and live streaming during recording remain deferred.
 
 **Markers:**
 - **[SETTLED]** — Explicitly decided by the project owner.

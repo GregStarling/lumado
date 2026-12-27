@@ -1,0 +1,68 @@
+name: glint
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: glint
+      POSTGRES_USER: glint
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random hexadecimal POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, glint, -d, glint]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  glint-app:
+    build: .
+    init: true
+    environment: &env
+      DATABASE_URL: postgres://glint:${POSTGRES_PASSWORD}@postgres:5432/glint
+      APP_SECRET: ${APP_SECRET:?Generate a random APP_SECRET}
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:8787}
+      CONTENT_ORIGIN: ${CONTENT_ORIGIN:-http://localhost:8787}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
+      ALLOW_ANONYMOUS_COMMENTS: ${ALLOW_ANONYMOUS_COMMENTS:-false}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-524288000}
+      ROLE: ${GLINT_APP_ROLE:-all}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - media:/data/media
+    ports:
+      - '127.0.0.1:8787:8080'
+    healthcheck:
+      test: [CMD, node, -e, "require('http').get({hostname:'127.0.0.1',port:8080,path:'/health',headers:{host:new URL(process.env.APP_ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 2
+  glint-worker:
+    profiles: [workers]
+    build: .
+    init: true
+    environment:
+      <<: *env
+      ROLE: worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - media:/data/media
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 2
+volumes:
+  postgres:
+  media:

@@ -1,0 +1,78 @@
+import SwiftUI
+
+// Synthetic inputs only. This path never starts services, reads history or obtains capture permissions.
+enum Fixture {
+  static func card(width: Int = 1440, height: Int = 720, palette: Int = 0) -> CGImage {
+    let ctx = CGContext(
+      data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    ctx.scaleBy(x: CGFloat(width) / 1440, y: CGFloat(height) / 720)
+    let first =
+      palette == 1
+      ? NSColor(srgbRed: 0.92, green: 0.65, blue: 0.5, alpha: 1)
+      : NSColor(srgbRed: 0.08, green: 0.49, blue: 0.49, alpha: 1)
+    let last =
+      palette == 1
+      ? NSColor(srgbRed: 0.52, green: 0.19, blue: 0.15, alpha: 1)
+      : NSColor(srgbRed: 0.035, green: 0.12, blue: 0.24, alpha: 1)
+    NSGradient(starting: first, ending: last)!.draw(
+      in: CGRect(x: 0, y: 0, width: 1440, height: 720), angle: -37)
+    func line(_ str: String, _ y: CGFloat, _ font: NSFont) {
+      let attributes: [NSAttributedString.Key: Any] = [
+        .font: font, .foregroundColor: NSColor.white,
+      ]
+      (str as NSString).draw(
+        at: NSPoint(x: 720 - (str as NSString).size(withAttributes: attributes).width / 2, y: y),
+        withAttributes: attributes)
+    }
+    line("S T U D I O    /    0 7", 495, .systemFont(ofSize: 22, weight: .medium))
+    line(palette == 1 ? "Early light" : "Quiet hours", 300, NSFont(name: "Georgia", size: 116)!)
+    line("Browse collection  →", 207, .systemFont(ofSize: 31, weight: .medium))
+    return ctx.makeImage()!
+  }
+  @MainActor static func preview(at url: URL) throws {
+    let fm = FileManager.default
+    let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: temp) }
+    let s = try Studio(at: temp)
+    let work = Workspace(s: s)
+    let host = NSHostingView(rootView: work)
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1120, height: 650), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    window.contentView = host
+    func snap(_ name: String, width: Int = 1120, dark: Bool = false) throws {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      window.setContentSize(NSSize(width: width, height: 650))
+      host.frame = CGRect(x: 0, y: 0, width: width, height: 650)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+      host.layoutSubtreeIfNeeded()
+      let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+      host.cacheDisplay(in: host.bounds, to: rep)
+      try rep.representation(using: .png, properties: [:])!.write(
+        to: url.appendingPathComponent(name + ".png"))
+    }
+    try snap("Empty")
+    s.add(card(), title: "Navigation", showPreview: false)
+    s.add(card(palette: 1), title: "Cover study", showPreview: false)
+    let region = Region(display: 1, rect: unitSquare)
+    s.add(
+      card(palette: 1), title: "Homepage · Revised headline for mobile", region: region,
+      showPreview: false)
+    s.add(card(), region: region, prior: s.current, showPreview: false)
+    s.edit(
+      Artwork(marks: [
+        Mark(
+          kind: .rectangle, points: [CGPoint(x: 0.363, y: 0.25), CGPoint(x: 0.637, y: 0.367)],
+          width: 8)
+      ]))
+    try snap("Editor")
+    try snap("Compact", width: 820, dark: true)
+    s.comparing = true
+    try snap("Versions")
+    for job in s.indexingJobs.values { job.cancel() }
+  }
+}
