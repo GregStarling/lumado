@@ -1,6 +1,8 @@
 # Sharing a capture
 
-Glint defaults to **Local only**. Open **Sharing destinations…** in the menu bar to enable uploads. Save your choice, then select **Share** on a capture. The first Share in local mode opens the settings without sending anything.
+Glint defaults to **Local only**. Select **Share** to inspect the outgoing image or file. Choose **Share via Mac** and pick an available service such as AirDrop, Mail or Messages. No Glint account or storage configuration is required. Copy and Save are available in the same preview. Images leave as a flattened PNG, including both sides in Compare. Movies and files are sent whole, including their metadata.
+
+For a web address, choose **Set up links…** or open **Sharing destinations…** from Quick Capture. Return to **Share** and check the displayed destination and access setting before using **Create link…**. A comparison creates a new item and does not update either version’s link.
 
 ## Object storage
 
@@ -10,7 +12,9 @@ Every upload creates a new object. Anyone with the URL can read it. The bucket o
 
 ## Glint server
 
-Create a personal access token in the server web app. Enter your HTTPS app URL and token. Local fixtures can use HTTP on loopback. New server links default to **Only me**. Use the web app to set a password, an expiration date, download preferences or remove an item.
+An operator must first run a Glint server. Glint does not provide a hosted account. Team members can use **Join with an invitation or sign in…**. Enter the one-use invitation from the administrator or your server’s HTTPS address, check the displayed host, enter your account details and select the intended visibility. Glint creates a revocable device token in the web account, saves it to Keychain and ends the setup session. The password is not saved. If account creation succeeded but connection failed, sign in with the server address. Finish or cancel pending transfers for the same host before switching accounts.
+
+Alternatively, create a personal access token in the server web app. Enter your HTTPS app URL and token. Local fixtures can use HTTP on loopback. New server links default to **Only me**. Use the web app to set a password, an expiration date, download preferences or remove an item.
 
 Share a revision from the same capture group to choose **Update Link** or **Create New Link**. Updates retain existing permissions. Server processing may continue after the link becomes available.
 

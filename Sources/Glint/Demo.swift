@@ -33,6 +33,25 @@ enum Fixture {
     line("Browse collection  →", 207, .systemFont(ofSize: 31, weight: .medium))
     return ctx.makeImage()!
   }
+  static func privateCard() -> CGImage {
+    let ctx = CGContext(
+      data: nil, width: 1200, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: 1200, height: 600))
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    for (i, line) in ["Contact details", "alex@example.com", "(415) 555-0198"].enumerated() {
+      (line as NSString).draw(
+        at: CGPoint(x: 300, y: 420 - i * 130),
+        withAttributes: [
+          .font: NSFont.systemFont(ofSize: 56, weight: i == 0 ? .bold : .regular),
+          .foregroundColor: NSColor.darkGray,
+        ])
+    }
+    return ctx.makeImage()!
+  }
   @MainActor static func preview(at url: URL) throws {
     let fm = FileManager.default
     let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -72,19 +91,23 @@ enum Fixture {
       try rep.representation(using: .png, properties: [:])!.write(
         to: url.appendingPathComponent(name + ".png"))
     }
-    func guide(_ name: String, dark: Bool = false) throws {
-      let view = NSHostingView(rootView: AccessGuide(access: access, done: {}))
+    func panelShot<V: View>(_ content: V, _ name: String, dark: Bool = false) throws {
+      let view = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
       let panel = NSWindow(
         contentRect: CGRect(origin: .zero, size: view.fittingSize),
         styleMask: .borderless, backing: .buffered, defer: false)
       panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       panel.contentView = view
-      RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.24))
+      panel.setContentSize(view.fittingSize)
       view.layoutSubtreeIfNeeded()
       let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
       view.cacheDisplay(in: view.bounds, to: rep)
       try rep.representation(using: .png, properties: [:])!.write(
         to: url.appendingPathComponent(name + ".png"))
+    }
+    func guide(_ name: String, dark: Bool = false) throws {
+      try panelShot(AccessGuide(access: access, done: {}), name, dark: dark)
     }
     try guide("Access")
     try guide("AccessDark", dark: true)
@@ -109,6 +132,15 @@ enum Fixture {
     try snap("Compact", width: 820, dark: true)
     s.comparing = true
     try snap("Versions")
+    if let item = s.current {
+      let comparison = try s.delivery(item, comparing: s.previous)
+      if let image = comparison.image {
+        try Raster.encode(image).write(to: url.appendingPathComponent("Comparison.png"))
+      }
+      try panelShot(DeliveryView(s: s, export: comparison), "SendPair")
+      s.stacked = true
+      try snap("Stacked", width: 820)
+    }
     s.comparing = false
     s.tool = .spotlight
     s.edit(
@@ -119,6 +151,18 @@ enum Fixture {
       ]))
     try snap("Spotlight")
     try snap("SpotlightCompact", width: 820, dark: true)
+    let contacts = privateCard()
+    s.add(contacts, title: "Sample contacts", showPreview: false)
+    if let item = s.current {
+      let hits = try PrivacyScan.read(contacts).suggestions
+      s.scans[item.id] = hits
+      try panelShot(PrivacyReview(s: s), "Privacy")
+      try panelShot(DeliveryView(s: s, export: try s.delivery(item)), "Share")
+    }
+    recorder.options.microphone = true
+    try panelShot(RecordPalette(model: recorder), "Recorder")
+    let scroll = try ScrollSession(first: contacts) { _ in }
+    try panelShot(ScrollBar(session: scroll), "Scrolling")
     for job in s.indexingJobs.values { job.cancel() }
   }
 }

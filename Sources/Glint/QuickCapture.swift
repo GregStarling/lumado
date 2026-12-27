@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Shared by the Dock window and the menu bar popover.
 struct QuickCapture: View {
   enum Action: Equatable {
-    case screenshot, annotate, window, display, video, gif, stop
+    case screenshot, annotate, scroll, window, display, video, gif, stop
     case launcher, library, settings, setup, uploads, sharing, paste, importFile, quit
     case open(Capture)
     case save(Capture)
@@ -46,10 +46,12 @@ struct QuickCapture: View {
         tool("Record", "video", .video)
         tool("GIF", "rectangle.stack", .gif)
       }.padding(.horizontal, 14)
-      HStack(spacing: 12) {
+      HStack(spacing: 6) {
         shortcut("Window", "macwindow", .window)
         Spacer(minLength: 0)
         shortcut("Full Screen", "display", .display)
+        Spacer(minLength: 0)
+        shortcut("Scroll", "arrow.up.and.down", .scroll)
         Spacer(minLength: 0)
         shortcut("Paste", "doc.on.clipboard", .paste)
       }.padding(.horizontal, 21).padding(.vertical, 13)
@@ -218,7 +220,7 @@ private struct RecentRow: View {
             HStack(spacing: 5) {
               Text(item.created, format: .dateTime.month(.abbreviated).day().hour().minute())
               Text("·  " + item.suffix.uppercased())
-              if item.version > 1 { Text("v\(item.version)") }
+              Text("v\(item.version)")
             }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
           }
           Spacer(minLength: 0)
@@ -229,7 +231,7 @@ private struct RecentRow: View {
       if let link = item.shared {
         Glyph("link", "Copy shared link") { studio.copyString(link.absoluteString) }
       } else {
-        Glyph("square.and.arrow.up", "Share") { perform(.share(item)) }
+        Glyph("square.and.arrow.up", "Share \(item.display)") { perform(.share(item)) }
       }
       Menu {
         Button(item.image ? "Edit" : "Open") { perform(.open(item)) }

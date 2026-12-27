@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Glint · Scrolling screenshot test</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#ecf2f1;color:#123537;font:17px/1.52 system-ui,sans-serif}
+main{max-width:800px;margin:auto;background:#fff;overflow:hidden}
+header,section,footer{padding:40px 8%}header,footer{background:#073d40;color:white} small{display:block;font-size:12px;letter-spacing:2px;font-weight:700;text-transform:uppercase;color:#99ede0}
+h1,h2{letter-spacing:-.04em;line-height:1.08;margin:15px 0}h1{font-size:clamp(36px,6vw,60px)}h2{font-size:32px}p{margin:16px 0;max-width:590px}
+section{border-bottom:1px solid #d2dfdc}section:nth-child(odd){background:#f4faf8}b{color:#00665d}strong{color:#a3f0da}em{font-style:normal;font-weight:600}
+.step{display:flex;align-items:center;gap:18px;font-feature-settings:"tnum"} .step span{font-weight:750;color:#007568;font-size:36px;letter-spacing:-.06em}
+.step::after{content:"";display:block;height:9px;width:var(--n);border-radius:9px;background:var(--c,#37ac96)}
+.row{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-top:1px solid #c6d7d3;font-variant-numeric:tabular-nums}
+.clue{font-size:14px;font-weight:650;letter-spacing:.04em;color:#526563}.tile{border:1px solid #c0d9d3;border-radius:15px;padding:18px 24px;background:white;color:#113238} .tile p{margin:4px 0}
+</style>
+<main>
+<header><small>Glint &nbsp; / &nbsp; RC5 &nbsp; / &nbsp; Start here</small><h1>One long screenshot</h1>
+<p>Open Glint and choose <strong>Scroll</strong>. Drag around the visible page content, leaving out the browser toolbar and scrollbar.</p>
+<p>Scroll down about half a window at a time. Pause briefly between moves so the pixel count can grow. At the bottom, click <strong>Finish</strong>.</p></header>
+<section><div class="step" style="--n:15%"><span>01</span></div><h2>Start with a little overlap</h2>
+<p>Keep part of this section visible as you move. Glint uses the shared area to line up consecutive frames.</p><p class="clue">Marker A &nbsp; · &nbsp; Sea glass</p></section>
+<section><div class="step" style="--n:30%;--c:#ef947d"><span>02</span></div><h2>Check the joins</h2>
+<p>Each row should appear just once, in order. The repeated text makes a skipped row easy to spot.</p>
+<div class="row"><b>101</b><span>Shoreline field notes</span><em>8:00</em></div>
+<div class="row"><b>102</b><span>Shoreline field notes</span><em>8:15</em></div>
+<div class="row"><b>103</b><span>Shoreline field notes</span><em>8:30</em></div>
+<div class="row"><b>104</b><span>Shoreline field notes</span><em>8:45</em></div>
+<div class="row"><b>105</b><span>Shoreline field notes</span><em>9:00</em></div>
+<div class="row"><b>106</b><span>Shoreline field notes</span><em>9:15</em></div>
+<p class="clue">Marker B &nbsp; · &nbsp; Coral</p></section>
+<section><div class="step" style="--n:45%;--c:#49799e"><span>03</span></div><h2>Lost the overlap?</h2>
+<p>If Glint asks you to scroll back up, move up slowly until you see the last matched section. Then go down in smaller steps.</p>
+<p>Use <b>Keep last match</b> if you only want what Glint has joined so far. Cancel discards the capture.</p>
+<p class="clue">Marker C &nbsp; · &nbsp; Blue hour</p></section>
+<section><div class="step" style="--n:60%;--c:#9976ac"><span>04</span></div><h2>Try the privacy review</h2>
+<p>These details are fictional. After you finish, open <b>Review privacy</b> or the suggestion count in Glint. Check that both details are marked.</p>
+<div class="tile"><b>Sample contact</b><p>alex@example.com</p><p>(415) 555-0198</p></div>
+<p class="clue">Marker D &nbsp; · &nbsp; Lavender</p></section>
+<section><div class="step" style="--n:75%;--c:#cc8735"><span>05</span></div><h2>Look closely</h2>
+<p>Use the editor’s magnifier to check the text at each join. If you tried redaction, both details should be under solid black blocks. You can undo and reapply them.</p>
+<p class="clue">Marker E &nbsp; · &nbsp; Amber</p></section>
+<section><div class="step" style="--n:90%"><span>06</span></div><h2>One final section</h2>
+<p>After capture, choose <b>Share</b> to inspect the flattened image. Use <b>Copy image</b> to paste it into a local document. You can also choose <b>Save file</b>.</p>
+<p class="clue">Marker F &nbsp; · &nbsp; Jade</p></section>
+<footer><small>Finish here &nbsp; / &nbsp; End of page</small><h2>Six sections. One image.</h2>
+<p>Click <strong>Finish</strong>. The top should read “One long screenshot” and this last line should be visible exactly once.</p></footer>
+</main>
+</html>

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 
-private final class ShareNoRedirect: NSObject, URLSessionTaskDelegate {
+final class ShareNoRedirect: NSObject, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession, task: URLSessionTask,
     willPerformHTTPRedirection response: HTTPURLResponse,

@@ -4,9 +4,9 @@ import UniformTypeIdentifiers
 
 private actor TextIndexer {
   static let shared = TextIndexer()
-  func read(_ image: CGImage) -> String? {
+  func read(_ image: CGImage) -> PrivacyScan? {
     guard !Task.isCancelled else { return nil }
-    return try? Raster.recognize(image)
+    return try? PrivacyScan.read(image)
   }
 }
 
@@ -17,6 +17,16 @@ private actor TextIndexer {
   @Published var query = ""
   @Published var base: CGImage?
   @Published var preview: CGImage?
+  @Published var captioning: Capture?
+  var autoTranscribe = false
+  @Published var outgoing: Delivery?
+  @Published var reviewing = false
+  @Published var scans = [String: [Suggestion]]()
+  @Published var baselineID: String?
+  @Published var stacked = false
+  var destination: () -> ShareSettings = { ShareSettings() }
+  func linkReady() -> Bool { destination().destination != .local }
+  var onLinkSettings: () -> Void = {}
   @Published var comparing = false
   @Published var tool = Tool.arrow
   @Published var color = Color(red: 1, green: 0.31, blue: 0.20)
@@ -30,6 +40,7 @@ private actor TextIndexer {
   @Published var zoom: CGFloat = 1
   @Published var indexing = false
   var onCapture: (Region?, Capture?) -> Void = { _, _ in }
+  var onScroll: () -> Void = {}
   var onWindow: () -> Void = {}
   var onFull: () -> Void = {}
   var onRecord: () -> Void = {}
@@ -44,9 +55,14 @@ private actor TextIndexer {
   var onImport: () -> Void = {}
   var indexingJobs = [String: Task<Void, Never>]()
   var current: Capture? { items.first { $0.id == selected } }
+  var earlierVersions: [Capture] {
+    guard let item = current, item.image else { return [] }
+    return items.filter { $0.image && $0.group == item.group && $0.version < item.version }
+      .sorted { $0.version > $1.version }
+  }
   var previous: Capture? {
-    guard let item = current else { return nil }
-    return items.first { $0.group == item.group && $0.version < item.version }
+    let options = earlierVersions
+    return options.first { $0.id == baselineID } ?? options.first
   }
   private func components(_ value: Color) -> [CGFloat] {
     let c = NSColor(value).usingColorSpace(.sRGB) ?? .systemRed
@@ -55,7 +71,8 @@ private actor TextIndexer {
   var strokeColor: [CGFloat] { components(tool == .spotlight ? spotlightColor : color) }
   private var selectedMark: Mark? {
     guard tool == .select, let i = activeMark, let marks = current?.art.marks,
-      marks.indices.contains(i) else { return nil }
+      marks.indices.contains(i)
+    else { return nil }
     return marks[i]
   }
   private func restyle(_ change: (inout Mark) -> Void) {
@@ -90,8 +107,7 @@ private actor TextIndexer {
     get { selectedMark?.width ?? stroke }
     set {
       guard canSetWidth else { return }
-      if selectedMark != nil { restyle { $0.width = newValue } }
-      else { stroke = newValue }
+      if selectedMark != nil { restyle { $0.width = newValue } } else { stroke = newValue }
     }
   }
   init(at directory: URL) throws {
@@ -105,6 +121,9 @@ private actor TextIndexer {
   func select(_ snapshot: Capture, source: CGImage? = nil) {
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
     dismissPreview()
+    outgoing = nil
+    reviewing = false
+    baselineID = nil
     activeMark = nil
     comparing = false
     undoList = []
@@ -119,6 +138,9 @@ private actor TextIndexer {
       let image = try source ?? Raster.load(library.original(item))
       base = image
       preview = try item.art.render(image)
+      if item.indexed == true, scans[item.id] == nil, indexingJobs[item.id] == nil {
+        index(item, preview)
+      }
     } catch { failure = error.localizedDescription }
   }
   func notify(_ message: String) {
@@ -196,6 +218,7 @@ private actor TextIndexer {
     onOpen()
   }
   func index(_ item: Capture, _ image: CGImage?) {
+    scans[item.id] = nil
     indexingJobs[item.id]?.cancel()
     if let image { try? library.thumbnail(item, image: image) }
     indexing = true
@@ -213,7 +236,8 @@ private actor TextIndexer {
       self.indexingJobs[item.id] = nil
       self.indexing = !self.indexingJobs.isEmpty
       if let i = self.items.firstIndex(where: { $0.id == item.id }), let result {
-        self.items[i].text = result
+        self.scans[item.id] = result.suggestions
+        self.items[i].text = result.text
         self.items[i].indexed = true
         try? self.library.save(self.items[i])
       }
@@ -234,6 +258,7 @@ private actor TextIndexer {
         undoList = Array(undoList.suffix(79)) + [items[i].art]
         redoList = []
       }
+      outgoing = nil
       preview = rendered
       items[i] = item
       activeMark = nil
@@ -279,6 +304,9 @@ private actor TextIndexer {
       indexingJobs[item.id]?.cancel()
       indexingJobs[item.id] = nil
       indexing = !indexingJobs.isEmpty
+      outgoing = nil
+      reviewing = false
+      scans[item.id] = nil
       items.removeAll { $0.id == item.id }
       selected = nil
       base = nil
@@ -311,6 +339,43 @@ private actor TextIndexer {
     }
     if item.id == selected, let preview { return preview }
     return try item.art.render(Raster.load(library.original(item)))
+  }
+  func copyCurrent(to board: NSPasteboard = .general) {
+    do {
+      if let outgoing {
+        try outgoing.copy(to: board)
+      } else if let current {
+        if comparing { exportPair(current, board: board) } else { copy(current, pasteboard: board) }
+      }
+    } catch { failure = error.localizedDescription }
+  }
+  func shareExport(_ export: Delivery) {
+    let baselineValid =
+      export.earlier.map { version in
+        items.first { $0.id == version.id }?.art == version.art
+      } ?? true
+    guard baselineValid, export.destination == destination(), linkReady(),
+      items.first(where: { $0.id == export.item.id })?.art == export.item.art
+    else {
+      failure = "Your destination or edits changed. Reopen Share to review the export."
+      return
+    }
+    // A composite is a separate published asset, never an update to either version's link.
+    guard export.earlier != nil, let image = export.image else {
+      share(export.item)
+      return
+    }
+    let composite = Capture(
+      group: UUID().uuidString, version: 1, title: "Before and After", suffix: "png")
+    do {
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try FileManager.default.createDirectory(
+        at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let url = folder.appendingPathComponent("Before-and-After.png")
+      try Raster.encode(image).write(to: url)
+      onShare(url, composite)
+    } catch { failure = error.localizedDescription }
   }
   func share(_ snapshot: Capture) {
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }

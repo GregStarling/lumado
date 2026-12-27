@@ -2,7 +2,7 @@
 
 Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**1.0 release candidate 4 · macOS 15 or newer.** A [Developer ID signed and notarized private beta](docs/private-beta.md) is ready. The development build script signs locally by default. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
+**1.0 release candidate 5 · development build · macOS 15 or newer.** [RC4](docs/private-beta.md) remains the signed and notarized private beta. RC5 adds scrolling screenshots, native sharing, comparison exports, privacy review and presentation tools. The development build script signs locally by default. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
 
 ## Quick Capture
 
@@ -13,6 +13,15 @@ Open **Glint** from Applications or the Dock. While Glint is running, click the 
 - **Record** and **GIF** open the recorder with that format selected. Choose the display and area, then start when ready.
 - **Window** offers a window chooser. **Full Screen** captures the display under the pointer immediately. **Paste** imports an image or file.
 - Search or open a recent capture, copy it, or share it. The link icon copies an existing shared link. Choose **Open library** for the full history and editor. Drop files on the panel or use **Import file**.
+
+### Scrolling screenshots
+
+1. Open **Scroll** in Quick Capture or **Scrolling screenshot** in the library. **Scrolling Screenshot** is also in the Capture and Dock menus.
+2. Drag around the visible scrolling content on one display, leaving out the browser toolbar, sticky headers, video and animated sidebars. Wait until the small progress panel appears.
+3. Scroll down manually by less than half a window at a time. Pause for the height to grow. Glint checks the overlap and ignores repeats. If the panel warns you, slowly scroll back up until it finds a match. Identical rows and changing content can prevent a reliable join.
+4. Choose **Finish** to open one editable PNG, **Keep last match** to save the part matched so far, or **Cancel** to discard it. Each result is limited to 24,000 pixels in height or 36 megapixels, whichever comes first. The recorder and scroll panel are separate tools.
+
+Open [the offline sample page](docs/scroll-check.html) in a browser to check all six section numbers. All contact details on it are fictional.
 
 ### Set up access
 
@@ -28,7 +37,7 @@ Use **Select** to move a box or resize it from its top-right handle. While the b
 
 ## Build and open
 
-Use a Mac with full Xcode selected, the macOS 15 or later SDK, developer command line tools, Git and internet access for the first build. This branch was built on Apple silicon. From the checkout run
+Use a Mac with full Xcode selected, the macOS 26 or later SDK, developer command line tools, Git and internet access for the first build. This branch was built on Apple silicon. From the checkout run
 
 ```sh
 ./scripts/build-app.sh
@@ -41,10 +50,16 @@ The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources o
 
 ### Editing a capture
 
-1. Click a recent image in Quick Capture. With an empty library, **Try a sample** creates two local versions without requesting device access. Click the split rectangle beside the title to compare them.
+1. Click a recent image in Quick Capture. With an empty library, **Try a sample** creates two local versions without requesting device access. Choose **Compare** beside the title. Select the earlier version, then choose **Side by side** or **Stacked**. **Copy Before & After** places one labeled PNG on the clipboard. Save and Share in this view include both rendered images.
 2. Choose an arrow and drag to draw. Use the solid rectangle for opaque redaction. Blur and pixelation are visual effects. The original stays in the local library so that you can edit again.
 3. Click **Copy** to paste the flattened result into another app. Select **… → Save as…** for a PNG, or choose JPEG export, recognized text or **Add image revision**.
-4. For a capture with a saved region, choose the viewfinder beside its title to recapture the same portion of that display. Each recapture starts without previous annotations. Review sensitive content before sharing.
+4. For a capture with a saved region, choose **Recapture** beside its title to capture the same portion of that display. Each recapture starts without previous annotations. Review sensitive content before sharing.
+
+### Review details before sharing
+
+Glint scans each image locally for possible email addresses, phone numbers, card numbers and IPv4 addresses. Open **Review privacy** or the suggestion count below the canvas. Each numbered box can be toggled. **Redact selected** adds solid blocks as one undoable edit. Use manual **Redact** for anything missed. Check the before and after versions separately.
+
+OCR can miss details or suggest the wrong area. Spotlight, blur and pixelation are visual effects. The original, including its sensitive content, remains in your local library until you delete the version. Earlier exports and links are independent.
 
 ### Optional shortcuts
 
@@ -69,7 +84,7 @@ Hold the pointer over a markup tool to see its shortcut. Select a mark to move i
 - **[Your object storage](docs/sharing.md)** uses S3-compatible storage. These are public file links. The bucket operator controls deletion. Use a dedicated media origin.
 - **[Self-hosted server](server/README.md)** adds private and password links, expiry, replacement versions, discussion and basic view statistics. The initial desktop and web publishing preference is private. Change permissions deliberately. A replacement publishes only after processing succeeds. Previous comments stay with the version they refer to.
 
-Only a chosen Share action uploads content from the Mac. Previously queued uploads resume while the configured destination is active. Local deletion, canceling a queued upload and removing a remote link are separate actions. See [recording and recovery](docs/recording.md) and [sharing and retries](docs/sharing.md).
+Choose **Share** to inspect an export, **Share via Mac** for compatible macOS services, or **Create link** to upload to your configured destination. Previously queued uploads resume while the configured destination is active. Local deletion, canceling a queued upload and removing a remote link are separate actions. See [recording and recovery](docs/recording.md) and [sharing and retries](docs/sharing.md).
 
 ## Check the build
 
@@ -80,7 +95,7 @@ Run `swift test` for desktop tests. A full Homebrew FFmpeg is used to generate s
 ./scripts/check.sh
 ```
 
-The default run uses local disk and disposable PostgreSQL. With a local RustFS executable you can also run `(cd server && GLINT_RUSTFS=/absolute/path/to/rustfs npm run integrated)` to create disposable S3 and API fixtures automatically. Run `python3 scripts/check-updater.py --install` after packaging to exercise the Sparkle installer on a disposable test host. To exercise S3 and the desktop loopback client, follow the fixture setup in [server verification](server/README.md#verification) and [desktop verification](docs/sharing.md#verification). Supply all four GLINT_TEST variables together when using the combined script. Use only local test credentials. Set GLINT_CHROMIUM to a compatible local headless Chromium executable to reuse an existing browser.
+On a Mac, run <code>(cd server && npm run build && node test/team-mac.mjs)</code> for an isolated invitation-to-viewer test. The default run uses local disk and disposable PostgreSQL. With a local RustFS executable you can also run `(cd server && GLINT_RUSTFS=/absolute/path/to/rustfs npm run integrated)` to create disposable S3 and API fixtures automatically. Run `python3 scripts/check-updater.py --install` after packaging to exercise the Sparkle installer on a disposable test host. To exercise S3 and the desktop loopback client, follow the fixture setup in [server verification](server/README.md#verification) and [desktop verification](docs/sharing.md#verification). Supply all four GLINT_TEST variables together when using the combined script. Use only local test credentials. Set GLINT_CHROMIUM to a compatible local headless Chromium executable to reuse an existing browser.
 
 See [verification and release checks](docs/verification.md), [signed update testing](docs/update-verification.md) and the [original system specification](SPEC.md).
 

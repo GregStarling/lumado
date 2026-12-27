@@ -19,6 +19,8 @@ extension Region {
   let s: Studio
   var overlays = [NSWindow]()
   var busy = false
+  private(set) var scrolling: ScrollSession?
+  var onScrollStart: () -> Void = {}
   var onSettings: () -> Void = {}
   private let preflight: () -> Bool
   private let request: () -> Bool
@@ -34,8 +36,12 @@ extension Region {
     case area(Region?, Capture?)
     case full, window
   }
-  enum SelectionMode { case region, screenshot, annotate }
+  enum SelectionMode { case region, screenshot, annotate, scroll }
   func take(_ target: Target, mode: SelectionMode = .region) {
+    if let scrolling {
+      scrolling.bringForward()
+      return
+    }
     guard !busy else { return }
     busy = true
     Task {
@@ -129,6 +135,47 @@ extension Region {
     return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
   }
   func saveSelection(_ image: CGImage, region: Region, mode: SelectionMode) throws {
+    if mode == .scroll {
+      let first = try region.crop(image)
+      guard let screen = NSScreen.screens.first(where: { $0.glintID == region.display }) else {
+        throw Problem("Choose a connected display.")
+      }
+      let session = try ScrollSession(first: first) { [weak self] result in
+        guard let self else { return }
+        scrolling = nil
+        if let result {
+          s.add(result, title: "Scrolling screenshot", showPreview: false)
+          s.onOpen()
+        }
+      }
+      scrolling = session
+      onScrollStart()
+      let originalFrame = screen.frame
+      let originalScale = screen.backingScaleFactor
+      var filter: SCContentFilter?
+      session.show(on: screen, region: region) { [weak self] in
+        guard let self, self.preflight(),
+          let display = NSScreen.screens.first(where: { $0.glintID == region.display }),
+          display.frame == originalFrame, display.backingScaleFactor == originalScale
+        else { throw Problem("Display changed.") }
+        if filter == nil {
+          let content = try await SCShareableContent.excludingDesktopWindows(
+            false, onScreenWindowsOnly: true)
+          let mine = content.applications.filter {
+            $0.processID == ProcessInfo.processInfo.processIdentifier
+          }
+          guard let target = content.displays.first(where: { $0.displayID == region.display }),
+            !mine.isEmpty
+          else { throw Problem("Cannot exclude the controls.") }
+          filter = SCContentFilter(
+            display: target, excludingApplications: mine, exceptingWindows: [])
+        }
+        guard let filter else { throw Problem("Display unavailable.") }
+        let frame = try await self.render(filter, points: display.frame.size)
+        return try region.crop(frame)
+      }
+      return
+    }
     let previous = s.selected
     s.add(try region.crop(image), region: region, showPreview: mode != .annotate)
     if mode == .annotate && s.selected != previous {
@@ -148,7 +195,8 @@ extension Region {
       panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
       let selector = RegionPicker(
         frame: NSRect(origin: .zero, size: screen.frame.size), image: image)
-      selector.clickForDisplay = mode != .region
+      selector.scrollMode = mode == .scroll
+      selector.clickForDisplay = mode == .annotate || mode == .screenshot
       let id = screen.glintID
       selector.finish = { [weak self] rect in
         self?.dismiss()
@@ -175,6 +223,7 @@ final class RegionWindow: NSWindow { override var canBecomeKey: Bool { true } }
 final class RegionPicker: NSView {
   let image: CGImage
   private var keyboardSelection = false
+  var scrollMode = false
   var clickForDisplay = false {
     didSet {
       setAccessibilityHelp(
@@ -215,8 +264,11 @@ final class RegionPicker: NSView {
       NSColor.white.setStroke()
       NSBezierPath(rect: selection).stroke()
     }
-    if clickForDisplay && anchor == nil {
-      let help = "Drag to select   ·   Click for full screen   ·   Esc to cancel" as NSString
+    if (scrollMode || clickForDisplay) && anchor == nil {
+      let help =
+        (scrollMode
+        ? "Select just the scrolling content   ·   Esc to cancel"
+        : "Drag to select   ·   Click for full screen   ·   Esc to cancel") as NSString
       let attributes: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor.white,
       ]

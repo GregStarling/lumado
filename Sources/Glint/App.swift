@@ -150,16 +150,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       s.ingest(url)
       if s.selected == old { throw Problem(s.failure ?? "Import failed.") }
     }
+    recorder.onCaptions = { [weak s] in
+      guard let s, let item = s.current, item.movie else { return }
+      s.autoTranscribe = true
+      s.captioning = item
+    }
     sharing = SharingController(directory: root) { id, url in s.shared(id, url: url) }
     capturer = Screenshot(s)
     if !isolated {
+      capturer.onScrollStart = { [weak self] in self?.window.orderOut(nil) }
       capturer.onSettings = { [weak self] in self?.showAccessGuide() }
       recorder.onScreenSetup = { [weak self] in self?.showAccessGuide() }
       s.onCapture = { [weak self] region, prior in self?.shoot(.area(region, prior)) }
+      s.onScroll = { [weak self] in self?.performQuickAction(.scroll) }
       s.onWindow = { [weak self] in self?.shoot(.window) }
       s.onFull = { [weak self] in self?.shoot(.full) }
       s.onRecord = { [weak self] in self?.record() }
       s.onTrim = { [weak self] url in self?.recorder.trim(url) }
+      s.destination = { [weak self] in self?.sharing.settings ?? ShareSettings() }
+      s.onLinkSettings = { [weak self] in self?.sharing.showSettings() }
       s.onShare = { [weak self] url, item in
         NSApp.activate(ignoringOtherApps: true)
         self?.sharing.share(file: url, captureID: item.id, title: item.title, groupID: item.group)
@@ -271,6 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     case .screenshot, .annotate:
       flyout?.orderOut(nil)
       capturer.take(.area(nil, nil), mode: action == .annotate ? .annotate : .screenshot)
+    case .scroll:
+      flyout?.orderOut(nil)
+      capturer.take(.area(nil, nil), mode: .scroll)
     case .window: shoot(.window)
     case .display: shoot(.full)
     case .video, .gif:
@@ -293,7 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     case .save(let item):
       NSApp.activate(ignoringOtherApps: true)
       studio.save(item)
-    case .share(let item): studio.share(item)
+    case .share(let item): studio.presentDelivery(item)
     case .recapture(let item):
       if let region = item.region { shoot(.area(region, item)) }
     }
@@ -440,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     var entries: [(QuickCapture.Action, String)] = [
       (.launcher, "Quick Capture"), (.library, "Open Library"), (.screenshot, "Screenshot"),
       (.annotate, "Annotate"), (.window, "Capture Window"), (.display, "Full Screen"),
+      (.scroll, "Scrolling Screenshot"),
       (.video, "Record Video"), (.gif, "Record GIF"),
     ]
     if recorder?.phase == .recording || recorder?.phase == .paused {
@@ -506,7 +519,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     NSApp.mainMenu = main
   }
   @objc func paste(_ sender: Any?) { studio.paste() }
-  @objc func copy(_ sender: Any?) { if let item = studio.current { studio.copy(item) } }
+  @objc func copy(_ sender: Any?) { studio.copyCurrent() }
   func preview(_ item: Capture) {
     switch UserDefaults.standard.string(forKey: "afterCapture") {
     case "copy":

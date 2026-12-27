@@ -10,6 +10,14 @@
 
 Use a test desktop when recording sensitive workflows. Other applications and notifications visible in the chosen area can appear in the recording. A display or input change can end the take. Re-select the intended inputs before recording again.
 
+## Presentations and captions
+
+For MP4, turn on **Zoom on clicks**, **Cursor halo**, or both before recording. Glint samples the pointer and primary button inside the chosen area during active takes. The control panel is excluded. Positions are held in memory and aligned to the durations of completed takes. Glint saves a separate presentation copy and keeps the original. Effects are baked in. Recovery restores the original takes without pointer effects.
+
+With sound enabled, **Review captions after recording** opens the caption editor. You can also open any movie and click **Captions…**. **Transcribe on this Mac** uses an installed SpeechTranscriber model for the current language on supported macOS 26 devices. It does not download models or send audio to a transcription server. On other Macs or silent clips, type timed lines or open a UTF-8 SRT file.
+
+Check the words and timing. For example, <code>0.25 2.8 Open the library.</code> shows the sentence from 0.25 seconds until 2.8 seconds. Keep lines in time order with no overlaps and up to 84 characters each. **Save subtitles…** writes an editable SRT. Save it before closing if you want to resume. **Save captioned copy** burns the words into a separate MP4. The source remains unchanged.
+
 ## Recovery
 
 Unfinished takes live under Glint’s recording directory in `in-progress/<UUID>/`. Each take stores its options and sequential MP4 parts. A pause finalizes one part and releases the inputs. Resume starts another part. A normal stop combines the parts, mixes audio if needed, and moves the MP4 index ahead of its media. GIF creation reads the parts twice to generate and apply a palette without buffering a full recording in memory.

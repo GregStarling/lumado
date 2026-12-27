@@ -76,6 +76,19 @@ struct RecordPalette: View {
                     Toggle("Highlight clicks", isOn: $model.options.clicks)
                 }
             }
+            if !model.options.gif {
+                Divider()
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Toggle("Zoom on clicks", isOn: $model.style.zoom)
+                        Spacer()
+                        Toggle("Cursor halo", isOn: $model.style.halo)
+                    }
+                    Toggle("Review captions after recording", isOn: $model.captions)
+                        .disabled(!model.options.microphone && !model.options.systemAudio)
+                    Text("Effects use pointer positions inside the recording. Glint keeps the original and saves a separate copy.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+            }
             Text(model.options.gif ? "GIFs have no sound and stop after one minute."
                  : "Saved locally as MP4. Pause any time to leave a section out.")
                 .font(.callout).foregroundStyle(.secondary)

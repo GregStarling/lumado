@@ -55,7 +55,30 @@ struct Workspace: View {
   @State private var name = ""
   @State private var hovered = false
   @FocusState private var search: Bool
+  private var inspecting: Bool { s.outgoing != nil || s.reviewing }
   var body: some View {
+    Group {
+      if inspecting {
+        ZStack {
+          Color(nsColor: .underPageBackgroundColor)
+          Group {
+            if let export = s.outgoing {
+              DeliveryView(s: s, export: export).id(export.id)
+            } else if s.reviewing {
+              PrivacyReview(s: s)
+            }
+          }.background(
+            Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16)
+          )
+          .shadow(color: .black.opacity(0.15), radius: 20, y: 6)
+        }
+      } else {
+        libraryView
+      }
+    }
+    .sheet(item: $s.captioning) { CaptionEditor(s: s, item: $0) }
+  }
+  private var libraryView: some View {
     HStack(spacing: 0) {
       sidebar.frame(width: 214)
       Divider()
@@ -80,6 +103,7 @@ struct Workspace: View {
       }
     }
     .onDrop(of: [.fileURL], isTargeted: $hovered) { providers in
+      guard !inspecting else { return false }
       for p in providers {
         _ = p.loadObject(ofClass: URL.self) { url, _ in
           if let url { DispatchQueue.main.async { s.ingest(url) } }
@@ -141,16 +165,21 @@ struct Workspace: View {
       }.padding(.horizontal, 5)
       VStack(spacing: 7) {
         HStack(spacing: 7) {
-          captureButton("Region", "viewfinder", "Capture region", primary: true) {
+          captureButton("Screenshot", "viewfinder", "Capture region", primary: true) {
             s.onCapture(nil, nil)
           }
           captureButton("Window", "macwindow", "Capture window") { s.onWindow() }
         }
         HStack(spacing: 7) {
-          captureButton("Display", "display", "Capture display") { s.onFull() }
+          captureButton("Full Screen", "display", "Capture display") { s.onFull() }
           captureButton("Record", "record.circle", "Record screen or GIF") { s.onRecord() }
         }
       }
+      Button {
+        s.onScroll()
+      } label: {
+        Label("Scrolling screenshot", systemImage: "arrow.up.and.down").frame(maxWidth: .infinity)
+      }.buttonStyle(.borderless)
       HStack {
         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         TextField("Search captures", text: $s.query).textFieldStyle(.plain).focused($search)
@@ -224,7 +253,7 @@ struct Workspace: View {
         Button("Copy") { s.copy(item) }
         Button("Save as…") { s.save(item) }
         if item.image { Button("Add image revision…") { s.importRevision(of: item) } }
-        Button("Share") { s.share(item) }
+        Button("Share") { s.presentDelivery(item) }
         Divider()
         Button("Delete this version…", role: .destructive) {
           s.select(item)
@@ -261,33 +290,43 @@ struct Workspace: View {
       }.buttonStyle(.plain).help("Rename capture").accessibilityLabel("Rename \(item.title)")
       Text("v\(item.version)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
       Spacer(minLength: 0)
+      if item.movie { Button("Captions…") { s.captioning = item } }
       if item.region != nil {
-        Glyph("viewfinder", "Recapture this region as a new version") {
+        Button("Recapture") {
           s.onCapture(item.region, item)
-        }
+        }.help("Recapture this region as a new version")
       }
       if s.previous != nil {
-        Glyph("rectangle.split.2x1", "Compare with previous version", active: s.comparing) {
-          s.comparing.toggle()
-        }
+        Button(s.comparing ? "Edit" : "Compare") { s.comparing.toggle() }
+          .accessibilityLabel("Compare with previous version")
       }
-      if let image = s.preview { Glyph("pin", "Pin above other windows") { s.onPin(image) } }
-      Glyph("square.and.arrow.down", "Save as…") { s.save(item) }
+      if let image = s.preview, !s.comparing {
+        Glyph("pin", "Pin above other windows") { s.onPin(image) }
+      }
+      Glyph("square.and.arrow.down", "Save as…") {
+        if s.comparing { s.exportPair(item, save: true) } else { s.save(item) }
+      }
       Button {
-        s.copy(item)
+        if s.comparing { s.exportPair(item) } else { s.copy(item) }
       } label: {
         Label("Copy", systemImage: "doc.on.doc")
       }.keyboardShortcut("c").help("Copy to clipboard")
-      Button("Share") { s.share(item) }.buttonStyle(PrimaryAction())
+      Button("Share") { s.presentDelivery(item, pair: s.comparing) }.buttonStyle(PrimaryAction())
       Menu {
         Button("Rename…") {
           name = item.title
           isRenaming = true
         }
-        Button("Save as…") { s.save(item) }.keyboardShortcut("s")
+        Button("Save as…") {
+          if s.comparing { s.exportPair(item, save: true) } else { s.save(item) }
+        }.keyboardShortcut("s")
         if item.image {
           Button("Add image revision…") { s.importRevision(of: item) }
-          Button("Export JPEG…") { s.save(item, jpeg: true) }
+          Button("Review private details…") {
+            s.comparing = false
+            s.review()
+          }
+          Button("Export current version as JPEG…") { s.save(item, jpeg: true) }
           Button("Copy recognized text") { s.copyString(item.text) }.disabled(item.text.isEmpty)
           Button("Restore uncropped area") {
             var art = item.art
@@ -309,10 +348,28 @@ struct Workspace: View {
   @ViewBuilder func content(_ item: Capture) -> some View {
     if let img = s.preview {
       if s.comparing, let previous = s.previous, let old = try? s.rendered(previous) {
-        HStack {
-          compareColumn(old, version: previous.version)
-          Divider()
-          compareColumn(img, version: item.version)
+        VStack {
+          HStack {
+            Picker("Before", selection: Binding(get: { previous.id }, set: { s.baselineID = $0 })) {
+              ForEach(s.earlierVersions) { Text("v\($0.version)").tag($0.id) }
+            }.fixedSize()
+            Text("After   v\(item.version)")
+            Spacer()
+            Picker("Layout", selection: $s.stacked) {
+              Text("Side by side").tag(false)
+              Text("Stacked").tag(true)
+            }.labelsHidden().pickerStyle(.segmented).fixedSize()
+          }
+          let layout = s.stacked ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+          layout {
+            compareColumn(old, version: previous.version)
+            Divider()
+            compareColumn(img, version: item.version)
+          }
+          HStack {
+            Button("Save Before & After…") { s.exportPair(item, save: true) }
+            Button("Copy Before & After") { s.exportPair(item) }.buttonStyle(PrimaryAction())
+          }
         }.padding(20)
       } else {
         VStack(spacing: 0) {
@@ -389,11 +446,13 @@ struct Workspace: View {
           supportsOpacity: false
         ).disabled(!s.canSetColor).labelsHidden().frame(width: 32)
         Menu {
-          ForEach([2, 4, 6, 10, 16], id: \.self) { n in Button("\(n) px") { s.toolbarWidth = CGFloat(n) }
+          ForEach([2, 4, 6, 10, 16], id: \.self) { n in
+            Button("\(n) px") { s.toolbarWidth = CGFloat(n) }
           }
         } label: {
           Text("\(Int(s.toolbarWidth)) px").foregroundStyle(.primary)
-        }.disabled(!s.canSetWidth).fixedSize().buttonStyle(.borderless).padding(.horizontal, 4).help("Stroke and text size")
+        }.disabled(!s.canSetWidth).fixedSize().buttonStyle(.borderless).padding(.horizontal, 4)
+          .help("Stroke and text size")
           .accessibilityLabel("Stroke and text size, \(Int(s.toolbarWidth)) pixels")
         Glyph("arrow.uturn.backward", "Undo", compact: compact) { s.undo() }.disabled(
           s.undoList.isEmpty
@@ -411,7 +470,16 @@ struct Workspace: View {
   func footer(_ item: Capture) -> some View {
     HStack {
       if let img = s.preview {
-        Text("\(img.width) × \(img.height)").monospacedDigit()
+        if s.comparing {
+          Text("Check both versions before sharing")
+        } else {
+          Button {
+            s.review()
+          } label: {
+            Label(s.reviewLabel, systemImage: "checkmark.shield")
+          }.buttonStyle(.link).foregroundStyle(
+            s.findings.isEmpty ? Color.secondary : Color.glintAccent)
+        }
         Spacer()
         if !s.notice.isEmpty {
           Text(s.notice)
@@ -419,10 +487,14 @@ struct Workspace: View {
           Text("Drag around what should stay bright")
         } else if item.art.marks.contains(where: { $0.kind.hides }) {
           Text("Export flattened · Editable original kept on Mac")
+        } else if s.comparing {
+          Text("Copy and Save include both versions")
+        } else if item.region != nil && s.previous == nil {
+          Text("Recapture adds a new version")
         } else if s.indexingJobs[item.id] != nil && s.indexing {
           Text("Reading text…")
         } else {
-          Text("Saved locally")
+          Text("\(img.width) × \(img.height)  ·  Saved locally")
         }
         Spacer()
         if !s.comparing {

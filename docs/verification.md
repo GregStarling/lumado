@@ -117,3 +117,25 @@ The unresolved allowlist experiment is a separate diagnostic. Run `swift test -X
 The private beta passed Developer ID signing, notarization, stapling and local installation. Automatic updates still need a controlled installation and relaunch with [a signed appcast](update-verification.md). The build script signs ad hoc by default. Keep the matching dependency sources, notices and licenses. Test a real Intel Mac and the minimum supported OS before promising support for them. An actual hosted deployment and internet storage provider have not been exercised.
 
 The owner can resolve or reopen discussion. Published comments cannot be edited or individually deleted. Invitations expire but cannot be revoked early. Removing a remote link takes all its revisions offline together. Test accounts and disposable storage suffice for local checks.
+
+## RC5 development build · 27 December 2026
+
+This candidate has a local ad hoc signature. The distributed private beta above is RC4. Keep the installed beta running separately from the development build.
+
+- The RC5 release archive contains both Intel and Apple silicon code. The packaged accessibility walkthrough covered Quick Capture, a sample version pair, Copy and Save Before & After, Share via Mac, Save, link setup, privacy review and manual redaction. The test does not contact recipients.
+- The default check script passed 65 Mac tests, 10 server tests and the browser suite including 60 accessibility scans. Native transfer tests load the generated PNG through an item provider. The extra server-to-Mac test uses a disposable PostgreSQL cluster and a one-use invitation, checks sign-in, requires an HTTP 401 for an unsigned viewer of a private item and compares every pixel of a publicly shared comparison in the local viewer.
+- The scrolling suite includes 171 numbered table offsets, of which 86 are valid forward joins. The opt-in test below captured only its own nonactivating test window five times at 1280 × 800, joined it into one 1280 × 2400 image and checked that the library indexed both ends. Seven browser frames from the offline example matched a full-page render at 800 × 2931 and 1600 × 5862. Both phone and email suggestions were present and absent after covering them.
+- Synthetic media tests decode zoom, halo and captions, verify an audio track, exercise rapid clicks and pause boundaries, check SRT round trips and use synthesized narration with an installed English model. The separate updater probe installed build 2 over build 1 in a throwaway host only.
+
+Run from the repository with the development dependencies installed. The isolated window test requires an already authorized host. It never requests screen access or captures a display.
+
+~~~sh
+./scripts/build-app.sh
+swift scripts/check-accessibility.swift
+(cd server && npm run build && node test/team-mac.mjs)
+swift test -j 4 -Xswiftc -DGLINT_LIVE_WINDOW --filter LiveScrollTests
+./scripts/check.sh
+python3 scripts/check-updater.py --install
+~~~
+
+A person still needs to try the real selection and scrolling controls on their own display, send to a consenting recipient, and assess a live recording. No external hosting, hardware permission changes or public distribution were part of this build. Automatic transcription was exercised on macOS 26. Intel execution, a physical receiving device and macOS 15 runtime behavior remain unverified.

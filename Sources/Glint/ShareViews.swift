@@ -3,6 +3,7 @@ import SwiftUI
 struct SharePreferences: View {
   @ObservedObject var controller: SharingController
   @State var draft: ShareSettings
+  @State private var connecting = false
   @State private var identifier = ""
   @State private var secret = ""
   @State private var issue: String?
@@ -37,7 +38,7 @@ struct SharePreferences: View {
       Section {
         Label("Your captures stay on this Mac.", systemImage: "internaldrive")
         Text(
-          "Copy and export work offline. Selecting Local only pauses pending transfers. Choose another destination to enable the Share button."
+          "Copy, Save and Share via Mac need no storage setup. Local only pauses pending uploads. Choose a destination for web links."
         )
         .foregroundStyle(.secondary)
       }
@@ -75,6 +76,9 @@ struct SharePreferences: View {
 
   var body: some View {
     VStack(spacing: 0) {
+      Button("Join with an invitation or sign in…") { connecting = true }
+        .buttonStyle(.link).padding(.top, 12)
+        .sheet(isPresented: $connecting) { TeamSetup(controller: controller) }
       Form {
         Section {
           Picker("Share to", selection: $draft.destination) {

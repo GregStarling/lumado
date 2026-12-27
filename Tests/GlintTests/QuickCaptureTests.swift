@@ -69,11 +69,11 @@ final class QuickCaptureTests: XCTestCase {
       commands.map(\.title),
       [
         "Quick Capture", "Open Library", "Screenshot", "Annotate", "Capture Window", "Full Screen",
-        "Record Video", "Record GIF",
+        "Scrolling Screenshot", "Record Video", "Record GIF",
       ])
     XCTAssertEqual(
       commands.compactMap { $0.representedObject as? QuickCapture.Action },
-      [.launcher, .library, .screenshot, .annotate, .window, .display, .video, .gif])
+      [.launcher, .library, .screenshot, .annotate, .window, .display, .scroll, .video, .gif])
     XCTAssertTrue(
       commands.allSatisfy {
         $0.target === delegate && $0.action == #selector(AppDelegate.dispatchQuickAction(_:))

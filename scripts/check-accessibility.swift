@@ -80,7 +80,9 @@ do {
     "Set up screen access", "Open System Settings", "Request Microphone", "Request Camera",
     "Drag Glint into Screen & System Audio Recording",
   ])
-  try check(["Screenshot", "Annotate", "Record", "GIF", "Window", "Full Screen", "Open library"])
+  try check([
+    "Screenshot", "Annotate", "Record", "GIF", "Window", "Full Screen", "Scroll", "Open library",
+  ])
   try check(
     [
       "Search captures", "Choose a file…", "Select a region", "Try a sample", "Capture region",
@@ -94,9 +96,15 @@ do {
     ],
     press: "Compare with previous version")
   try check(["Copy image", "Open Sample · Studio · v2"])
-  try check(["Version 1", "Version 2"], press: "Compare with previous version")
+  try check(
+    ["Version 1", "Version 2", "Copy Before & After", "Save Before & After…"],
+    press: "Compare with previous version")
   try check(["Image markup canvas", "Share", "Spotlight (F)"], press: "Spotlight (F)")
-  try check(["Drag around what should stay bright"])
+  try check(
+    ["Drag around what should stay bright", "Scrolling screenshot", "Share"], press: "Share")
+  try check(["Share via Mac", "Copy image", "Save file…", "Set up links…", "Done"], press: "Done")
+  try check(["Review privacy"], press: "Review privacy")
+  try check(["Manual redaction", "Cancel"], press: "Cancel")
   finish()
   guard child.terminationStatus == 0 else { exit(1) }
   print("PASS isolated Mac accessibility walkthrough")

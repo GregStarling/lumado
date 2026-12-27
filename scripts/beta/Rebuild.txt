@@ -1,4 +1,4 @@
-Glint for Mac · RC4 source
+Glint for Mac · RC5 source
 
 Glint-source.zip contains the complete application and optional server source for this beta. The application is licensed under GPLv3. The server and web app are licensed under AGPLv3. See the enclosed licenses and the license notices in the dependency archives.
 

@@ -199,9 +199,9 @@ struct QuickLookCard: View {
           s.onPin(image)
           close()
         }
-        Glyph("link", "Share") {
+        Glyph("square.and.arrow.up", "Share") {
           close()
-          s.share(item)
+          s.presentDelivery(item)
         }
         Spacer()
         Glyph("xmark", "Dismiss") { close() }

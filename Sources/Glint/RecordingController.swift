@@ -6,6 +6,10 @@ import SwiftUI
 final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
     enum Phase { case setup, preparing, recording, pausing, paused, exporting, recovery, trim }
     @Published var options = RecordOptions()
+    @Published var style = MovieStyle()
+    @Published var captions = false
+    var onCaptions: () -> Void = {}
+    private var tracks = [PointerTrack]()
     @Published var displayID: CGDirectDisplayID = CGMainDisplayID()
     @Published var regionMode = true
     @Published private(set) var phase: Phase = .setup
@@ -179,6 +183,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
             self.originalFrame = display.frame
             self.originalScale = display.backingScaleFactor
             self.area = selection
+            self.tracks = []
             self.elapsed = 0
             self.timerText = "00:00"
             self.startSegment()
@@ -265,6 +270,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
                 try await capture.start(id: displayID, area: rect, options: options, file: part, bubble: bubble)
                 try Task.checkCancellation()
                 started = ProcessInfo.processInfo.systemUptime
+                if style.active && !options.gif { tracks.append(PointerTrack()) }
                 phase = .recording
                 startClock()
             } catch {
@@ -295,7 +301,12 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, phase == .recording else { break }
-                let seconds = elapsed + ProcessInfo.processInfo.systemUptime - started
+                let relative = ProcessInfo.processInfo.systemUptime - started
+                let seconds = elapsed + relative
+                if style.active && !options.gif, !tracks.isEmpty {
+                    tracks[tracks.count-1].sample(time: relative, point: NSEvent.mouseLocation,
+                        pressed: NSEvent.pressedMouseButtons & 1 != 0, in: area, ignoring: panel?.frame)
+                }
                 let text = String(format: "%02d:%02d", Int(seconds)/60, Int(seconds)%60)
                 if timerText != text {
                     timerText = text
@@ -308,7 +319,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
                     }
                 }
                 if options.gif && seconds >= RecordOptions.gifLimit { stop(); break }
-                try? await Task.sleep(for: .milliseconds(150))
+                try? await Task.sleep(for: .milliseconds(style.active && !options.gif ? 20 : 150))
             }
         }
     }
@@ -351,6 +362,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
         camera = nil
         encoder = nil
         if let session, session.parts.isEmpty { try? session.discard() }
+        tracks = []
         session = nil
         warning = nil
         wasRecovering = false
@@ -391,7 +403,32 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
                 let file = try await encoder.finish(session, parts: parts)
                 defer { try? FileManager.default.removeItem(at: file) }
                 try Task.checkCancellation()
+                let shouldCaption = !wasRecovering && !session.options.gif && captions &&
+                    (session.options.microphone || session.options.systemAudio)
+                let styled = session.directory.appendingPathComponent(UUID().uuidString + ".mp4")
+                defer { try? FileManager.default.removeItem(at: styled) }
+                var styledReady = false
+                if !wasRecovering && !session.options.gif && style.active && tracks.count == parts.count {
+                    status = "Applying effects…"
+                    do {
+                        var durations = [Double]()
+                        for part in parts { durations.append(try await AVURLAsset(url: part).load(.duration).seconds) }
+                        let path = PointerTrack.joined(tracks, durations: durations)
+                        try await MovieRenderer(track: path, style: style, cues: []).export(file, to: styled)
+                        styledReady = true
+                    } catch {
+                        try Task.checkCancellation()
+                        warning = "Saved the original. Effects failed. " + error.localizedDescription
+                    }
+                }
+                try Task.checkCancellation()
                 try importClip(file, title: session.options.gif ? "Animated GIF" : "Screen recording")
+                if styledReady {
+                    do { try importClip(styled, title: "Presentation") }
+                    catch { warning = "Only the original was saved. " + error.localizedDescription }
+                }
+                tracks = []
+                if shouldCaption { onCaptions() }
                 if partial {
                     warning = "Saved the playable parts. The original folder is still available in Recover Recordings."
                 } else {

@@ -1,0 +1,250 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum Comparison {
+  /// One canvas in sRGB. Both inputs have already been flattened and cropped.
+  static func compose(_ before: CGImage, _ after: CGImage, versions: (Int, Int), stacked: Bool)
+    throws -> CGImage
+  {
+    let widest = CGFloat(max(before.width, after.width))
+    let tallest = CGFloat(max(before.height, after.height))
+    let scale = min(1, (stacked ? 2120 : 1500) / widest, (stacked ? 1880 : 3000) / tallest)
+    let w = max(320, ceil(widest * scale))
+    let h = max(1, ceil(tallest * scale))
+    let gap: CGFloat = 24
+    let strip: CGFloat = 68
+    let width = Int(stacked ? w + 2 * gap : 2 * w + 3 * gap)
+    let height = Int(stacked ? 2 * (h + strip + gap) : h + strip + gap)
+    guard
+      let ctx = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8,
+        bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { throw Problem("Cannot create comparison.") }
+    ctx.setFillColor(red: 0.04, green: 0.13, blue: 0.15, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    ctx.interpolationQuality = .high
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    for (index, image) in [before, after].enumerated() {
+      let x = gap + (index == 1 && !stacked ? w + gap : 0)
+      let y = gap + (index == 0 && stacked ? h + strip + gap : 0)
+      let title = index == 0 ? "Before   ·   v\(versions.0)" : "After   ·   v\(versions.1)"
+      let color =
+        index == 0 ? NSColor.white : NSColor(srgbRed: 0.35, green: 0.94, blue: 0.82, alpha: 1)
+      (title as NSString).draw(
+        at: CGPoint(x: x, y: y + h + 16),
+        withAttributes: [
+          .font: NSFont.systemFont(ofSize: 30, weight: .semibold), .foregroundColor: color,
+        ])
+      ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+      ctx.fill(CGRect(x: x, y: y, width: w, height: h))
+      let iw = max(1, round(CGFloat(image.width) * scale))
+      let ih = max(1, round(CGFloat(image.height) * scale))
+      ctx.draw(
+        image,
+        in: CGRect(x: x + floor((w - iw) / 2), y: y + floor((h - ih) / 2), width: iw, height: ih))
+    }
+    guard let output = ctx.makeImage() else { throw Problem("Couldn’t finish comparison.") }
+    return output
+  }
+}
+
+/// Export only the PNG bytes. A cropped CGImage can still reference its parent buffer.
+struct SharedPNG: Transferable {
+  let data: Data
+  static var transferRepresentation: some TransferRepresentation {
+    DataRepresentation(exportedContentType: .png) { (item: SharedPNG) in item.data }
+      .suggestedFileName("Glint.png")
+  }
+}
+
+struct Delivery: Identifiable {
+  let id = UUID()
+  let item: Capture
+  let destination: ShareSettings
+  var linkSummary: String {
+    switch destination.destination {
+    case .local: return "For web links, join a team or set up a server or bucket."
+    case .server:
+      let visibility = destination.isPrivate ? "Only me" : "Anyone with the link"
+      return "New links · " + visibility + " · " + destination.server
+        + ". Updates keep existing access."
+    case .s3: return "Public file link · " + destination.publicBase
+    }
+  }
+  let earlier: Capture?
+  let image: CGImage?
+  let file: URL?
+  var name: String { earlier == nil ? "Glint-v\(item.version)" : "Before-and-After" }
+  var label: String { image == nil ? "file" : "image" }
+  func copy(to board: NSPasteboard) throws {
+    let success: Bool
+    if let image {
+      let bytes = try Raster.encode(image)
+      board.clearContents()
+      success = board.setData(bytes, forType: .png)
+    } else if let file, FileManager.default.isReadableFile(atPath: file.path) {
+      board.clearContents()
+      success = board.writeObjects([file as NSURL])
+    } else {
+      throw Problem("Reopen the capture and try again.")
+    }
+    if !success { throw Problem("Couldn’t copy the \(label).") }
+  }
+  func save() throws {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = name + "." + item.suffix
+    panel.allowedContentTypes = [UTType(filenameExtension: item.suffix) ?? .data]
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    if let image {
+      try Raster.encode(image).write(to: url, options: .atomic)
+    } else if let file {
+      try Data(contentsOf: file, options: .mappedIfSafe).write(to: url, options: .atomic)
+    }
+  }
+}
+
+extension Studio {
+  func delivery(_ snapshot: Capture, comparing earlier: Capture? = nil) throws -> Delivery {
+    guard let item = items.first(where: { $0.id == snapshot.id }) else {
+      throw Problem("This version was deleted.")
+    }
+    let output: CGImage?
+    if let earlier {
+      guard let previous = items.first(where: { $0.id == earlier.id }),
+        previous.group == item.group,
+        previous.version < item.version, previous.image, item.image,
+        let left = try rendered(previous),
+        let right = try rendered(item)
+      else { throw Problem("Choose two available image versions.") }
+      output = try Comparison.compose(
+        left, right, versions: (previous.version, item.version), stacked: stacked)
+    } else {
+      output = item.image ? try rendered(item) : nil
+    }
+    return Delivery(
+      item: item, destination: destination(), earlier: earlier, image: output,
+      file: item.image ? nil : try exported(item))
+  }
+  func presentDelivery(_ item: Capture, pair: Bool = false) {
+    outgoing = nil
+    do {
+      if pair && previous == nil { throw Problem("Choose an earlier version.") }
+      let export = try delivery(item, comparing: pair ? previous : nil)
+      if item.id != selected { select(item) }
+      if let earlier = export.earlier, scans[earlier.id] == nil, indexingJobs[earlier.id] == nil,
+        let latest = items.first(where: { $0.id == earlier.id })
+      {
+        index(latest, nil)
+      }
+      onOpen()
+      outgoing = export
+    } catch {
+      failure = error.localizedDescription
+      onOpen()
+    }
+  }
+  func exportPair(_ item: Capture, save: Bool = false, board: NSPasteboard = .general) {
+    do {
+      guard let earlier = previous else { throw Problem("Choose an earlier version.") }
+      let export = try delivery(item, comparing: earlier)
+      if save {
+        try export.save()
+      } else {
+        try export.copy(to: board)
+        notify("Copied Before & After")
+      }
+    } catch { failure = error.localizedDescription }
+  }
+}
+
+struct DeliveryView: View {
+  @ObservedObject var s: Studio
+  let export: Delivery
+  @State private var png: SharedPNG?
+  @State private var issue: String?
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        Text(export.earlier == nil ? "Share \(export.label)" : "Share Before & After").font(
+          .title2.bold())
+        Spacer()
+        Button("Done") { s.outgoing = nil }.keyboardShortcut(.cancelAction)
+      }
+      if let image = export.image {
+        let display = Image(decorative: image, scale: 1)
+        display.resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 286)
+        Text("Flattened PNG  ·  \(image.width) × \(image.height)  ·  No editable layers").font(
+          .caption)
+        if let earlier = export.earlier {
+          HStack {
+            ForEach([earlier, export.item]) { item in
+              let count = s.scans[item.id]?.count
+              Button("Review v\(item.version)" + (count.map { " · \($0) possible" } ?? "")) {
+                s.outgoing = nil
+                if s.selected != item.id { s.select(item) }
+                s.comparing = false
+                s.review()
+              }.buttonStyle(.link)
+            }
+          }
+          Text("Check both versions. Spotlight only dims the background.").font(.caption)
+        } else {
+          Button(s.reviewLabel) {
+            s.outgoing = nil
+            s.comparing = false
+            s.review()
+          }.buttonStyle(.link)
+        }
+      } else if let file = export.file {
+        if export.item.movie { MoviePlayer(url: file).frame(height: 240) }
+        Label("\(export.item.title) · \(export.item.suffix.uppercased())", systemImage: "doc")
+        Text("Shares the whole file, including its metadata.").foregroundStyle(.secondary)
+      }
+      if let issue { Text(issue).foregroundStyle(.red) }
+      Divider()
+      HStack {
+        if let image = export.image, let png {
+          ShareLink(
+            item: png, preview: SharePreview(export.name, image: Image(decorative: image, scale: 1))
+          ) {
+            Label("Share via Mac", systemImage: "square.and.arrow.up")
+          }.buttonStyle(.borderedProminent)
+        } else if let file = export.file {
+          ShareLink(item: file) { Label("Share via Mac", systemImage: "square.and.arrow.up") }
+            .buttonStyle(.borderedProminent)
+        }
+        Button("Copy \(export.label)") {
+          do {
+            try export.copy(to: .general)
+            s.notify("Copied to clipboard")
+            s.outgoing = nil
+          } catch { issue = error.localizedDescription }
+        }
+        Button("Save file…") {
+          do { try export.save() } catch { issue = error.localizedDescription }
+        }
+        Spacer()
+        Button(export.destination.destination != .local ? "Create link…" : "Set up links…") {
+          s.outgoing = nil
+          if export.destination.destination != .local {
+            s.shareExport(export)
+          } else {
+            s.onLinkSettings()
+          }
+        }
+      }
+      Text("Use Messages, Mail or AirDrop without setting up storage. " + export.linkSummary)
+        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }.padding(22).frame(width: 560).tint(.glintAccent)
+      .task {
+        if let image = export.image {
+          do { png = SharedPNG(data: try Raster.encode(image)) } catch {
+            issue = error.localizedDescription
+          }
+        }
+      }
+  }
+}
