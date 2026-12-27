@@ -120,7 +120,7 @@ The owner can resolve or reopen discussion. Published comments cannot be edited 
 
 ## RC5 development build · 27 December 2026
 
-This candidate has a local ad hoc signature. The distributed private beta above is RC4. Keep the installed beta running separately from the development build.
+These tests used the locally signed RC5 archive before Developer ID signing. For installation, use the verified private beta disk image.
 
 - The RC5 release archive contains both Intel and Apple silicon code. The packaged accessibility walkthrough covered Quick Capture, a sample version pair, Copy and Save Before & After, Share via Mac, Save, link setup, privacy review and manual redaction. The test does not contact recipients.
 - The default check script passed 65 Mac tests, 10 server tests and the browser suite including 60 accessibility scans. Native transfer tests load the generated PNG through an item provider. The extra server-to-Mac test uses a disposable PostgreSQL cluster and a one-use invitation, checks sign-in, requires an HTTP 401 for an unsigned viewer of a private item and compares every pixel of a publicly shared comparison in the local viewer.

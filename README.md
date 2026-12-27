@@ -2,7 +2,7 @@
 
 Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**1.0 release candidate 5 · development build · macOS 15 or newer.** [RC4](docs/private-beta.md) remains the signed and notarized private beta. RC5 adds scrolling screenshots, native sharing, comparison exports, privacy review and presentation tools. The development build script signs locally by default. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
+**1.0 release candidate 5 · private beta · macOS 15 or newer.** See the [Mac installation guide](docs/private-beta.md). RC5 adds scrolling screenshots, native sharing, comparison exports, privacy review and presentation tools. The development build script signs locally by default. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
 
 ## Quick Capture
 

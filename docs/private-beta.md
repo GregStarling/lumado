@@ -2,7 +2,7 @@
 
 ## What to give a tester
 
-Share just the notarized Glint-1.0-RC4.dmg with someone who has macOS 15 or later. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
+After verifying both Apple tickets, share just Glint-1.0-RC5.dmg with someone who has macOS 15 or later. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
 
 Quit any other Glint first. Drag Glint to Applications and open it there. Use **Set up screen access** if prompted. Mic and camera are optional. No account is required. Use Copy or Save for the local trial. Creating web links requires a configured destination. For this build, deliver upgrades manually, with Glint closed, using a newer signed app from the same team. If Gatekeeper blocks installation, record the message and stop.
 

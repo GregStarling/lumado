@@ -24,6 +24,7 @@ mkdir "$sources" "$sources/inputs"
 git archive --format=zip --prefix=glint/ -o "$sources/Glint-source.zip" "$commit"
 cp docs/beta.html "$guide/Start Here.html"
 cp docs/mac-check.html "$guide/Optional Mac checks.html"
+cp docs/scroll-check.html "$guide/scroll-check.html"
 cp COPYING.GPLv3 COPYING.AGPLv3 "$sources/"
 cp "$app/Contents/Resources/Sparkle-LICENSE" "$sources/"
 # Sparkle's development ZIP contains build tools. The source tree already
