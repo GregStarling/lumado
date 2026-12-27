@@ -38,7 +38,7 @@ final class QuickCaptureTests: XCTestCase {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let studio = try Studio(at: dir)
     defer {
-      studio.indexingJobs.values.forEach { $0.cancel() }
+      for job in studio.indexingJobs.values { job.cancel() }
       try? FileManager.default.removeItem(at: dir)
     }
     var opened = 0
