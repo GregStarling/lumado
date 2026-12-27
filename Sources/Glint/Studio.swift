@@ -20,6 +20,7 @@ private actor TextIndexer {
   @Published var comparing = false
   @Published var tool = Tool.arrow
   @Published var color = Color(red: 1, green: 0.31, blue: 0.20)
+  @Published var spotlightColor = Color(red: 1, green: 0.35, blue: 0.55)
   @Published var stroke: CGFloat = 4
   @Published var undoList = [Artwork]()
   @Published var redoList = [Artwork]()
@@ -48,7 +49,8 @@ private actor TextIndexer {
     return items.first { $0.group == item.group && $0.version < item.version }
   }
   var strokeColor: [CGFloat] {
-    let c = NSColor(color).usingColorSpace(.sRGB) ?? .systemRed
+    let c =
+      NSColor(tool == .spotlight ? spotlightColor : color).usingColorSpace(.sRGB) ?? .systemRed
     return [c.redComponent, c.greenComponent, c.blueComponent]
   }
   init(at directory: URL) throws {

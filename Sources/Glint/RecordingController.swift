@@ -214,7 +214,9 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
+    var onScreenSetup: (() -> Void)?
     func openSettings() {
+        if privacyPane == "ScreenCapture", let onScreenSetup { onScreenSetup(); return }
         guard let pane = privacyPane,
               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") else { return }
         NSWorkspace.shared.open(url)

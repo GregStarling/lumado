@@ -56,9 +56,10 @@ enum Fixture {
         to: url.appendingPathComponent(name + ".png"))
     }
     let recorder = RecordingController(directory: temp) { _ in }
+    let access = MacAccess(read: { AccessState() })
     func quick(_ name: String, dark: Bool = false) throws {
       let view = NSHostingView(
-        rootView: QuickCapture(studio: s, recorder: recorder, perform: { _ in }))
+        rootView: QuickCapture(studio: s, recorder: recorder, access: access, perform: { _ in }))
       let panel = NSWindow(
         contentRect: CGRect(x: 0, y: 0, width: 408, height: 510),
         styleMask: .borderless, backing: .buffered, defer: false)
@@ -71,6 +72,22 @@ enum Fixture {
       try rep.representation(using: .png, properties: [:])!.write(
         to: url.appendingPathComponent(name + ".png"))
     }
+    func guide(_ name: String, dark: Bool = false) throws {
+      let view = NSHostingView(rootView: AccessGuide(access: access, done: {}))
+      let panel = NSWindow(
+        contentRect: CGRect(origin: .zero, size: view.fittingSize),
+        styleMask: .borderless, backing: .buffered, defer: false)
+      panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      panel.contentView = view
+      RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+      view.layoutSubtreeIfNeeded()
+      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: rep)
+      try rep.representation(using: .png, properties: [:])!.write(
+        to: url.appendingPathComponent(name + ".png"))
+    }
+    try guide("Access")
+    try guide("AccessDark", dark: true)
     try quick("QuickEmpty")
     try snap("Empty")
     s.add(card(), title: "Navigation", showPreview: false)
@@ -92,6 +109,16 @@ enum Fixture {
     try snap("Compact", width: 820, dark: true)
     s.comparing = true
     try snap("Versions")
+    s.comparing = false
+    s.tool = .spotlight
+    s.edit(
+      Artwork(marks: [
+        Mark(
+          kind: .spotlight, points: [CGPoint(x: 0.26, y: 0.37), CGPoint(x: 0.74, y: 0.63)],
+          rgb: s.strokeColor, width: 7)
+      ]))
+    try snap("Spotlight")
+    try snap("SpotlightCompact", width: 820, dark: true)
     for job in s.indexingJobs.values { job.cancel() }
   }
 }

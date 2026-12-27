@@ -1,8 +1,15 @@
-# Glint 1.0 RC 2 verification
+# Glint 1.0 RC 3 verification
 
 **Local testing is ready. Public distribution is pending.** The universal app is ad hoc signed and has no live updater feed. The source includes the self-hosted server. No changes were pushed, no public server was deployed and no external accounts were used.
 
 Tests ran on December 27, 2026 on an Apple silicon Mac with macOS 26.5.2 and Xcode 26.6. The measurements below describe this machine under the recorded workloads. They are not service guarantees.
+
+## RC 3 Spotlight and permission setup
+
+- Tested Spotlight with one box, two overlapping boxes, a redaction, a crop, a too-small drag, moving and resizing. Inside pixels stayed bright, the outside dimmed once and the redacted area stayed black. The test reads sRGB bytes directly to avoid a second color conversion. Undo, redo, removal, private pasteboard copy, file export, simulated sharing and loading the saved edit all passed. The original file stayed separate.
+- The drag test located the tile in the rendered setup panel, checked which view receives the mouse on the icon and read the Glint file URL from a private pasteboard. Simulated permissions covered first request, denial, authorization, restrictions, the settings links and a failed settings launch. No camera, microphone or desktop capture was started.
+- The default run passed 45 Mac tests, 8 server tests and the browser checks including 60 accessibility scans. Nine focused tests passed again after updating the guidance and saving panel placement. The isolated accessibility check includes the setup controls and selects Spotlight from the toolbar. The earlier sample message now clears on selection. The signed local update check passed. All 101 files and symlinks in the extracted archive matched the installed app, which passed strict signature verification. The executable, Sparkle and the media helper contain both arm64 and x86_64. The extracted app rendered eleven sample views.
+- The new Mac build uses a local ad hoc signature. An existing screen permission switch appeared on even though preflight returned false after relaunch. This can require re-adding Glint. The actual drop into the protected list and subsequent permission approvals require a user. This run did not test a restart, Intel hardware, S3, a distribution installer or live recording.
 
 ## RC 2 Quick Capture
 
@@ -18,7 +25,7 @@ Open Glint from the Dock or Applications and use [the offline Mac check](mac-che
 | Workflow | Confirmed on RC 1 | What to check on the installed build |
 | --- | --- | --- |
 | Capture | The user verified region, window and display shortcuts and library results. | Approve Screen Recording for this local build. Click Screenshot and drag over the sample, then try click for full display and Annotate. |
-| macOS | The user confirmed Open at login was enabled. Repeated denial was tested in simulation. | On first inspection after installation, Glint showed Open at login off and screen access required. Check the setting in the gear menu, then confirm startup at a normal login. Real permission denial and revocation are still unverified. |
+| macOS | The user confirmed Open at login was enabled. Repeated denial was tested in simulation. | Open at login showed as enabled on this Mac during RC 3 testing. Confirm startup at a normal login. Real permission denial and revocation are still unverified. |
 | Recording | The user verified recording and playback with both sound sources, camera and two pauses. | The new copy reported microphone and camera access would be requested when needed. Live recording was not repeated. The measured sync figures below use synthetic cues. |
 
 An earlier display test restricted to an explicit window allowlist failed its pixel check in three attempts. Ordinary display capture with the production filter was later confirmed by the user. The isolated diagnostic remains unresolved. No personal media was inspected.

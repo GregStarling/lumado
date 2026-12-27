@@ -75,9 +75,8 @@ struct PreferencesView: View {
   let update: (() -> Void)?
   @State var login = SMAppService.mainApp.status
   @State var issue = ""
-  @State var screen = CGPreflightScreenCaptureAccess()
-  @State var mic = AVCaptureDevice.authorizationStatus(for: .audio)
-  @State var camera = AVCaptureDevice.authorizationStatus(for: .video)
+  @ObservedObject var access: MacAccess
+  let setup: () -> Void
   @AppStorage("afterCapture") var after = "preview"
   var body: some View {
     Form {
@@ -111,9 +110,22 @@ struct PreferencesView: View {
         ).font(.caption).foregroundStyle(.secondary)
       }
       Section("Access on this Mac") {
-        access("Screen Recording", screen ? "Allowed" : "Required for capture", "ScreenCapture")
-        access("Microphone", status(mic), "Microphone")
-        access("Camera", status(camera), "Camera")
+        HStack {
+          Label("Screen Recording", systemImage: "display")
+          Spacer()
+          if access.state.screen {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.glintAccent)
+              .accessibilityLabel("Allowed")
+            Button("Settings…") { access.openPane() }.accessibilityLabel(
+              "Open Screen Recording settings")
+          } else {
+            Button("Set up…", action: setup).accessibilityLabel("Set up screen access")
+          }
+        }
+        ForEach(MediaPermission.allCases, id: \.self) { device in
+          DeviceAccessRow(access: access, device: device)
+        }
+        if !access.message.isEmpty { Text(access.message).font(.callout) }
       }
       Section("Global shortcuts  ·  ⌥ ⇧ ⌘") {
         ForEach(Shortcuts.commands.indices, id: \.self) { i in
@@ -146,28 +158,8 @@ struct PreferencesView: View {
     }.formStyle(.grouped).frame(width: 500, height: 610)
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
-        screen = CGPreflightScreenCaptureAccess()
-        mic = AVCaptureDevice.authorizationStatus(for: .audio)
-        camera = AVCaptureDevice.authorizationStatus(for: .video)
+        access.refresh()
       }
-  }
-  func status(_ value: AVAuthorizationStatus) -> String {
-    switch value {
-    case .authorized: "Allowed"
-    case .notDetermined: "Ask when needed"
-    default: "Unavailable"
-    }
-  }
-  func access(_ title: String, _ value: String, _ target: String) -> some View {
-    HStack {
-      Text(title)
-      Spacer()
-      Text(value).foregroundStyle(.secondary)
-      Button("Settings…") {
-        NSWorkspace.shared.open(
-          URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + target)!)
-      }.accessibilityLabel("Open \(title) settings")
-    }
   }
 }
 

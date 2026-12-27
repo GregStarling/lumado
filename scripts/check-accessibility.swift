@@ -76,6 +76,10 @@ func check(_ required: [String], press label: String? = nil) throws {
   }
 }
 do {
+  try check([
+    "Set up screen access", "Open System Settings", "Request Microphone", "Request Camera",
+    "Drag Glint into Screen & System Audio Recording",
+  ])
   try check(["Screenshot", "Annotate", "Record", "GIF", "Window", "Full Screen", "Open library"])
   try check(
     [
@@ -91,7 +95,8 @@ do {
     press: "Compare with previous version")
   try check(["Copy image", "Open Sample · Studio · v2"])
   try check(["Version 1", "Version 2"], press: "Compare with previous version")
-  try check(["Image markup canvas", "Share"])
+  try check(["Image markup canvas", "Share", "Spotlight (F)"], press: "Spotlight (F)")
+  try check(["Drag around what should stay bright"])
   finish()
   guard child.terminationStatus == 0 else { exit(1) }
   print("PASS isolated Mac accessibility walkthrough")

@@ -2,7 +2,7 @@
 
 Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**1.0 release candidate 2 · macOS 15 or newer.** This local build uses an ad hoc signature. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
+**1.0 release candidate 3 · macOS 15 or newer.** This local build uses an ad hoc signature. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
 
 ## Quick Capture
 
@@ -14,7 +14,17 @@ Open **Glint** from Applications or the Dock. While Glint is running, click the 
 - **Window** offers a window chooser. **Full Screen** captures the display under the pointer immediately. **Paste** imports an image or file.
 - Search or open a recent capture, copy it, or share it. The link icon copies an existing shared link. Choose **Open library** for the full history and editor. Drop files on the panel or use **Import file**.
 
-The first time you capture, allow Glint under **System Settings → Privacy & Security → Screen & System Audio Recording**. Reopen Glint when prompted. A local ad hoc rebuild or move can require approval again. Open the gear in Quick Capture to check access and **Open at login**.
+### Set up access
+
+1. Click **Set up screen access** at the bottom of Quick Capture. You can also use **Settings → Screen Recording → Set up…**. Glint opens the [Screen & System Audio Recording pane](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac) and keeps a small guide in front.
+2. If Glint is listed in the top section, turn it on. Otherwise drag the Glint tile from the guide into that list. You can also use **+** and choose the installed Glint app. Approve the change and choose **Quit & Reopen** if macOS asks. A local ad hoc rebuild or move can require approval again. If Glint is already switched on and still reports missing access after reopening, remove the old Glint entry with **−** and drag this copy back into the list.
+3. **Microphone** and **Camera** are optional. Select **Request** beside either device to bring up its own macOS prompt without starting a recording. After a decision, use **Settings…** to review it. Close the guide with **Done**. The Quick Capture gear also contains **Open at login**.
+
+### Spotlight
+
+Open an image or choose **Annotate**. Select **Spotlight** in the toolbar under the image. Drag around what you want people to see. The selected area stays bright, with a pink outline, and the rest darkens. Draw more boxes to keep several areas bright. Choose a different border color or stroke width before drawing. The separate highlighter still adds a translucent color over a selection.
+
+Use **Select** to move a box or resize it from its top-right handle. Undo and redo work like other annotations. Glint keeps the boxes editable locally and includes the effect when you copy, save or share. The dimmed area remains readable. Use **Redact** for sensitive information.
 
 ## Build and open
 

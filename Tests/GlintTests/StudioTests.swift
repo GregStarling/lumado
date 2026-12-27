@@ -132,7 +132,7 @@ final class StudioTests: XCTestCase {
       XCTAssertFalse(data.isEmpty)
     }
     print(
-      "4K nine marks median of five warm runs, ms:", edit.dropFirst().sorted()[2], "PNG:",
+      "4K \(art.marks.count) marks median of five warm runs, ms:", edit.dropFirst().sorted()[2], "PNG:",
       encode.dropFirst().sorted()[2])
   }
   @MainActor func testRenderingEveryToolAndExporting() async throws {

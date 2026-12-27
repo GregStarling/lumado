@@ -24,17 +24,22 @@ struct Glyph: View {
   let symbol: String
   let name: String
   var active = false
+  let compact: Bool
   var action: () -> Void
-  init(_ symbol: String, _ name: String, active: Bool = false, action: @escaping () -> Void) {
+  init(
+    _ symbol: String, _ name: String, active: Bool = false, compact: Bool = false,
+    action: @escaping () -> Void
+  ) {
     self.symbol = symbol
     self.name = name
     self.active = active
+    self.compact = compact
     self.action = action
   }
   var body: some View {
     Button(action: action) {
       Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(
-        width: 28, height: 30
+        width: compact ? 23 : 28, height: 30
       )
       .foregroundStyle(active ? .white : Color.primary)
       .background(active ? Color.glint : Color.clear, in: RoundedRectangle(cornerRadius: 7))
@@ -323,7 +328,9 @@ struct Workspace: View {
               }
             }
           }
-          tools
+          GeometryReader { proxy in
+            tools(compact: proxy.size.width < 690).frame(maxWidth: .infinity)
+          }.frame(height: 58)
         }
       }
     } else if item.movie {
@@ -341,21 +348,46 @@ struct Workspace: View {
       Text("Version \(version)").font(.headline)
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
-  var tools: some View {
+  func tools(compact: Bool) -> some View {
     VStack(spacing: 7) {
-      HStack(spacing: 2) {
+      HStack(spacing: compact ? 1 : 2) {
         ForEach(Tool.allCases, id: \.self) { tool in
-          Glyph(
-            tool.icon, tool.rawValue.capitalized + " (" + String(tool.key).uppercased() + ")",
-            active: s.tool == tool
-          ) {
-            s.tool = tool
-            s.activeMark = nil
+          if tool == .spotlight {
+            Button {
+              s.notice = ""
+              s.tool = .spotlight
+              s.activeMark = nil
+            } label: {
+              HStack(spacing: 5) {
+                Image(systemName: tool.icon).font(.system(size: 15, weight: .medium))
+                Text("Spotlight").font(.system(size: 12, weight: .medium))
+              }.fixedSize().padding(.horizontal, 7).frame(height: 30)
+                .foregroundStyle(s.tool == tool ? Color.white : Color.primary)
+                .background(
+                  s.tool == tool ? Color.glint : Color.primary.opacity(0.06),
+                  in: RoundedRectangle(cornerRadius: 7)
+                )
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain).keyboardShortcut(KeyEquivalent(tool.key), modifiers: [])
+              .help("Spotlight (F) · Drag around what should stay bright")
+              .accessibilityLabel("Spotlight (F)")
+              .accessibilityAddTraits(s.tool == tool ? .isSelected : [])
+          } else {
+            Glyph(
+              tool.icon, tool.rawValue.capitalized + " (" + String(tool.key).uppercased() + ")",
+              active: s.tool == tool, compact: compact
+            ) {
+              s.tool = tool
+              s.activeMark = nil
+            }
+            .keyboardShortcut(KeyEquivalent(tool.key), modifiers: [])
           }
-          .keyboardShortcut(KeyEquivalent(tool.key), modifiers: [])
         }
         Divider().frame(height: 20).padding(.horizontal, 3)
-        ColorPicker("Color", selection: $s.color, supportsOpacity: false).labelsHidden().frame(
+        ColorPicker(
+          "Color", selection: s.tool == .spotlight ? $s.spotlightColor : $s.color,
+          supportsOpacity: false
+        ).labelsHidden().frame(
           width: 32)
         Menu {
           ForEach([2, 4, 6, 10, 16], id: \.self) { n in Button("\(n) px") { s.stroke = CGFloat(n) }
@@ -364,10 +396,14 @@ struct Workspace: View {
           Text("\(Int(s.stroke)) px").foregroundStyle(.primary)
         }.fixedSize().buttonStyle(.borderless).padding(.horizontal, 4).help("Stroke and text size")
           .accessibilityLabel("Stroke and text size, \(Int(s.stroke)) pixels")
-        Glyph("arrow.uturn.backward", "Undo") { s.undo() }.disabled(s.undoList.isEmpty)
-          .keyboardShortcut("z")
-        Glyph("arrow.uturn.forward", "Redo") { s.redo() }.disabled(s.redoList.isEmpty)
-          .keyboardShortcut("z", modifiers: [.command, .shift])
+        Glyph("arrow.uturn.backward", "Undo", compact: compact) { s.undo() }.disabled(
+          s.undoList.isEmpty
+        )
+        .keyboardShortcut("z")
+        Glyph("arrow.uturn.forward", "Redo", compact: compact) { s.redo() }.disabled(
+          s.redoList.isEmpty
+        )
+        .keyboardShortcut("z", modifiers: [.command, .shift])
       }.padding(7).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
         .overlay(RoundedRectangle(cornerRadius: 13).stroke(.primary.opacity(0.09)))
         .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
@@ -380,6 +416,8 @@ struct Workspace: View {
         Spacer()
         if !s.notice.isEmpty {
           Text(s.notice)
+        } else if s.tool == .spotlight && !s.comparing {
+          Text("Drag around what should stay bright")
         } else if item.art.marks.contains(where: { $0.kind.hides }) {
           Text("Export flattened · Editable original kept on Mac")
         } else if s.indexingJobs[item.id] != nil && s.indexing {

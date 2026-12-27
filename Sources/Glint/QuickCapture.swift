@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct QuickCapture: View {
   enum Action: Equatable {
     case screenshot, annotate, window, display, video, gif, stop
-    case launcher, library, settings, uploads, sharing, paste, importFile, quit
+    case launcher, library, settings, setup, uploads, sharing, paste, importFile, quit
     case open(Capture)
     case save(Capture)
     case share(Capture)
@@ -14,6 +14,7 @@ struct QuickCapture: View {
   }
   @ObservedObject var studio: Studio
   @ObservedObject var recorder: RecordingController
+  @ObservedObject var access: MacAccess
   let perform: (Action) -> Void
   @State private var query = ""
   @State private var dragOver = false
@@ -114,7 +115,16 @@ struct QuickCapture: View {
             Label("Import file", systemImage: "plus.circle")
           }.buttonStyle(.plain)
           Spacer()
-          Text("or drop files here").foregroundStyle(.secondary).font(.callout)
+          if access.state.screen {
+            Text("or drop files here").foregroundStyle(.secondary).font(.callout)
+          } else {
+            Button {
+              perform(.setup)
+            } label: {
+              Label("Set up screen access", systemImage: "display")
+                .foregroundStyle(Color.glintAccent).fontWeight(.medium)
+            }.buttonStyle(.plain).accessibilityLabel("Set up screen access")
+          }
         } else {
           Text(studio.notice).font(.callout).lineLimit(1)
           Spacer()

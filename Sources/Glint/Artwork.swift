@@ -9,7 +9,8 @@ struct Problem: LocalizedError {
   init(_ message: String) { errorDescription = message }
 }
 enum Tool: String, CaseIterable, Codable {
-  case select, arrow, line, rectangle, ellipse, pen, highlight, text, step, redact, blur, pixelate,
+  case select, arrow, line, rectangle, ellipse, pen, highlight, spotlight, text, step, redact, blur,
+    pixelate,
     crop
   var icon: String {
     switch self {
@@ -20,6 +21,7 @@ enum Tool: String, CaseIterable, Codable {
     case .ellipse: "circle"
     case .pen: "pencil.tip"
     case .highlight: "highlighter"
+    case .spotlight: "rectangle.center.inset.filled"
     case .text: "textformat"
     case .step: "1.circle"
     case .redact: "rectangle.fill"
@@ -29,7 +31,22 @@ enum Tool: String, CaseIterable, Codable {
     }
   }
   var key: Character {
-    Array("valreph tsxbic".filter { $0 != " " })[Self.allCases.firstIndex(of: self)!]
+    switch self {
+    case .select: "v"
+    case .arrow: "a"
+    case .line: "l"
+    case .rectangle: "r"
+    case .ellipse: "e"
+    case .pen: "p"
+    case .highlight: "h"
+    case .spotlight: "f"
+    case .text: "t"
+    case .step: "s"
+    case .redact: "x"
+    case .blur: "b"
+    case .pixelate: "i"
+    case .crop: "c"
+    }
   }
   var hides: Bool { [.redact, .blur, .pixelate].contains(self) }
 }
@@ -41,9 +58,12 @@ extension CGRect {
     func edge(_ n: CGFloat) -> CGFloat {
       abs(n - n.rounded()) < 1e-7 ? n.rounded() : n
     }
-    let w = CGFloat(image.width), h = CGFloat(image.height)
-    let left = floor(edge(minX * w)), top = floor(edge((1 - maxY) * h))
-    let right = ceil(edge(maxX * w)), bottom = ceil(edge((1 - minY) * h))
+    let w = CGFloat(image.width)
+    let h = CGFloat(image.height)
+    let left = floor(edge(minX * w))
+    let top = floor(edge((1 - maxY) * h))
+    let right = ceil(edge(maxX * w))
+    let bottom = ceil(edge((1 - minY) * h))
     return CGRect(x: left, y: top, width: right - left, height: bottom - top)
   }
   func point(_ p: CGPoint) -> CGPoint { .init(x: minX + p.x * width, y: minY + p.y * height) }
@@ -145,12 +165,12 @@ struct Mark: Codable, Equatable {
       rect.fill()
       return
     case .ellipse: path = NSBezierPath(ovalIn: rect)
-    case .rectangle, .crop:
+    case .rectangle, .spotlight, .crop:
       path = NSBezierPath(rect: rect)
       if kind == .crop { path.setLineDash([5, 4], count: 2, phase: 0) }
     case .line, .arrow, .pen:
       path.move(to: a)
-      points.dropFirst().forEach { path.line(to: frame.point($0)) }
+      for point in points.dropFirst() { path.line(to: frame.point(point)) }
       if kind == .arrow {
         let angle = atan2(b.y - a.y, b.x - a.x)
         for direction in [angle - 0.55, angle + 0.55] {
@@ -169,6 +189,26 @@ struct Artwork: Codable, Equatable {
   static let ci = CIContext(options: [.cacheIntermediates: false])
   var marks: [Mark] = []
   var crop: CGRect = unitSquare
+  // Each clip removes one bright window from the dimmed area. Overlapping
+  // windows stay bright, and the surrounding image is darkened exactly once.
+  static func drawSpotlights(
+    _ marks: [Mark], in frame: CGRect, visible: CGRect, factor: CGFloat = 1
+  ) {
+    let spots = marks.filter {
+      $0.kind == .spotlight && !$0.box.isEmpty && $0.bounds(frame).intersects(visible)
+    }
+    guard !spots.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
+    ctx.saveGState()
+    for spot in spots {
+      ctx.addRect(visible)
+      ctx.addRect(spot.bounds(frame).intersection(visible))
+      ctx.clip(using: .evenOdd)
+    }
+    ctx.setFillColor(CGColor(gray: 0, alpha: 0.33))
+    ctx.fill(visible)
+    ctx.restoreGState()
+    for spot in spots { spot.draw(frame, factor: factor) }
+  }
   func render(_ base: CGImage, ignoringCrop: Bool = false) throws -> CGImage {
     let frame = CGRect(x: 0, y: 0, width: base.width, height: base.height)
     var output = base
@@ -183,9 +223,16 @@ struct Artwork: Codable, Equatable {
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
       defer { NSGraphicsContext.restoreGraphicsState() }
-      for m in marks {
+      for m in marks where m.kind != .spotlight {
         m.draw(frame, source: m.kind.hides ? ctx.makeImage() : nil)
       }
+      let visible =
+        ignoringCrop
+        ? frame
+        : CGRect(
+          origin: frame.point(crop.origin),
+          size: CGSize(width: frame.width * crop.width, height: frame.height * crop.height))
+      Self.drawSpotlights(marks, in: frame, visible: visible)
       guard let result = ctx.makeImage() else { throw Problem("Could not render your edits.") }
       output = result
     }

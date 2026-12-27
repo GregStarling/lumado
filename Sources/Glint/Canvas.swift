@@ -12,6 +12,9 @@ struct EditorCanvas: NSViewRepresentable {
 @MainActor final class DrawingView: NSView {
   let studio: Studio
   var draft: Mark?
+  // Flatten non-Spotlight edits once per gesture, so moving the window
+  // never exposes an unredacted original or stacks a second shadow.
+  private var underlay: CGImage?
   var dragOrigin = CGPoint.zero
   var initial: Mark?
   var resizing = false
@@ -47,10 +50,18 @@ struct EditorCanvas: NSViewRepresentable {
     guard let img = studio.preview, let ctx = NSGraphicsContext.current?.cgContext else { return }
     let f = imageFrame
     ctx.interpolationQuality = .high
-    ctx.draw(img, in: f)
     ctx.clip(to: f)
-    if let draft {
-      draft.draw(originalFrame, factor: factor)
+    if let draft, draft.kind == .spotlight, var marks = studio.current?.art.marks {
+      ctx.draw(underlay ?? img, in: f)
+      if tool == .select, let i = studio.activeMark, marks.indices.contains(i) {
+        marks[i] = draft
+      } else {
+        marks.append(draft)
+      }
+      Artwork.drawSpotlights(marks, in: originalFrame, visible: f, factor: factor)
+    } else {
+      ctx.draw(img, in: f)
+      draft?.draw(originalFrame, factor: factor)
     }
     if let i = studio.activeMark, let marks = studio.current?.art.marks, marks.indices.contains(i),
       tool == .select
@@ -100,6 +111,14 @@ struct EditorCanvas: NSViewRepresentable {
       default: draft = mark
       }
     }
+    underlay = nil
+    if tool == .spotlight || initial?.kind == .spotlight, let base = studio.base,
+      art.marks.contains(where: { $0.kind == .spotlight })
+    {
+      var background = art
+      background.marks.removeAll { $0.kind == .spotlight }
+      underlay = try? background.render(base)
+    }
     needsDisplay = true
   }
   func enterText(_ mark: Mark, replace: Int? = nil) {
@@ -128,8 +147,12 @@ struct EditorCanvas: NSViewRepresentable {
       .init(x: max(f.minX, min(f.maxX, p.x)), y: max(f.minY, min(f.maxY, p.y))))
     if let mark = initial, tool == .select {
       var changed = mark
-      let dx = b.x - dragOrigin.x
-      let dy = b.y - dragOrigin.y
+      var dx = b.x - dragOrigin.x
+      var dy = b.y - dragOrigin.y
+      if mark.kind == .spotlight, !resizing, let crop = studio.current?.art.crop {
+        dx = min(max(dx, min(0, crop.minX - mark.box.minX)), max(0, crop.maxX - mark.box.maxX))
+        dy = min(max(dy, min(0, crop.minY - mark.box.minY)), max(0, crop.maxY - mark.box.maxY))
+      }
       if resizing {
         let box = mark.bounds(unitSquare)
         if [.text, .step].contains(mark.kind) {
@@ -156,9 +179,15 @@ struct EditorCanvas: NSViewRepresentable {
     defer {
       draft = nil
       initial = nil
+      underlay = nil
       needsDisplay = true
     }
     guard let draft, var art = studio.current?.art else { return }
+    if draft.kind == .spotlight
+      && (draft.box.width * originalFrame.width < 3 || draft.box.height * originalFrame.height < 3)
+    {
+      return
+    }
     if tool == .select, let i = studio.activeMark, art.marks.indices.contains(i) {
       art.marks[i] = draft
       studio.edit(art)
@@ -220,6 +249,8 @@ struct EditorCanvas: NSViewRepresentable {
       studio.deleteMark()
     } else if event.keyCode == 53 {
       draft = nil
+      underlay = nil
+      initial = nil
       studio.tool = .select
       studio.activeMark = nil
     } else if let tool = Tool.allCases.first(where: {

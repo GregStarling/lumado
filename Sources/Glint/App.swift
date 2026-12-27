@@ -32,13 +32,25 @@ import SwiftUI
           if accessibility {
             let window = delegate.window!
             let fixture = NSHostingController(
-              rootView: QuickCapture(studio: delegate.studio, recorder: delegate.recorder) { _ in })
+              rootView: QuickCapture(
+                studio: delegate.studio, recorder: delegate.recorder, access: delegate.access
+              ) { _ in })
             let panel = NSWindow(contentViewController: fixture)
             panel.title = "Glint · Quick Capture"
             panel.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
             panel.ignoresMouseEvents = true
             panel.order(.below, relativeTo: 0)
-            defer { panel.orderOut(nil) }
+            let guide = NSWindow(
+              contentViewController: NSHostingController(
+                rootView: AccessGuide(access: delegate.access, done: {})))
+            guide.title = "Glint · Access"
+            guide.level = panel.level
+            guide.ignoresMouseEvents = true
+            guide.order(.below, relativeTo: 0)
+            defer {
+              guide.orderOut(nil)
+              panel.orderOut(nil)
+            }
             window.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
             window.ignoresMouseEvents = true
             window.order(.below, relativeTo: 0)
@@ -82,7 +94,8 @@ import SwiftUI
   }
 }
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
   var studio: Studio!
   var capturer: Screenshot!
   var recorder: RecordingController!
@@ -94,6 +107,9 @@ import SwiftUI
   let quickPopover = NSPopover()
   private var statusMenu: NSMenu?
   var prefs: NSWindow?
+  var access: MacAccess!
+  private var guide: NSPanel?
+  private var accessTimer: Timer?
   var flyout: NSPanel?
   var pins = [NSPanel]()
   #if canImport(Sparkle)
@@ -124,6 +140,9 @@ import SwiftUI
   // The idle benchmark starts the same local controllers and empty library
   // in a fresh directory without touching global shortcuts, login or the menu bar.
   func bootstrap(at root: URL, isolated: Bool = false) throws {
+    access =
+      isolated
+      ? MacAccess(read: { AccessState() }, request: { _ in }, open: { _ in false }) : MacAccess()
     studio = try Studio(at: root)
     let s = studio!
     recorder = RecordingController(directory: root.appendingPathComponent("recordings")) { url in
@@ -134,7 +153,8 @@ import SwiftUI
     sharing = SharingController(directory: root) { id, url in s.shared(id, url: url) }
     capturer = Screenshot(s)
     if !isolated {
-      capturer.onSettings = { [weak self] in self?.settings() }
+      capturer.onSettings = { [weak self] in self?.showAccessGuide() }
+      recorder.onScreenSetup = { [weak self] in self?.showAccessGuide() }
       s.onCapture = { [weak self] region, prior in self?.shoot(.area(region, prior)) }
       s.onWindow = { [weak self] in self?.shoot(.window) }
       s.onFull = { [weak self] in self?.shoot(.full) }
@@ -192,9 +212,11 @@ import SwiftUI
     if studio != nil { showLauncher() }
     return true
   }
-  func application(_ sender: NSApplication, open urls: [URL]) { urls.forEach { studio.ingest($0) } }
+  func application(_ sender: NSApplication, open urls: [URL]) {
+    for url in urls { studio.ingest(url) }
+  }
   private func quickView() -> QuickCapture {
-    QuickCapture(studio: studio, recorder: recorder) { [weak self] action in
+    QuickCapture(studio: studio, recorder: recorder, access: access) { [weak self] action in
       self?.performQuickAction(action)
     }
   }
@@ -210,6 +232,7 @@ import SwiftUI
     return result
   }
   func showLauncher() {
+    access.refresh()
     quickPopover.close()
     if launcher == nil {
       launcher = makeLauncher()
@@ -235,6 +258,7 @@ import SwiftUI
       return
     }
     launcher?.orderOut(nil)
+    access.refresh()
     quickPopover.behavior = .transient
     quickPopover.animates = false
     quickPopover.contentViewController = NSHostingController(rootView: quickView())
@@ -256,6 +280,7 @@ import SwiftUI
     case .launcher: showLauncher()
     case .library: open()
     case .settings: settings()
+    case .setup: showAccessGuide()
     case .uploads: performCommand(7)
     case .sharing: performCommand(6)
     case .paste: studio.paste()
@@ -290,7 +315,56 @@ import SwiftUI
     NSApp.activate(ignoringOtherApps: true)
     recorder.show()
   }
+  func applicationDidBecomeActive(_ notification: Notification) {
+    access?.refresh()
+  }
+  func showAccessGuide() {
+    access.refresh()
+    if guide == nil {
+      let controller = NSHostingController(
+        rootView: AccessGuide(access: access) { [weak self] in
+          self?.guide?.close()
+          self?.showLauncher()
+        })
+      controller.sizingOptions = .preferredContentSize
+      let panel = NSPanel(contentViewController: controller)
+      panel.title = "Glint · Access"
+      panel.styleMask = [.titled, .closable, .utilityWindow]
+      panel.isReleasedWhenClosed = false
+      panel.level = .floating
+      panel.hidesOnDeactivate = false
+      panel.isMovableByWindowBackground = false
+      panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+      panel.delegate = self
+      panel.setContentSize(controller.view.fittingSize)
+      if let screen = NSScreen.main {
+        let area = screen.visibleFrame
+        panel.setFrameOrigin(NSPoint(x: area.minX + 16, y: area.midY - panel.frame.height / 2))
+      }
+      panel.setFrameAutosaveName("Glint Screen Access")
+      guide = panel
+      accessTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        Task { @MainActor in
+          guard let self, let panel = self.guide, let view = panel.contentView else { return }
+          self.access.refresh()
+          let ideal = view.fittingSize
+          if abs(view.frame.height - ideal.height) > 1 { panel.setContentSize(ideal) }
+        }
+      }
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    guide?.makeKeyAndOrderFront(nil)
+    if !access.state.screen { access.openPane() }
+  }
+  func windowWillClose(_ notification: Notification) {
+    if let guide, (notification.object as? NSWindow) === guide {
+      accessTimer?.invalidate()
+      accessTimer = nil
+      self.guide = nil
+    }
+  }
   @objc func settings() {
+    access.refresh()
     if prefs == nil {
       var update: (() -> Void)?
       #if canImport(Sparkle)
@@ -300,7 +374,7 @@ import SwiftUI
         contentViewController: NSHostingController(
           rootView: PreferencesView(
             shortcuts: shortcuts, sharing: { [weak self] in self?.sharing.showSettings() },
-            update: update)))
+            update: update, access: access, setup: { [weak self] in self?.showAccessGuide() })))
       p.title = "Glint Settings"
       p.isReleasedWhenClosed = false
       p.styleMask = [.titled, .closable]
@@ -315,7 +389,7 @@ import SwiftUI
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false
-    if panel.runModal() == .OK { panel.urls.forEach { studio.ingest($0) } }
+    if panel.runModal() == .OK { for url in panel.urls { studio.ingest(url) } }
   }
   @objc func pasteFile() { studio.paste() }
   func performCommand(_ index: Int) {
