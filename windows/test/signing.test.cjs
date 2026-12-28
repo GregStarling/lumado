@@ -5,6 +5,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { execFileSync: run } = require('node:child_process')
 const { checkMetadata, verifier } = require('../scripts/signing.cjs')
+const { setupName, compile: build } = require('../scripts/installer.cjs')
 
 test('accept only regional Microsoft Artifact Signing endpoints and a named profile', () => {
   const valid = {
@@ -106,22 +107,16 @@ test(
       fs.writeFileSync(at('dist/windows-x64-signed/Lumado.exe'), 'fixture')
       fs.writeFileSync(at('dist/remove.nsh'), '\n')
       const hook = at('scripts/signing.cjs')
-      const flag = process.platform === 'win32' ? '/' : '-'
-      const compile = () =>
-        run(process.env.MAKENSIS, [flag + 'V2', flag + 'DLUMADO_SIGNED', 'scripts/setup.nsi'], {
-          cwd: dir,
-          stdio: 'pipe',
-        })
+      const compile = () => build(true, { cwd: dir, stdio: 'pipe' })
       fs.writeFileSync(hook, "require('fs').writeFileSync('called',process.argv[2]); process.exit(9)")
       assert.throws(compile)
       assert.equal(fs.readFileSync(at('scripts/called'), 'utf8'), 'uninstaller')
       fs.writeFileSync(hook, "require('fs').copyFileSync(process.argv[3], 'before-pack.exe')")
       compile()
-      run(
-        process.env.SEVENZIP,
-        ['x', '-y', '-oextracted', 'dist/signed-pending/Lumado-Windows-x64-Preview.exe'],
-        { cwd: dir, stdio: 'pipe' },
-      )
+      run(process.env.SEVENZIP, ['x', '-y', '-oextracted', 'dist/signed-pending/' + setupName(true)], {
+        cwd: dir,
+        stdio: 'pipe',
+      })
       assert.deepEqual(
         fs.readFileSync(at('scripts/before-pack.exe')),
         fs.readFileSync(at('extracted/Uninstall.exe')),

@@ -64,6 +64,25 @@ const { _electron } = require('playwright'),
     await click('quick')
     console.log('150% simulated display: cancel, region, annotate, recapture into v2')
     const [preview] = await Promise.all([app.waitForEvent('window', { timeout: 11000 }), click('display')])
+    // Synthetic drag: the main process records the file it would hand to Windows.
+    await preview.locator('img').dispatchEvent('dragstart')
+    let dragged
+    for (let n = 0; n < 50 && !dragged; n++) {
+      await p.waitForTimeout(60)
+      dragged = await app.evaluate(() => global.testDrag)
+    }
+    assert.equal(path.basename(dragged.file), 'Display.png')
+    const [shown] = await p.evaluate(() => window.lumado.call('list'))
+    const original = await p.evaluate(async (id) => [...(await window.lumado.call('image', id))], shown.id)
+    assert.ok(fs.readFileSync(dragged.file).equals(Buffer.from(original)))
+    assert.ok(dragged.icon.width <= 160 && dragged.icon.height <= 120)
+    await p.evaluate((id) => window.lumado.call('update', { id, marks: [{ tool: 'redact' }] }), shown.id)
+    await app.evaluate(() => delete global.testDrag)
+    await preview.locator('img').dispatchEvent('dragstart')
+    await p.waitForTimeout(400)
+    assert.equal(await app.evaluate(() => global.testDrag), undefined, 'A marked original must not leave')
+    await p.evaluate((id) => window.lumado.call('update', { id, marks: [] }), shown.id)
+    console.log('Preview drags out an exact, named PNG and refuses once the capture is marked')
     await click('edit', preview)
     await btn('recapture').waitFor()
     await click('quick')

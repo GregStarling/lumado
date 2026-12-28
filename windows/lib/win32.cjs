@@ -12,6 +12,29 @@ const select = gdi.func('void* SelectObject(void*,void*)'),
 const bitBlt = gdi.func('int BitBlt(void*,int,int,int,int,void*,int,int,uint32_t)')
 const getBits = gdi.func('int GetDIBits(void*,void*,uint32_t,uint32_t,_Out_ uint8_t*,void*,uint32_t)')
 const rect = user.func('int GetWindowRect(uintptr_t,_Out_ int32_t*)')
+// The window rectangle includes invisible resize borders, which PrintWindow
+// leaves black. The compositor reports the frame people actually see.
+const frameBounds = ffi
+  .load('dwmapi.dll')
+  .func('int DwmGetWindowAttribute(uintptr_t,uint32_t,_Out_ int32_t*,uint32_t)')
+function visibleFrame(hwnd, [left, top, right, bottom]) {
+  const whole = { x: 0, y: 0, width: right - left, height: bottom - top }
+  const frame = new Int32Array(4)
+  if (frameBounds(hwnd, 9, frame, frame.byteLength) !== 0) return whole
+  const x = Math.max(left, frame[0]),
+    y = Math.max(top, frame[1])
+  const width = Math.min(right, frame[2]) - x,
+    height = Math.min(bottom, frame[3]) - y
+  return width > 0 && height > 0 ? { x: x - left, y: y - top, width, height } : whole
+}
+function crop(pixels, stride, { x, y, width, height }) {
+  const out = Buffer.alloc(width * height * 4)
+  for (let row = 0; row < height; row++) {
+    const from = ((y + row) * stride + x) * 4
+    pixels.copy(out, row * width * 4, from, from + width * 4)
+  }
+  return out
+}
 const print = user.func('int PrintWindow(uintptr_t,void*,uint32_t)')
 const info = user.func('int GetCursorInfo(_Inout_ uint8_t*)'),
   icon = user.func('int DrawIconEx(void*,int,int,uintptr_t,int,int,uint32_t,void*,uint32_t)')
@@ -41,11 +64,13 @@ function monitorBounds({ x, y }) {
 function grab(region, options = {}) {
   let { x, y, width, height } = region
   const hwnd = options.hwnd
+  let visible
   if (hwnd) {
     const bounds = new Int32Array(4)
     if (!rect(hwnd, bounds)) throw Error('This window is no longer available.')
     width = bounds[2] - bounds[0]
     height = bounds[3] - bounds[1]
+    visible = visibleFrame(hwnd, bounds)
   }
   if (width < 1 || height < 1 || width * height > 60000000) throw Error('This capture size is unsupported.')
   const dc = getDC(null),
@@ -88,9 +113,14 @@ function grab(region, options = {}) {
     hdr.writeInt32LE(-height, 8)
     hdr.writeUInt16LE(1, 12)
     hdr.writeUInt16LE(32, 14)
-    const pixels = Buffer.alloc(width * height * 4)
+    let pixels = Buffer.alloc(width * height * 4)
     if (getBits(dc, bm, 0, height, pixels, hdr, 0) !== height)
       throw Error('Could not read the captured pixels.')
+    if (visible && (visible.width !== width || visible.height !== height)) {
+      pixels = crop(pixels, width, visible)
+      width = visible.width
+      height = visible.height
+    }
     const words = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4)
     for (let i = 0; i < words.length; i++) words[i] |= 0xff000000
     return { pixels, width, height, mouse }

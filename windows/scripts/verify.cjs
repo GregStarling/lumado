@@ -4,6 +4,7 @@ const fs = require('node:fs'),
   os = require('node:os'),
   assert = require('node:assert/strict')
 const { execFileSync: run } = require('node:child_process')
+const { setupName } = require('./installer.cjs')
 function pe(name, arch) {
   const f = fs.openSync(name, 'r')
   try {
@@ -74,7 +75,7 @@ if (require.main === module) {
   if (process.argv.length !== (signed ? 3 : 2)) throw Error('Expected no flags or --signed')
   const { configuration, verifier } = require('./signing.cjs')
   const signer = signed ? verifier(configuration()) : null
-  const setup = path.join(signed ? 'dist/signed' : 'dist', 'Lumado-Windows-x64-Preview.exe')
+  const setup = path.join(signed ? 'dist/signed' : 'dist', setupName(signed))
   assert.equal(hash(setup), fs.readFileSync(setup + '.sha256', 'utf8').split(' ')[0])
   if (signed) signer.verify(setup)
   verifyPayload(setup, signed ? 'dist/windows-x64-signed' : 'dist/windows-x64', signer)

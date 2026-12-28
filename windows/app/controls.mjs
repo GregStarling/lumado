@@ -79,6 +79,12 @@ export async function aux(role) {
             .join('') +
           '</div>')
     $('img').src = data.id ? src(data.id) : URL.createObjectURL(new Blob([data.data], { type: 'image/png' }))
+    if (role === 'preview')
+      $('img').ondragstart = (e) => {
+        // Hand over a real PNG file, not the browser's own image drag.
+        e.preventDefault()
+        call('drag').catch(console.error)
+      }
     root.onclick = (e) => {
       const a = e.target.closest('button')?.dataset.act || 'edit'
       if (a === 'close') call('close')

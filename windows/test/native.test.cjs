@@ -75,3 +75,44 @@ test('parse all Windows bindings, exercise synthetic BGRA, cursor exclusion, win
   for (const f of ['DeleteObject', 'DeleteDC', 'ReleaseDC'])
     assert.equal(calls.filter((x) => x === f).length, 4)
 })
+test('window capture keeps the visible frame and drops the invisible border', () => {
+  const src = fs.readFileSync(require.resolve('../lib/win32.cjs'), 'utf8')
+  let frame
+  const library = {
+    func: (signature) => {
+      const name = signature.split('(')[0].split(' ').pop()
+      return (...args) => {
+        if (name === 'GetWindowRect') args[1].set([-300, 10, -120, 280])
+        if (name === 'DwmGetWindowAttribute') {
+          assert.deepEqual([args[0], args[1], args[3]], [42n, 9, 16])
+          if (!frame) return -2147467259
+          args[2].set(frame)
+          return 0
+        }
+        if (name === 'GetDIBits') {
+          // Record each pixel's own position so that any offset is visible.
+          for (let y = 0; y < 270; y++)
+            for (let x = 0; x < 180; x++) args[4].writeUInt32LE(x + y * 256, (y * 180 + x) * 4)
+          return args[3]
+        }
+        return 1
+      }
+    },
+  }
+  const context = { module: { exports: {} }, require: () => ({ load: () => library }) }
+  vm.runInNewContext(src, { ...context, Buffer, Uint32Array, Int32Array, Error })
+  const capture = (bounds) => {
+    frame = bounds
+    const { width, height, pixels } = context.module.exports.grab({}, { hwnd: 42n })
+    assert.equal(pixels.length, width * height * 4)
+    const at = (i) => [pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 3]]
+    return [width, height, at(0), at(width * height - 1)]
+  }
+  assert.deepEqual(capture([-293, 10, -127, 273]), [166, 263, [7, 0, 255], [172, 6, 255]])
+  const whole = [180, 270, [0, 0, 255], [179, 13, 255]]
+  assert.deepEqual(capture([-300, 10, -120, 280]), whole)
+  // A maximized window can report a frame beyond its rectangle. Older systems report none.
+  assert.deepEqual(capture([-310, 0, -100, 290]), whole)
+  assert.deepEqual(capture([0, 0, 0, 0]), whole)
+  assert.deepEqual(capture(null), whole)
+})

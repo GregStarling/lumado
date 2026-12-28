@@ -105,6 +105,13 @@ function gif(opts) {
     '0',
   ]
 }
+// Windows blocks script files by default on client editions, so a -File launch
+// is refused under the default policy. Passing the text as a command is allowed there.
+// It changes no policy, and language restrictions still apply.
+function speechArgs() {
+  const script = fs.readFileSync(path.join(__dirname, 'transcribe.ps1'), 'utf8')
+  return ['-NoProfile', '-NonInteractive', '-Command', script]
+}
 function media({ dir, db, add }) {
   const pending = path.join(dir, 'In progress')
   fs.mkdirSync(pending, { recursive: true })
@@ -321,7 +328,7 @@ function media({ dir, db, add }) {
         await ff([...safeInput(file), '-vn', '-ac', '1', '-ar', '16000', 'speech.wav'], tmp, signal)
         return await exec(
           path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-          ['-NoProfile', '-NonInteractive', '-File', path.join(__dirname, 'transcribe.ps1')],
+          speechArgs(),
           tmp,
           false,
           signal,
@@ -357,4 +364,4 @@ function media({ dir, db, add }) {
   }
   return { run, importFile }
 }
-module.exports = { media, subtitle }
+module.exports = { media, subtitle, speechArgs }

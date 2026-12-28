@@ -1,15 +1,70 @@
 :root {
+  color-scheme: light dark;
   font:
     14px 'Segoe UI Variable',
     'Segoe UI',
     Arial,
     sans-serif;
-  color: #15203a;
-  background: #fff;
+  color: var(--text);
+  background: var(--surface);
+  --text: #15203a;
+  --surface: #fff;
   --muted: #56657c;
   --line: #dfe6f0;
   --blue: #1d4aee;
+  --accent: #1d4aee;
   --pale: #edf3ff;
+  --glow: #f5f8ff;
+  --focus: #5c8cff;
+  --on-pale: #113cce;
+  --pale-line: #abc4fc;
+  --hover: #e8efff;
+  --danger: #b62442;
+  --error: #ae2438;
+  --tile: #3055c7;
+  --field: #f1f4f9;
+  --row: #f6f8ff;
+  --thumb: #edf0f7;
+  --demo-line: #cad6f6;
+  --link: #2049ca;
+  --canvas: #e9eef7;
+  --preview: #eef3fa;
+  --drop-veil: #e9f0ffed;
+  --drop-line: #b7caef;
+  --drop: #f5f8ff;
+  --drop-text: #2144b3;
+  --drop-over: #e6efff;
+}
+/* Follow Windows, as the Mac app follows the system setting. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e8edf7;
+    --surface: #161c28;
+    --muted: #a3b0c6;
+    --line: #323d52;
+    --accent: #8fc2ff;
+    --pale: #23345a;
+    --glow: #1c2639;
+    --focus: #8fb4ff;
+    --on-pale: #a9c8ff;
+    --pale-line: #3d5b96;
+    --hover: #25324d;
+    --danger: #ff8fa3;
+    --error: #ff9aab;
+    --tile: #8fc2ff;
+    --field: #222b3b;
+    --row: #1f2839;
+    --thumb: #222b3b;
+    --demo-line: #3a4966;
+    --link: #8fc2ff;
+    --canvas: #0f141d;
+    --preview: #0f141d;
+    --drop-veil: #1b2740ed;
+    --drop-line: #47618f;
+    --drop: #1c2538;
+    --drop-text: #a9c8ff;
+    --drop-over: #263a60;
+  }
 }
 * {
   box-sizing: border-box;
@@ -36,9 +91,13 @@ input,
 textarea {
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
   min-height: 34px;
   padding: 7px 10px;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 button {
   display: inline-flex;
@@ -52,8 +111,8 @@ button {
 }
 button:not(:disabled):hover,
 summary:hover {
-  color: var(--blue);
-  background: #e8efff;
+  color: var(--accent);
+  background: var(--hover);
 }
 button:active {
   transform: translateY(1px);
@@ -80,14 +139,14 @@ button.flat {
 button.active,
 button[aria-pressed='true'] {
   background: var(--pale);
-  border-color: #abc4fc;
-  color: #113cce;
+  border-color: var(--pale-line);
+  color: var(--on-pale);
 }
 button.danger {
-  color: #b62442;
+  color: var(--danger);
 }
 :focus-visible {
-  outline: 3px solid #5c8cff;
+  outline: 3px solid var(--focus);
   outline-offset: 1px;
 }
 svg {
@@ -208,7 +267,7 @@ footer {
 }
 .quick {
   padding: 0 16px 12px;
-  background: linear-gradient(#f5f8ff, white 37%);
+  background: linear-gradient(var(--glow), var(--surface) 37%);
 }
 .quick header {
   padding: 13px 0;
@@ -231,7 +290,7 @@ footer {
   width: 26px;
 }
 .tiles button:not(.primary) svg {
-  color: #3055c7;
+  color: var(--tile);
 }
 .subtiles {
   display: flex;
@@ -243,7 +302,7 @@ footer {
   padding: 6px;
 }
 .find {
-  background: #f1f4f9;
+  background: var(--field);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -268,7 +327,7 @@ footer {
   gap: 9px;
 }
 .item:hover {
-  background: #f6f8ff;
+  background: var(--row);
 }
 .item img,
 .thumb {
@@ -277,7 +336,7 @@ footer {
   object-fit: cover;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #edf0f7;
+  background: var(--thumb);
   display: grid;
   place-items: center;
 }
@@ -315,8 +374,8 @@ footer {
   width: 145px;
   height: 76px;
   border-radius: 12px;
-  background: white;
-  border: 1px solid #cad6f6;
+  background: var(--surface);
+  border: 1px solid var(--demo-line);
   box-shadow: 0 10px 22px #082cc91c;
   display: grid;
   place-items: center;
@@ -326,10 +385,10 @@ footer {
 .demo svg {
   width: 68px;
   height: 44px;
-  color: var(--blue);
+  color: var(--accent);
 }
 .link {
-  color: #2049ca;
+  color: var(--link);
 }
 .bar {
   justify-content: center;
@@ -353,7 +412,7 @@ footer {
   overflow: auto;
   min-height: 0;
   position: relative;
-  background: #e9eef7;
+  background: var(--canvas);
   padding: 22px;
 }
 #surface canvas,
@@ -401,6 +460,7 @@ footer {
   pointer-events: none;
 }
 dialog {
+  background: var(--surface);
   padding: 20px;
   border: none;
   border-radius: 16px;
@@ -439,7 +499,7 @@ dialog .row > input:not([type='checkbox']) {
   min-width: 0;
 }
 dialog .error {
-  color: #ae2438;
+  color: var(--error);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -479,7 +539,7 @@ summary {
 }
 .preview img {
   flex: 1;
-  background: #eef3fa;
+  background: var(--preview);
   cursor: pointer;
 }
 .aux {
@@ -499,14 +559,14 @@ summary {
 body.dragging::after {
   position: fixed;
   inset: 6px;
-  background: #e9f0ffed;
-  border: 2px dashed var(--blue);
+  background: var(--drop-veil);
+  border: 2px dashed var(--accent);
   border-radius: 14px;
   content: 'Drop to import';
   display: grid;
   place-items: center;
   font-size: 22px;
-  color: var(--blue);
+  color: var(--accent);
   z-index: 20;
   pointer-events: none;
 }
@@ -573,17 +633,17 @@ body.dragging::after {
   padding: 8px;
   display: grid;
   place-items: center;
-  border: 2px dashed #b7caef;
+  border: 2px dashed var(--drop-line);
   border-radius: 10px;
-  background: #f5f8ff;
-  color: #2144b3;
+  background: var(--drop);
+  color: var(--drop-text);
   text-align: center;
   font-weight: 550;
   overflow: auto;
 }
 .drop.over .target {
-  background: #e6efff;
-  border-color: var(--blue);
+  background: var(--drop-over);
+  border-color: var(--accent);
 }
 .locate p {
   margin: 4px 14px;
@@ -594,7 +654,7 @@ body.dragging::after {
   bottom: 0;
   transform: translateX(-50%);
   border: 8px solid transparent;
-  border-top-color: var(--blue);
+  border-top-color: var(--accent);
   border-bottom: 0;
 }
 .locate .pointer.above {
@@ -615,7 +675,7 @@ body.dragging::after {
 .attachment svg {
   height: 48px;
   width: 48px;
-  color: var(--blue);
+  color: var(--accent);
 }
 .attachment p {
   color: var(--muted);

@@ -16,6 +16,7 @@ const {
   desktopCapturer,
   safeStorage,
   systemPreferences,
+  nativeTheme,
 } = require('electron')
 const fs = require('node:fs'),
   path = require('node:path'),
@@ -25,6 +26,7 @@ const ocr = require('./lib/ocr.cjs')
 const { media } = require('./lib/media.cjs')
 const updates = require('./lib/updates.cjs')
 let availableRelease
+const { fileName, dragFiles } = require('./lib/dragout.cjs')
 const { createQueue } = require('./lib/sharing.cjs')
 const {
   appID,
@@ -87,6 +89,7 @@ let db,
   capture,
   movies,
   shares,
+  drags,
   ready = false,
   keyErrors = [],
   pending = []
@@ -172,12 +175,13 @@ function layout(mode) {
       height,
     })
 }
+const backdrop = () => (nativeTheme.shouldUseDarkColors ? '#161c28' : '#ffffff')
 function windowFor(options) {
   const win = new BrowserWindow({
     show: false,
     icon,
     title: 'Lumado',
-    backgroundColor: '#ffffff',
+    backgroundColor: backdrop(),
     autoHideMenuBar: true,
     ...options,
     webPreferences: {
@@ -292,6 +296,22 @@ function deliver(item, mode = prefs.after) {
   }
   const { x, y, width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   panel('preview', { id: item.id }, { x: x + width - 414, y: y + height - 290, resizable: false })
+}
+// The preview only offers unmarked captures. A marked one opens in the editor,
+// so the original can never leave in place of its redacted version.
+function dragOut(id, sender) {
+  const item = db.get(id)
+  if (item.marks.length) throw Error('Open this capture and copy or save the edited image.')
+  const file = drags.prepare(id, item.title, db.fileOf(id))
+  const img = nativeImage.createFromPath(file)
+  const { width, height } = img.getSize(),
+    ratio = Math.min(160 / width, 120 / height, 1)
+  const icon = img.resize({
+    width: Math.max(1, Math.round(width * ratio)),
+    height: Math.max(1, Math.round(height * ratio)),
+  })
+  if (test) global.testDrag = { file, icon: icon.getSize() }
+  else sender.startDrag({ file, icon })
 }
 function pin(data) {
   const size = picture(data).getSize(),
@@ -417,7 +437,10 @@ const actions = {
     return db.get(id)
   },
   update: ({ id, ...patch }) => db.update(id, { title: patch.title, marks: patch.marks }),
-  remove: (id) => db.remove(id),
+  remove: (id) => {
+    db.remove(id)
+    drags.forget(id)
+  },
   scan: ({ id, data, marks }) => {
     const v = db.get(id)
     if (JSON.stringify(v.marks) === JSON.stringify(marks)) return indexImage(v, bytes(data))
@@ -459,7 +482,7 @@ const actions = {
     if (id) type = suffix(db.get(id))
     else if (!['png', 'jpg', 'mp4', 'gif', 'srt'].includes(type)) throw Error('Unsupported format')
     const r = await dialog.showSaveDialog(main, {
-      defaultPath: name.replace(/[<>:"/\\|?*]/g, '-').slice(0, 110) + '.' + type,
+      defaultPath: fileName(name) + '.' + type,
       filters: [{ name: type.toUpperCase(), extensions: [type] }],
     })
     if (!r.canceled) {
@@ -558,6 +581,7 @@ ipcMain.handle('studio', async (e, name, data) => {
       return
     }
     if (entry.role === 'select' && name === 'choose') return capture.choose(entry, data)
+    if (entry.role === 'preview' && name === 'drag') return dragOut(entry.data.id, e.sender)
     if (entry.role === 'preview' && name === 'preview') {
       const id = entry.data.id
       entry.win.close()
@@ -583,6 +607,10 @@ app
   .then(() => {
     db = new Library(path.join(dir, 'Library'))
     prefs = json(prefFile, defaults)
+    drags = dragFiles(dir)
+    nativeTheme.on('updated', () => {
+      for (const win of BrowserWindow.getAllWindows()) win.setBackgroundColor(backdrop())
+    })
     movies = media({ dir, db, add })
     shares = createQueue({ dir, db, safeStorage, completed: linkCompleted, changed: () => send('queue') })
     Menu.setApplicationMenu(null)
@@ -691,6 +719,7 @@ app.on('before-quit', (e) => {
   capture?.abort()
   globalShortcut.unregisterAll()
   shares?.stop()
+  drags?.clear()
   ocr.stop()
 })
 app.on('window-all-closed', () => {

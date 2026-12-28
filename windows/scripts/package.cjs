@@ -4,6 +4,8 @@ const fs = require('fs'),
   assert = require('assert/strict'),
   { execFileSync: run } = require('child_process'),
   crypto = require('crypto')
+const { build: number, parts } = require('../lib/version.cjs')
+const { setupName, compile } = require('./installer.cjs')
 const { NtExecutable, NtExecutableResource, Resource, Data } = require('resedit')
 const cache = process.env.LUMADO_CACHE || path.resolve('dist/cache')
 const version = require('../package.json').devDependencies.electron
@@ -89,8 +91,8 @@ async function build() {
       Data.IconFile.from(ico).icons.map((i) => i.data),
     )
   for (const ver of Resource.VersionInfo.fromEntries(res.entries)) {
-    ver.setFileVersion(1, 0, 1, 5)
-    ver.setProductVersion(1, 0, 1, 5)
+    ver.setFileVersion(...parts)
+    ver.setProductVersion(...parts)
     for (const lang of ver.getAllLanguagesForStringValues())
       ver.setStringValues(lang, {
         CompanyName: 'Active Brains LLC',
@@ -116,14 +118,10 @@ async function build() {
     'dist/remove.nsh',
     [...files.map((n) => 'Delete ' + quote(n)), ...directories.map((n) => 'RMDir ' + quote(n))].join('\n'),
   )
-  console.log('Building installer with ' + files.length + ' files')
+  console.log('Building ' + number + ' installer with ' + files.length + ' files')
   if (signed) fs.mkdirSync(output)
-  const flag = process.platform === 'win32' ? '/' : '-'
-  const options = signed ? [flag + 'DLUMADO_SIGNED'] : []
-  run(process.env.MAKENSIS || 'makensis', [flag + 'V2', ...options, 'scripts/setup.nsi'], {
-    stdio: 'inherit',
-  })
-  const name = 'Lumado-Windows-x64-Preview.exe'
+  compile(signed, { stdio: 'inherit' })
+  const name = setupName(signed)
   const setup = path.join(output, name)
   if (signed) {
     signer.sign(setup)

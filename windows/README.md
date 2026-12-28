@@ -4,7 +4,7 @@ Private preview for Windows 11 x64. Install for the current user, launch from St
 
 The [Mac build](../README.md) and public site are separate. Do not replace the public release or advertise a Windows download until native acceptance, signing, distribution rights, and the matching source bundle are verified.
 
-The latest private build is [Preview 5 (1.0.1.5)](PREVIEW-5.md). It adds monitor selection, tray controls, an optional countdown, taskbar commands, a movable drop target, live scroll progress, private attachments and manual Windows update checks. See the [Preview 5 evidence and remaining gaps](PREVIEW-5.md) before testing. Preview 3 was the last build tested on Windows Server. See [native VM results and known differences from the Mac](GCP-QA.md) and [Windows signing](SIGNING.md). In this version, the base and presentation views share a recording stream. On four or fewer logical processors, recording with zoom or halo at 921,600 pixels or above targets 12 frames per second before export.
+The source is at 1.0.1.6. See [what changed since Preview 5](PREVIEW-6.md). The latest private build handed out for testing is [Preview 5 (1.0.1.5)](PREVIEW-5.md). It adds monitor selection, tray controls, an optional countdown, taskbar commands, a movable drop target, live scroll progress, private attachments and manual Windows update checks. See the [Preview 5 evidence and remaining gaps](PREVIEW-5.md) before testing. Preview 3 was the last build tested on Windows Server. See [native VM results and known differences from the Mac](GCP-QA.md) and [Windows signing](SIGNING.md). In this version, the base and presentation views share a recording stream. On four or fewer logical processors, recording with zoom or halo at 921,600 pixels or above targets 12 frames per second before export.
 
 ## Develop
 
@@ -46,7 +46,9 @@ npm run package
 npm run verify
 ~~~
 
-The script checks the pinned Electron Windows archive against the installed Electron checksum list, and the FFmpeg archive against its pinned release digest. LUMADO_CACHE can point to an archive cache. Production dependencies are installed for win32-x64 with lifecycle scripts disabled. NSIS generates a current-user setup executable under dist, along with a separate SHA-256 checksum. The verification command unpacks the NSIS payload into a temporary directory, compares every staged file, checks the architecture of app binaries and checks the packaged source against the checkout. NSIS itself uses a Windows installer stub.
+The script checks the pinned Electron Windows archive against the installed Electron checksum list, and the FFmpeg archive against its pinned release digest. LUMADO_CACHE can point to an archive cache. Production dependencies are installed for win32-x64 with lifecycle scripts disabled. NSIS generates a current-user setup executable named Lumado-Windows-x64-VERSION-Preview.exe under dist, along with a separate SHA-256 checksum. The verification command unpacks the NSIS payload into a temporary directory, compares every staged file, checks the architecture of app binaries and checks the packaged source against the checkout. NSIS itself uses a Windows installer stub.
+
+The version lives only in package.json and package-lock.json. Change it with `npm version 1.0.1-win.7 --no-git-tag-version`. The app, installer, file properties and update check all read it from there.
 
 The default preview build is unsigned. The separate [Microsoft Artifact Signing procedure](SIGNING.md) uses package:signed and verify:signed on a protected Windows x64 host. The Apple Developer ID cannot sign a Windows release. Before any public release, validate the actual installed app and uninstaller, sign the Windows binaries and installer with the publisher's Windows signing identity, timestamp, and regenerate the checksum from the signed output.
 

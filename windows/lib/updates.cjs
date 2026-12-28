@@ -1,5 +1,5 @@
 // User-initiated availability checks. Never follow asset URLs or run a downloaded file.
-const build = require('../package.json').version.replace('-win.', '.')
+const { build, releaseName } = require('./version.cjs')
 const endpoint = 'https://api.github.com/repos/GregStarling/lumado/releases?per_page=100'
 const releasePage = 'https://github.com/GregStarling/lumado/releases/tag/'
 function compare(a, b) {
@@ -17,7 +17,7 @@ function latestWindows(releases) {
     const match = /^windows-v(\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5})$/.exec(r.tag_name)
     if (!match) continue
     const version = match[1]
-    const name = 'Lumado-Windows-x64-' + version + '.exe'
+    const name = releaseName(version)
     const complete = [name, name + '.sha256'].every((filename) =>
       r.assets.some((a) => a.name === filename && a.state === 'uploaded' && a.size > 0),
     )

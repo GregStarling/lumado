@@ -65,6 +65,22 @@ test('privacy finds all four categories with complete word coverage', () => {
   )
   assert.ok(hits[2].w >= 318)
 })
+test('privacy matches the Mac rules for phone formats and card checksums', () => {
+  const kinds = (text) =>
+    detect([
+      {
+        words: text
+          .split(' ')
+          .map((t, i) => ({ text: t, bbox: { x0: i * 50, x1: i * 50 + 45, y0: 10, y1: 25 } })),
+      },
+    ]).map((b) => b.kind)
+  for (const s of ['+44 20 7946 0958', '+49 30 1234567', '(415) 555-0134', '415-555-0134'])
+    assert.deepEqual(kinds('Call ' + s), ['Phone'], s)
+  assert.deepEqual(kinds('Card 4111 1111 1111 1111'), ['Card'])
+  assert.deepEqual(kinds('Amex 378282246310005'), ['Card'])
+  for (const s of ['1234 5678 9012 3456', '1234567890123456', '0000 0000 0000 0000'])
+    assert.deepEqual(kinds('Order ' + s), [], s)
+})
 test('remove also purges hidden material, including interrupted deletion recovery', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-'))
   try {

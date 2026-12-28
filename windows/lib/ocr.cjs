@@ -18,6 +18,16 @@ async function recognize(file) {
     boxes: detect((data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines))),
   }
 }
+// Same rules as the Mac app: a card needs a valid checksum, so order numbers
+// and tracking codes are not flagged.
+function isCard(text) {
+  const digits = [...text].filter((c) => c >= '0' && c <= '9').map(Number)
+  const sum = digits.reverse().reduce((total, d, i) => {
+    const n = i % 2 ? d * 2 : d
+    return total + (n > 9 ? n - 9 : n)
+  }, 0)
+  return sum % 10 === 0 && new Set(digits).size > 1
+}
 function detect(lines) {
   const result = []
   for (const line of lines) {
@@ -31,9 +41,13 @@ function detect(lines) {
       ['Email', /[\w.+-]+\s*@\s*[\w-]+(?:\s*\.\s*[\w-]+)+/gi],
       ['Card', /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g],
       ['IP address', /\b(?:\d{1,3}\s*\.\s*){3}\d{1,3}\b/g],
-      ['Phone', /(?<!\d)(?:\+?\d{1,3}[-. ]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?!\d)/g],
+      [
+        'Phone',
+        /(?<!\d[ -])(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]?\d{3,4}[\s.-]?\d{4}(?![ -]?\d)/g,
+      ],
     ]) {
       for (const m of text.matchAll(re)) {
+        if (kind === 'Card' && !isCard(m[0])) continue
         const boxes = words
           .filter((w) => w.end > m.index && w.start < m.index + m[0].length)
           .map((w) => w.bbox)

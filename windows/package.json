@@ -1,7 +1,7 @@
 {
   "name": "lumado-windows",
   "productName": "Lumado",
-  "version": "1.0.1-win.5",
+  "version": "1.0.1-win.6",
   "private": true,
   "license": "GPL-3.0-only",
   "main": "main.cjs",
@@ -19,8 +19,9 @@
     "verify": "node scripts/verify.cjs",
     "flows": "node scripts/icons.cjs && node test/flows.cjs",
     "parity": "node scripts/icons.cjs && node test/parity.cjs",
+    "theme": "node scripts/icons.cjs && node test/theme.cjs",
     "restart": "node scripts/icons.cjs && node test/restart.cjs",
-    "check": "npm test && npm run desktop && npm run restart && npm run flows && npm run parity && npm run team"
+    "check": "npm test && npm run desktop && npm run restart && npm run flows && npm run parity && npm run theme && npm run team"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1197.0",

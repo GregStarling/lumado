@@ -172,6 +172,7 @@ async function uploadS3(job, file, cfg, secret, signal, checkpoint) {
     CreateMultipartUploadCommand,
     UploadPartCommand,
     CompleteMultipartUploadCommand,
+    HeadObjectCommand,
   } = require('@aws-sdk/client-s3')
   const key = job.id + '.' + suffix(job)
   const prefix = cfg.prefix
@@ -190,10 +191,26 @@ async function uploadS3(job, file, cfg, secret, signal, checkpoint) {
     const metadata = {
       ...target,
       ContentType: mime[job.type],
+      Metadata: { 'lumado-id': job.id },
       ...(job.type === 'file' ? { ContentDisposition: 'attachment; filename="' + key + '"' } : {}),
       ...(cfg.acl ? { ACL: 'public-read' } : {}),
     }
     const send = (command) => client.send(command, { abortSignal: signal })
+    // Storage forgets a session once it is completed or expires. If the reply to
+    // our completion was lost, the object is already there and carries our marker.
+    // Otherwise start over. A network failure proves neither, so keep the session.
+    async function missingSession(error) {
+      if (error.name !== 'NoSuchUpload' && error.$metadata?.httpStatusCode !== 404) throw error
+      const stored = await send(new HeadObjectCommand(target)).catch((e) => {
+        if (!e.$metadata?.httpStatusCode || e.$metadata.httpStatusCode >= 500) throw e
+      })
+      if (stored?.Metadata?.['lumado-id'] === job.id) return
+      delete job.s3id
+      job.parts = []
+      job.progress = 0
+      checkpoint()
+      throw Error('The upload session expired. Restarting the upload.')
+    }
     try {
       const size = fs.statSync(file).size,
         partSize = 8 * 1024 * 1024
@@ -209,30 +226,34 @@ async function uploadS3(job, file, cfg, secret, signal, checkpoint) {
           job.parts = []
           checkpoint()
         }
-        const fd = fs.openSync(file, 'r')
         try {
-          for (let part = job.parts.length + 1; part <= count; part++) {
-            const pos = (part - 1) * partSize,
-              buf = Buffer.alloc(Math.min(partSize, size - pos))
-            if (fs.readSync(fd, buf, 0, buf.length, pos) !== buf.length) throw Error('Missing bytes')
-            const { ETag } = await send(
-              new UploadPartCommand({ ...target, UploadId: job.s3id, PartNumber: part, Body: buf }),
-            )
-            if (!ETag) throw Error('Missing part confirmation')
-            job.parts.push({ PartNumber: part, ETag })
-            job.progress = Math.floor((100 * part) / count)
-            checkpoint()
+          const fd = fs.openSync(file, 'r')
+          try {
+            for (let part = job.parts.length + 1; part <= count; part++) {
+              const pos = (part - 1) * partSize,
+                buf = Buffer.alloc(Math.min(partSize, size - pos))
+              if (fs.readSync(fd, buf, 0, buf.length, pos) !== buf.length) throw Error('Missing bytes')
+              const { ETag } = await send(
+                new UploadPartCommand({ ...target, UploadId: job.s3id, PartNumber: part, Body: buf }),
+              )
+              if (!ETag) throw Error('Missing part confirmation')
+              job.parts.push({ PartNumber: part, ETag })
+              job.progress = Math.floor((100 * part) / count)
+              checkpoint()
+            }
+          } finally {
+            fs.closeSync(fd)
           }
-        } finally {
-          fs.closeSync(fd)
+          await send(
+            new CompleteMultipartUploadCommand({
+              ...target,
+              UploadId: job.s3id,
+              MultipartUpload: { Parts: job.parts },
+            }),
+          )
+        } catch (error) {
+          await missingSession(error)
         }
-        await send(
-          new CompleteMultipartUploadCommand({
-            ...target,
-            UploadId: job.s3id,
-            MultipartUpload: { Parts: job.parts },
-          }),
-        )
       }
     } finally {
       client.destroy()

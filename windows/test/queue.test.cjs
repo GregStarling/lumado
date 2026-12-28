@@ -216,3 +216,90 @@ test('S3 multipart restarts from the last saved ETag and repeats only public ver
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+test('a lost S3 completion is recognized, an expired session restarts and an outage keeps its session', async () => {
+  const { uploadS3 } = require('../lib/sharing.cjs')
+  const { S3Client } = require('@aws-sdk/client-s3'),
+    send = S3Client.prototype.send,
+    fetch = global.fetch
+  const { dir } = setup(),
+    file = path.join(dir, 'synthetic.png')
+  fs.writeFileSync(file, Buffer.alloc(9 * 1024 * 1024))
+  const cfg = {
+    bucket: 'test',
+    endpoint: 'https://example.invalid',
+    publicBase: 'https://static.invalid',
+    region: 'us-east-1',
+    accessKey: 'fixture',
+  }
+  const failure = (name, status) =>
+    Object.assign(Error(name), { name, ...(status ? { $metadata: { httpStatusCode: status } } : {}) })
+  const job = () => ({
+    id: 'sample',
+    date: '2026-04-10T00:00:00Z',
+    type: 'png',
+    s3id: 'old',
+    parts: [
+      { PartNumber: 1, ETag: 'a' },
+      { PartNumber: 2, ETag: 'b' },
+    ],
+  })
+  let head,
+    calls = []
+  S3Client.prototype.send = async (command) => {
+    const name = command.constructor.name.replace('Command', '')
+    calls.push(name)
+    if (name === 'HeadObject') return head()
+    if (name === 'CreateMultipartUpload') {
+      assert.equal(command.input.Metadata['lumado-id'], 'sample')
+      return { UploadId: 'new' }
+    }
+    if (command.input.UploadId === 'old') throw failure('NoSuchUpload', 404)
+    return { ETag: 'fresh' }
+  }
+  global.fetch = async () => new Response(null, { status: 200 })
+  const run = (j) => uploadS3(j, file, cfg, 'synthetic', new AbortController().signal, () => {})
+  try {
+    let j = job()
+    head = () => ({ Metadata: { 'lumado-id': 'sample' } })
+    assert.equal(await run(j), 'https://static.invalid/sample.png')
+    assert.ok(j.sent)
+    assert.deepEqual(calls, ['CompleteMultipartUpload', 'HeadObject'])
+    for (const other of [
+      () => ({ Metadata: { 'lumado-id': 'someone-else' } }),
+      () => ({}),
+      () => {
+        throw failure('NotFound', 404)
+      },
+      () => {
+        throw failure('Forbidden', 403)
+      },
+    ]) {
+      j = job()
+      head = other
+      await assert.rejects(run(j), /expired/)
+      assert.ok(!j.s3id && !j.sent)
+      calls = []
+      await run(j)
+      assert.ok(j.sent)
+      assert.deepEqual(calls, [
+        'CreateMultipartUpload',
+        'UploadPart',
+        'UploadPart',
+        'CompleteMultipartUpload',
+      ])
+    }
+    for (const outage of [failure('TimeoutError'), failure('InternalError', 503)]) {
+      j = job()
+      head = () => {
+        throw outage
+      }
+      await assert.rejects(run(j), outage)
+      assert.equal(j.s3id, 'old')
+      assert.equal(j.parts.length, 2)
+    }
+  } finally {
+    S3Client.prototype.send = send
+    global.fetch = fetch
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

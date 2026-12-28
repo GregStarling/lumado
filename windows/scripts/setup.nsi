@@ -1,13 +1,18 @@
 Unicode true
-Name "Lumado for Windows • Preview"
+; Keep this file ASCII. scripts/installer.cjs supplies VERSION and SETUP.
 !ifdef LUMADO_SIGNED
-  OutFile "../dist/signed-pending/Lumado-Windows-x64-Preview.exe"
+  !define PRODUCT "Lumado"
+  !define INTRO "Install Lumado for your account."
+  OutFile "../dist/signed-pending/${SETUP}"
   !define PAYLOAD "windows-x64-signed"
   !uninstfinalize 'node signing.cjs uninstaller "%1"' = 0
 !else
-  OutFile "../dist/Lumado-Windows-x64-Preview.exe"
+  !define PRODUCT "Lumado (Windows preview)"
+  !define INTRO "Install this private preview for your account."
+  OutFile "../dist/${SETUP}"
   !define PAYLOAD "windows-x64"
 !endif
+Name "${PRODUCT}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Lumado"
 Icon "../dist/Lumado.ico"
@@ -18,7 +23,7 @@ ShowInstDetails show
 !include "LogicLib.nsh"
 !include "MUI2.nsh"
 !define MUI_WELCOMEPAGE_TITLE "Lumado for Windows"
-!define MUI_WELCOMEPAGE_TEXT "Install this private preview for your account. Quit Lumado before updating. Existing captures and settings stay on this PC."
+!define MUI_WELCOMEPAGE_TEXT "${INTRO} Quit Lumado before updating. Existing captures and settings stay on this PC."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Lumado.exe"
@@ -63,8 +68,8 @@ Section
   WriteRegStr HKCU "Software\Classes\Applications\Lumado.exe\SupportedTypes" ".mov" ""
   WriteRegStr HKCU "Software\Classes\Applications\Lumado.exe\SupportedTypes" ".mp4" ""
   WriteRegStr HKCU "Software\Classes\Applications\Lumado.exe\shell\open\command" "" '"$INSTDIR\Lumado.exe" "%1"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayName" "Lumado (Windows preview)"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayVersion" "1.0.1.5"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayName" "${PRODUCT}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "Publisher" "Active Brains LLC"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayIcon" "$INSTDIR\Lumado.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "UninstallString" '"$INSTDIR\Uninstall.exe"'
