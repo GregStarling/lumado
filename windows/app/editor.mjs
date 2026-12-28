@@ -1,6 +1,7 @@
 import {
   $,
   root,
+  fileSummary,
   button as b,
   glyph as g,
   select,
@@ -36,11 +37,10 @@ const artIcons = [
 const buttons = Object.keys(tools)
   .map((t, i) => g(t, t[0].toUpperCase() + t.slice(1) + ' (' + tools[t].toUpperCase() + ')', artIcons[i]))
   .join('')
-export async function studio(id, api, firstTool) {
+export async function studio(id, api, firstTool, current) {
   let item = await call('item', id),
-    versions = (await call('list')).filter(
-      (v) => v.group === item.group && v.type === 'png' && v.version < item.version,
-    )
+    history = (await call('list')).filter((v) => v.group === item.group && v.type === item.type),
+    versions = history.filter((v) => v.type === 'png' && v.version < item.version)
   const still = item.type === 'png',
     video = item.type === 'mp4'
   let original = still ? await image(id) : null
@@ -56,6 +56,7 @@ export async function studio(id, api, firstTool) {
     stacked = false,
     drag = null,
     preview = null
+  if (!current()) return
   const v = 'v' + item.version
   root.className = 'studio'
   root.innerHTML =
@@ -64,9 +65,16 @@ export async function studio(id, api, firstTool) {
     g('library', 'Library', 'library') +
     '<input class="grow" id="title" aria-label="Title" value="' +
     esc(item.title) +
-    '"><small>' +
-    v +
-    '</small><div class="grow"></div>' +
+    '">' +
+    (history.length > 1
+      ? select(
+          'revisionPicker',
+          Object.fromEntries(history.map((x) => [x.id, 'v' + x.version])),
+          item.id,
+          'Current version',
+        )
+      : '<small>' + v + '</small>') +
+    '<div class="grow"></div>' +
     (item.region ? b('recapture', 'Recapture', 'refresh-cw') : '') +
     (still && versions.length ? b('compare', 'Compare', 'columns-2') : '') +
     g('more', 'More', 'ellipsis') +
@@ -109,7 +117,9 @@ export async function studio(id, api, firstTool) {
       ? '<canvas tabindex="0" aria-label="Markup canvas"></canvas>'
       : video
         ? '<video src="' + src(id) + '" controls></video>'
-        : '<img alt="Animation" src="' + src(id) + '">') +
+        : item.type === 'file'
+          ? fileSummary(item)
+          : '<img alt="Animation" src="' + src(id) + '">') +
     '</section>' +
     '<footer>' +
     (still
@@ -124,8 +134,24 @@ export async function studio(id, api, firstTool) {
         ? b('trim', 'Trim video', 'clapperboard') +
           b('captions', 'Captions', 'file-text') +
           b('convert', 'Export GIF', 'video')
-        : 'Animated GIF') +
+        : item.type === 'file'
+          ? 'Local file'
+          : 'Animated GIF') +
     '</footer>'
+  const picker = $('#revisionPicker')
+  if (picker)
+    picker.onchange = async () => {
+      const wanted = picker.value
+      picker.value = id
+      picker.disabled = true
+      try {
+        await api.open(wanted)
+      } catch (err) {
+        fail(err)
+      } finally {
+        picker.disabled = false
+      }
+    }
   $('#title').onchange = async (e) => {
     try {
       item = await call('update', { id, title: e.target.value })

@@ -9,6 +9,7 @@ import {
   field,
   input,
   modal,
+  fileSummary,
   dialog,
   src,
   select,
@@ -169,7 +170,9 @@ export async function share({ item, data, combined, act }) {
     'Share ' + (combined ? 'comparison' : 'v' + item.version),
     (item.type === 'mp4'
       ? '<video controls src="' + url + '"></video>'
-      : '<img alt="Outgoing file" src="' + url + '">') +
+      : item.type === 'file'
+        ? fileSummary(item)
+        : '<img alt="Outgoing file" src="' + url + '">') +
       '<p>' +
       (combined
         ? 'Both versions will be included. Review each for private details.'

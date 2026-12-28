@@ -91,6 +91,20 @@ try {
     url = job.url
     item = job.item
   }
+  const note = db.add(Buffer.from('plain text fixture'), {
+    type: 'file',
+    extension: 'txt',
+    title: 'Test notes',
+  })
+  const requestID = await q.run({ action: 'enqueue', destination: q.settings().id, id: note.id })
+  let sent
+  for (let attempt = 0; attempt < 100; attempt++) {
+    sent = (await q.run({ action: 'list' })).jobs.find((job) => job.id === requestID)
+    if (sent.url || sent.status.includes('Retry')) break
+    await wait(150)
+  }
+  assert.equal(sent.status, 'Ready')
+  console.log('Ordinary attachment uploaded to disposable server')
   await q.run({ action: 'set', mode: 'server', email: name, password, endpoint: remote })
   console.log(
     'Disposable server: invitation, device token, private upload, replacement with stable link, sign-in passed',

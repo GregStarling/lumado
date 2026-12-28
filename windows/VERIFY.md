@@ -1,5 +1,7 @@
 # Lumado Windows preview verification
 
+Start with [the Preview 5 report](PREVIEW-5.md) for the latest local evidence. Exercise both drop surfaces, taskbar actions, a fast Pause followed by Stop, canceled device setup, interrupted export and a missing second revision on the actual installed build. Use disposable test files for the missing-revision exercise.
+
 Read [the Windows Server 2025 test results and Mac workflow comparison](GCP-QA.md) for current evidence through Preview 4, including fixes, partial passes and remaining Windows 11 work. Refer to [the Windows signing plan](SIGNING.md) for the release requirements. All four previews are private and unsigned.
 
 ## Initial development baseline, before Windows VM testing

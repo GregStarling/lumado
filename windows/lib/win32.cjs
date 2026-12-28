@@ -17,6 +17,27 @@ const info = user.func('int GetCursorInfo(_Inout_ uint8_t*)'),
   icon = user.func('int DrawIconEx(void*,int,int,uintptr_t,int,int,uint32_t,void*,uint32_t)')
 const iconInfo = user.func('int GetIconInfo(uintptr_t,_Out_ uint8_t*)')
 const pressed = user.func('int16_t GetAsyncKeyState(int)')
+// Electron reports logical bounds. Use an interior point to identify
+// the physical monitor even when adjacent displays have different scales.
+const monitorFromRect = user.func('uintptr_t MonitorFromRect(const int32_t*, uint32_t)')
+const getMonitorInfo = user.func('int GetMonitorInfoW(uintptr_t, _Inout_ int32_t*)')
+function monitorBounds({ x, y }) {
+  const handle = monitorFromRect(new Int32Array([x, y, x + 1, y + 1]), 0)
+  const info = new Int32Array(10)
+  info[0] = info.byteLength
+  if (
+    !handle ||
+    !getMonitorInfo(handle, info) ||
+    info[3] <= info[1] ||
+    info[4] <= info[2] ||
+    x < info[1] ||
+    x >= info[3] ||
+    y < info[2] ||
+    y >= info[4]
+  )
+    throw Error('The display changed. Select the area again.')
+  return { x: info[1], y: info[2], width: info[3] - info[1], height: info[4] - info[2] }
+}
 function grab(region, options = {}) {
   let { x, y, width, height } = region
   const hwnd = options.hwnd
@@ -80,7 +101,7 @@ function grab(region, options = {}) {
     if (dc) release(null, dc)
   }
 }
-module.exports = { grab }
+module.exports = { grab, monitorBounds }
 // Explorer uses CF_HDROP for file transfers. Windows takes ownership only on success.
 const kernel = ffi.load('kernel32.dll'),
   shell32 = ffi.load('shell32.dll')

@@ -15,14 +15,26 @@ const {
   net,
   desktopCapturer,
   safeStorage,
+  systemPreferences,
 } = require('electron')
 const fs = require('node:fs'),
   path = require('node:path'),
   { pathToFileURL } = require('node:url')
-const { Library, atomic, json } = require('./lib/store.cjs')
+const { Library, atomic, json, suffix } = require('./lib/store.cjs')
 const ocr = require('./lib/ocr.cjs')
 const { media } = require('./lib/media.cjs')
+const updates = require('./lib/updates.cjs')
+let availableRelease
 const { createQueue } = require('./lib/sharing.cjs')
+const {
+  appID,
+  associateShortcut,
+  jumpList,
+  taskFrom,
+  trayActions,
+  dropBounds,
+  controlBounds,
+} = require('./lib/desktop.cjs')
 const { createCapture } = require('./lib/capture.cjs')
 const test = !app.isPackaged && !!process.env.LUMADO_TEST_HOME
 const { ClipboardItem } = require('electron')
@@ -46,7 +58,7 @@ if (test) global.testClipboard = clipboard
 const dir = test ? path.resolve(process.env.LUMADO_TEST_HOME) : path.join(app.getPath('appData'), 'Lumado')
 fs.mkdirSync(dir, { recursive: true })
 app.setPath('userData', dir)
-app.setAppUserModelId('app.lumado.windows')
+app.setAppUserModelId(appID)
 app.name = 'Lumado'
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -79,6 +91,50 @@ let db,
   keyErrors = [],
   pending = []
 const aux = new Map()
+let phase = 'idle'
+function updateTray(state) {
+  if (!['idle', 'starting', 'countdown', 'paused', 'recording', 'finishing'].includes(state))
+    throw Error('Unknown recorder state')
+  if (state !== 'idle' && !capture?.recording) return
+  phase = state
+  if (!tray) return
+  const labels = {
+    starting: 'Setting up',
+    countdown: 'Countdown',
+    recording: 'Recording',
+    paused: 'Paused',
+    finishing: 'Finishing',
+  }
+  tray.setToolTip('Lumado · ' + (labels[phase] || 'Quick Capture'))
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      ...Object.entries(trayActions(phase)).map(([name, label]) => ({ label, click: () => command(name) })),
+      { type: 'separator' },
+      { label: 'Quit Lumado', click: () => app.quit() },
+    ]),
+  )
+}
+function dropTarget() {
+  if (capture.busy) throw Error('Finish your capture first.')
+  let icon
+  try {
+    icon = tray?.getBounds()
+  } catch {}
+  if (!icon?.width || !icon.height) icon = null
+  const work = (
+    icon ? screen.getDisplayMatching(icon) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  ).workArea
+  const bounds = dropBounds(work, icon)
+  const active = [...aux.values()].find((e) => e.role === 'drop')
+  if (active) {
+    active.win.setBounds(bounds)
+    active.win.show()
+    return
+  }
+  const w = panel('drop', {}, { ...bounds, resizable: false })
+  w.once('show', () => w.focus())
+}
+
 function send(action, extra = {}) {
   if (ready && main && !main.isDestroyed()) main.webContents.send('action', { action, ...extra })
 }
@@ -93,8 +149,11 @@ function show() {
 }
 function layout(mode) {
   if (mode === 'control') {
+    if (main.isMaximized()) main.unmaximize()
     main.setMinimumSize(300, 74)
-    main.setSize(482, 224)
+    const pos = controlBounds(screen.getAllDisplays(), capture.region)
+    if (pos) main.setBounds(pos)
+    else main.setSize(482, 224)
     main.setAlwaysOnTop(true)
     return
   }
@@ -150,7 +209,17 @@ function panel(role, data, options = {}) {
   return win
 }
 function settings() {
-  return { ...prefs, keyErrors, share: shares.settings() }
+  const access = {}
+  if (!test && process.platform === 'win32') {
+    for (const type of ['camera', 'microphone']) {
+      try {
+        access[type] = systemPreferences.getMediaAccessStatus(type)
+      } catch {
+        access[type] = 'unknown'
+      }
+    }
+  }
+  return { ...prefs, build: updates.build, keyErrors, access, share: shares.settings() }
 }
 function shortcuts() {
   globalShortcut.unregisterAll()
@@ -166,15 +235,19 @@ function shortcuts() {
   }
 }
 function command(action, extra = {}) {
-  if (capture?.busy && action !== 'stop') {
-    show()
+  if (capture?.busy) {
+    if (Object.hasOwn(trayActions(phase), action) && ['pause', 'stop', 'cancelCountdown'].includes(action))
+      send('recorder-command', { command: action })
+    else if (phase !== 'idle' || capture.controlling) show()
     return
   }
-  if (['quick', 'library', 'settings', 'record', 'gif'].includes(action)) show()
+  if (action === 'dropTarget') return dropTarget()
+  if (['quick', 'library', 'settings', 'record', 'gif', 'import', 'paste', 'uploads'].includes(action)) show()
   send(action, extra)
 }
 function add(data, options) {
   const item = db.add(data, options)
+  send('libraryChanged')
   if (item.type === 'png') indexImage(item)
   return item
 }
@@ -195,6 +268,7 @@ function indexImage(item, rendered) {
       }
     }
   })
+  return indexing
 }
 function bytes(v) {
   const b = Buffer.from(v)
@@ -232,32 +306,54 @@ function pin(data) {
   )
 }
 async function files(paths, revision) {
-  const ids = []
+  if (!paths.length) return
+  if (revision && paths.length !== 1) throw Error('Choose one still image for a revision.')
   for (const file of paths) {
-    if (!path.isAbsolute(file) || !fs.statSync(file).isFile()) throw Error('Choose a local file.')
-    const type = path.extname(file).toLowerCase().slice(1)
-    if (!formats.includes(type)) throw Error('Choose an image or movie.')
-    if (revision && ['mp4', 'mov', 'gif'].includes(type)) throw Error('Choose a still image for a revision.')
-    const opts = {
-      title: path.basename(file, path.extname(file)),
-      revision,
-      region: revision ? db.get(revision).region : undefined,
-    }
-    if (['gif', 'mp4'].includes(type)) ids.push(add(file, { ...opts, type }).id)
-    else {
-      const img = nativeImage.createFromPath(file)
-      if (type === 'mov' || img.isEmpty()) ids.push((await movies.importFile(file, type === 'mov', opts)).id)
-      else ids.push(add(img.toPNG(), opts).id)
-    }
+    if (!path.isAbsolute(file) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+      throw Error('Choose existing local files. Nothing was imported.')
   }
-  return ids.at(-1)
+  // Copy privately, then commit the whole selection once. Decoding can fail
+  // mid-batch. OCR, thumbnails and open events must not see partial imports.
+  const staged = []
+  function stage(data, opts) {
+    const item = db.stage(data, opts)
+    staged.push(item)
+    return item
+  }
+  try {
+    for (const file of paths) {
+      const type = path.extname(file).toLowerCase().slice(1)
+      if (revision && (!formats.includes(type) || ['mp4', 'mov', 'gif'].includes(type)))
+        throw Error('Choose a still image for a revision.')
+      const opts = {
+        title: path.basename(file, path.extname(file)),
+        revision,
+        region: revision ? db.get(revision).region : undefined,
+      }
+      if (!formats.includes(type)) stage(file, { ...opts, type: 'file', extension: type })
+      else if (['gif', 'mp4'].includes(type)) stage(file, { ...opts, type })
+      else {
+        const img = nativeImage.createFromPath(file)
+        if (type === 'mov' || img.isEmpty()) await movies.importFile(file, type === 'mov', { ...opts, stage })
+        else stage(img.toPNG(), opts)
+      }
+    }
+    db.publish(staged)
+  } catch (err) {
+    db.unstage(staged)
+    throw err
+  }
+  send('libraryChanged')
+  for (const item of staged) if (item.type === 'png') indexImage(item)
+  return staged.at(-1).id
 }
 function ingest(argv) {
+  // Development launches can include Chromium flags before the project path.
   const paths = argv.filter(
-    (s) => path.isAbsolute(s) && formats.includes(path.extname(s).slice(1).toLowerCase()),
+    (s) => path.isAbsolute(s) && s !== process.execPath && (app.isPackaged || s !== app.getAppPath()),
   )
   if (!ready) {
-    pending.push(...paths)
+    pending.push(...argv)
     return
   }
   if (capture?.busy) {
@@ -265,7 +361,7 @@ function ingest(argv) {
     return
   }
   if (!paths.length) {
-    command('quick')
+    command(taskFrom(argv))
     return
   }
   files(paths)
@@ -275,7 +371,7 @@ function ingest(argv) {
     })
     .catch(issue)
 }
-app.on('second-instance', (_e, argv) => ingest(argv))
+app.on('second-instance', (_e, argv) => ingest(argv.slice(app.isPackaged ? 1 : 2)))
 app.on('open-file', (e, p) => {
   e.preventDefault()
   ingest([p])
@@ -309,13 +405,13 @@ function linkCompleted(job) {
 const actions = {
   ready: () => {
     ready = true
-    setTimeout(() => {
-      if (pending.length) ingest(pending.splice(0))
-    }, 160)
+    if (pending.length) setImmediate(() => ingest(pending.splice(0)))
     return settings()
   },
   image: (id) => fs.readFileSync(db.fileOf(id)),
   list: () => db.list(),
+  pendingEdits: () => db.items.filter((v) => v.type === 'png' && v.marks.length && !v.ocr).map((v) => v.id),
+  marks: (id) => db.get(id).marks,
   item: (id) => {
     for (const p of aux.values()) if (p.role === 'preview' && p.data.id === id) p.win.close()
     return db.get(id)
@@ -324,7 +420,7 @@ const actions = {
   remove: (id) => db.remove(id),
   scan: ({ id, data, marks }) => {
     const v = db.get(id)
-    if (JSON.stringify(v.marks) === JSON.stringify(marks)) indexImage(v, bytes(data))
+    if (JSON.stringify(v.marks) === JSON.stringify(marks)) return indexImage(v, bytes(data))
   },
   layout,
   show,
@@ -336,12 +432,12 @@ const actions = {
     if (!paths) {
       const result = await dialog.showOpenDialog(main, {
         properties: revision ? ['openFile'] : ['openFile', 'multiSelections'],
-        filters: [
-          {
-            name: 'Images and recordings',
-            extensions: revision ? formats.filter((t) => !['mp4', 'mov', 'gif'].includes(t)) : formats,
-          },
-        ],
+        filters: revision
+          ? [{ name: 'Still images', extensions: formats.filter((t) => !['mp4', 'mov', 'gif'].includes(t)) }]
+          : [
+              { name: 'All files', extensions: ['*'] },
+              { name: 'Images and recordings', extensions: formats },
+            ],
       })
       if (result.canceled) return
       paths = result.filePaths
@@ -360,7 +456,8 @@ const actions = {
   pin,
   fileCopy: (id) => capture.copyFile(db.fileOf(id)),
   save: async ({ id, data, type = 'png', name = 'Lumado', reveal = false }) => {
-    if (!['png', 'jpg', 'mp4', 'gif', 'srt'].includes(type)) throw Error('Unsupported format')
+    if (id) type = suffix(db.get(id))
+    else if (!['png', 'jpg', 'mp4', 'gif', 'srt'].includes(type)) throw Error('Unsupported format')
     const r = await dialog.showSaveDialog(main, {
       defaultPath: name.replace(/[<>:"/\\|?*]/g, '-').slice(0, 110) + '.' + type,
       filters: [{ name: type.toUpperCase(), extensions: [type] }],
@@ -372,7 +469,41 @@ const actions = {
       return true
     }
   },
+  recorderStatus: updateTray,
+  findTray: () => {
+    let rect
+    try {
+      rect = tray?.getBounds()
+    } catch {}
+    if (!rect?.width || !rect.height) return false
+    const { workArea: work } = screen.getDisplayMatching(rect)
+    const bounds = dropBounds(work, rect)
+    const win = panel(
+      'locate',
+      {
+        above: rect.y < bounds.y,
+        offset: Math.max(16, Math.min(bounds.width - 16, rect.x + rect.width / 2 - bounds.x)),
+      },
+      { ...bounds, height: 108, resizable: false },
+    )
+    if (bounds.y > work.y + work.height / 2) win.setPosition(bounds.x, bounds.y + 30)
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.close()
+    }, 6500)
+    return true
+  },
+  dropTarget,
   prefs: () => settings(),
+  updates: async () => {
+    availableRelease = null
+    const result = await updates.check()
+    if (result.newer) availableRelease = result.latest
+    return result
+  },
+  release: () => {
+    if (!availableRelease) throw Error('Check for Windows updates first.')
+    return shell.openExternal(updates.releasePage + 'windows-v' + availableRelease)
+  },
   settings: (s) => {
     if (!test && process.platform === 'win32')
       app.setLoginItemSettings({ openAtLogin: s.launch, name: 'Lumado', args: ['--background'] })
@@ -389,14 +520,17 @@ const actions = {
       camera: 'ms-settings:privacy-webcam',
       startup: 'ms-settings:startupapps',
       tray: 'ms-settings:taskbar',
-      versions: 'https://github.com/GregStarling/lumado/releases',
     }
     if (!Object.hasOwn(urls, what)) throw Error('Unknown destination')
     return shell.openExternal(urls[what])
   },
   quit: () => app.quit(),
   capture: (d) => capture.run(d),
-  record: (d) => capture.record(d),
+  record: async (d) => {
+    const result = await capture.record(d)
+    if (d.action === 'end') updateTray('idle')
+    return result
+  },
   scroll: (d) => capture.scroll(d),
   media: (d) => movies.run(d),
   sharing,
@@ -412,6 +546,15 @@ ipcMain.handle('studio', async (e, name, data) => {
     }
     if (name === 'close') {
       entry.win.close()
+      return
+    }
+    if (entry.role === 'drop' && name === 'import') {
+      if (capture.busy) throw Error('Finish your capture first.')
+      if (!Array.isArray(data?.paths) || !data.paths.length) throw Error('Drop files here.')
+      const id = await files(data.paths)
+      show()
+      send('edit', { id })
+      if (!entry.win.isDestroyed()) entry.win.close()
       return
     }
     if (entry.role === 'select' && name === 'choose') return capture.choose(entry, data)
@@ -455,6 +598,7 @@ app
     })
     main.webContents.on('render-process-gone', () => {
       capture.abort()
+      updateTray('idle')
       ready = false
       main.reload()
       show()
@@ -467,7 +611,10 @@ app
       if (url.hostname !== 'original' || !/^\/[a-f0-9-]{36}$/.test(url.pathname))
         return new Response('', { status: 404 })
       try {
-        return net.fetch(pathToFileURL(db.fileOf(url.pathname.slice(1))).href, { headers: req.headers })
+        const id = url.pathname.slice(1)
+        // Generic attachments are copy/save only. Never render active file contents.
+        if (db.get(id).type === 'file') return new Response('', { status: 404 })
+        return net.fetch(pathToFileURL(db.fileOf(id)).href, { headers: req.headers })
       } catch {
         return new Response('', { status: 404 })
       }
@@ -478,33 +625,45 @@ app
     session.defaultSession.setDisplayMediaRequestHandler((req, cb) => capture.audio(req, cb))
     if (!test) {
       tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 24, height: 24 }))
-      tray.setToolTip('Lumado • Quick Capture')
       tray.on('click', () => command('quick'))
-      tray.setContextMenu(
-        Menu.buildFromTemplate([
-          ...Object.entries({
-            quick: 'Quick Capture',
-            screenshot: 'Screenshot',
-            annotate: 'Annotate',
-            window: 'Window',
-            display: 'Full screen',
-            scroll: 'Scrolling screenshot',
-            record: 'Record',
-            gif: 'GIF',
-            library: 'Library',
-            settings: 'Settings',
-          }).map(([name, label]) => ({ label, click: () => command(name) })),
-          { type: 'separator' },
-          { label: 'Quit Lumado', click: () => app.quit() },
-        ]),
-      )
+      updateTray('idle')
+      if (process.platform === 'win32' && app.isPackaged) {
+        try {
+          const shortcut = path.join(
+            app.getPath('appData'),
+            'Microsoft',
+            'Windows',
+            'Start Menu',
+            'Programs',
+            'Lumado.lnk',
+          )
+          if (fs.existsSync(shortcut) && !associateShortcut(shell, shortcut, process.execPath))
+            console.warn('Start menu shortcut is unassociated.')
+        } catch {
+          console.warn('Start menu shortcut is unavailable.')
+        }
+        try {
+          if (!app.setUserTasks(jumpList(process.execPath))) console.warn('Taskbar actions are unavailable.')
+        } catch {
+          console.warn('Taskbar actions are unavailable.')
+        }
+      }
+    } else {
+      global.testTray = {
+        actions: () => trayActions(phase),
+        choose: (action) => {
+          if (!Object.hasOwn(trayActions(phase), action)) throw Error('Action unavailable')
+          command(action)
+        },
+      }
     }
     shortcuts()
     main.once('ready-to-show', () => {
       if (!process.argv.includes('--background')) show()
     })
     main.loadFile(html)
-    ingest(process.argv.slice(app.isPackaged ? 1 : 2))
+    const args = process.argv.slice(app.isPackaged ? 1 : 2)
+    if (args.some((a) => a.startsWith('--lumado-task=') || path.isAbsolute(a))) ingest(args)
     db.items.filter((v) => v.type === 'png' && !v.ocr && !v.marks.length).forEach((item) => indexImage(item))
   })
   .catch((e) => {

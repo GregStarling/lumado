@@ -9,22 +9,29 @@ function createCapture({ main, db, panel, deliver, send, show, add, issue, fixtu
     fixture
       ? fixture.displays
       : screen.getAllDisplays().map((d, i) => {
-          const origin = screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y })
-          const { width, height } = d.size
+          if (process.platform !== 'win32') throw Error('Run the Windows build to capture a screen.')
+          const center = screen.dipToScreenPoint({
+            x: d.bounds.x + Math.floor(d.bounds.width / 2),
+            y: d.bounds.y + Math.floor(d.bounds.height / 2),
+          })
+          const physical = require('./win32.cjs').monitorBounds(center)
           return {
             id: String(d.id),
             name: d.label || 'Display ' + (i + 1),
             bounds: d.bounds,
             scale: d.scaleFactor,
-            ...origin,
-            width: Math.round(width * d.scaleFactor),
-            height: Math.round(height * d.scaleFactor),
+            ...physical,
           }
         })
   function validate(region) {
     const d = displays().find((d) => d.id === region.id)
     if (
       !d ||
+      (region.displayWidth !== undefined &&
+        (region.displayWidth !== d.width || region.displayHeight !== d.height)) ||
+      ![region.x, region.y, region.width, region.height].every(Number.isInteger) ||
+      region.width <= 0 ||
+      region.height <= 0 ||
       region.x < d.x ||
       region.y < d.y ||
       region.x + region.width > d.x + d.width ||
@@ -50,6 +57,8 @@ function createCapture({ main, db, panel, deliver, send, show, add, issue, fixtu
       scale: d.scale,
       originX: d.x,
       originY: d.y,
+      displayWidth: d.width,
+      displayHeight: d.height,
       x: d.x + x,
       y: d.y + y,
       width: Math.round((r.x + r.width) * d.width) - x,
@@ -64,27 +73,33 @@ function createCapture({ main, db, panel, deliver, send, show, add, issue, fixtu
     if (session) throw Error('Finish the previous capture first.')
     try {
       if (mode === 'window' && !win) {
+        const request = { mode }
+        session = request
         const sources = fixture
           ? fixture.windows
           : await desktopCapturer.getSources({
               types: ['window'],
               thumbnailSize: { width: 180, height: 120 },
             })
+        if (session !== request) return
+        session = null
         const windows = sources
           .filter((s) => !s.name.startsWith('Lumado') && /^window:\d+:/.test(s.id))
           .map((s) => ({ id: s.id, title: s.name, preview: s.thumbnail.toDataURL() }))
+        if (!windows.length) throw Error('No windows available. Open the window you want to capture first.')
         windowIds = new Set(windows.map((w) => w.id))
         show()
         send('windows', { windows })
         return
       }
-      session = { mode, options }
+      const request = { mode, options }
+      session = request
       const pointer = fixture
         ? fixture.displays[0]
         : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
       main.hide()
       await wait(180)
-      if (!session) return
+      if (session !== request) return
       if (mode === 'window') {
         if (!windowIds.delete(win)) throw Error('Choose the window again.')
         const frame = grab({}, { hwnd: BigInt(win.split(':')[1]) })
@@ -115,6 +130,8 @@ function createCapture({ main, db, panel, deliver, send, show, add, issue, fixtu
           active: d.id === String(pointer.id) || ds.length === 1,
           photo: img.toPNG(),
           scale: d.scale,
+          pixelWidth: d.width,
+          pixelHeight: d.height,
         }
         const win = panel('select', data, {
           ...d.bounds,
@@ -126,12 +143,32 @@ function createCapture({ main, db, panel, deliver, send, show, add, issue, fixtu
         win.setAlwaysOnTop(true, 'screen-saver')
         win.setBounds(d.bounds)
         choices.push({ win, img, d })
+        // Alt+F4 and a disconnected display must dismiss every selector.
+        win.once('closed', () => {
+          if (choices.some((c) => c.win === win)) {
+            abort()
+            show()
+          }
+        })
       }
     } catch (e) {
       abort()
       show()
       throw e
     }
+  }
+  // Subsample the growing strip into a tiny bitmap without cloning the entire capture on each join.
+  function thumbnail({ pixels, width, height }) {
+    const factor = Math.min(100 / width, 164 / height)
+    const w = Math.max(1, Math.round(width * factor)),
+      h = Math.max(1, Math.round(height * factor))
+    const small = Buffer.alloc(w * h * 4)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const from = Math.floor((y * height) / h) * width + Math.floor((x * width) / w)
+        small.writeUInt32LE(pixels.readUInt32LE(4 * from), 4 * (y * w + x))
+      }
+    return image({ pixels: small, width: w, height: h }).toDataURL()
   }
   function startRecording(region) {
     if (Math.min(region.width, region.height) < 48) throw Error('Choose a larger recording area.')
@@ -162,7 +199,7 @@ function createCapture({ main, db, panel, deliver, send, show, add, issue, fixtu
       if (mode === 'scroll') {
         session.region = region
         session.stitch = new Stitcher(crop.toBitmap(), region.width, region.height)
-        send('control', { height: region.height })
+        send('control', { height: region.height, preview: thumbnail(session.stitch) })
         return
       }
       abort()
@@ -194,14 +231,25 @@ function createCapture({ main, db, panel, deliver, send, show, add, issue, fixtu
       }
       const state = stitch.append(next)
       if (action !== 'finish' || ['full', 'lost'].includes(state))
-        return { state, height: stitch.height, count: stitch.count }
+        return {
+          state,
+          height: stitch.height,
+          count: stitch.count,
+          preview: state === 'joined' ? thumbnail(stitch) : undefined,
+        }
     }
     const id = add(image(stitch).toPNG(), { title: 'Scrolling screenshot' }).id
     abort()
     return { id }
   }
   async function record({ action, options }) {
-    if (action === 'displays') return displays()
+    if (action === 'displays') {
+      const ds = displays()
+      const active = fixture
+        ? ds[0].id
+        : String(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id)
+      return ds.sort((a, b) => Number(b.id === active) - Number(a.id === active))
+    }
     if (action === 'area' || action === 'display')
       return run({ mode: action === 'area' ? 'recordArea' : 'recordDisplay', options })
     if (action === 'end') {
@@ -233,6 +281,15 @@ function createCapture({ main, db, panel, deliver, send, show, add, issue, fixtu
     return require('./win32.cjs').fileClipboard(main.getNativeWindowHandle(), file)
   }
   return {
+    get region() {
+      return session?.region
+    },
+    get recording() {
+      return Boolean(session?.region && session.mode.startsWith('record'))
+    },
+    get controlling() {
+      return Boolean(session?.stitch)
+    },
     get busy() {
       return !!session
     },

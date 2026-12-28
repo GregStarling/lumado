@@ -15,6 +15,14 @@ test('parse all Windows bindings, exercise synthetic BGRA, cursor exclusion, win
       return (...args) => {
         calls.push(name)
         switch (name) {
+          case 'MonitorFromRect':
+            assert.deepEqual(Array.from(args[0]), [-910, 300, -909, 301])
+            return fail ? 0 : 719
+          case 'GetMonitorInfoW':
+            assert.equal(args[0], 719)
+            assert.equal(args[1][0], 40)
+            args[1].set([40, -1919, -280, 0, 800])
+            return 1
           case 'GetWindowRect':
             args[1].set([-300, 10, -120, 280])
             return 1
@@ -43,7 +51,11 @@ test('parse all Windows bindings, exercise synthetic BGRA, cursor exclusion, win
     Error,
   }
   vm.runInNewContext(src, context)
-  const { grab } = context.module.exports
+  const { grab, monitorBounds } = context.module.exports
+  assert.deepEqual(
+    { ...monitorBounds({ x: -910, y: 300 }) },
+    { x: -1919, y: -280, width: 1919, height: 1080 },
+  )
   const region = { width: 200, height: 121, x: 28, y: 0 }
   let frame = grab(region)
   assert.equal(frame.pixels[0], 84)
@@ -58,6 +70,7 @@ test('parse all Windows bindings, exercise synthetic BGRA, cursor exclusion, win
   assert.equal(frame.height, 270)
   assert.ok(calls.includes('PrintWindow'))
   fail = true
+  assert.throws(() => monitorBounds({ x: -910, y: 300 }), /display changed/)
   assert.throws(() => grab(region))
   for (const f of ['DeleteObject', 'DeleteDC', 'ReleaseDC'])
     assert.equal(calls.filter((x) => x === f).length, 4)

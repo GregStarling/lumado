@@ -73,3 +73,9 @@ The local suite passed 19 tests. The unsigned build verified 3,898 payload files
 Test the final signed setup through a normal browser download on clean Windows 11 x64 with default security settings. Recheck the installed app and uninstaller, cold launch, upgrade keeping the library, removal, and SHA-256 after download. Record any SmartScreen prompt verbatim. Signing identifies the publisher and does not guarantee an immediate reputation with SmartScreen. [Windows distribution guidance](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
 
 If the organization is ineligible, price a publicly trusted code-signing certificate from a recognized certification authority or evaluate Store distribution. Retain the same installation and verification gates. [Microsoft signing alternatives](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
+
+## Windows release discovery
+
+The manual update check uses the public [repository releases](https://github.com/GregStarling/lumado/releases) through GitHub’s [list releases API](https://docs.github.com/en/rest/releases/releases#list-releases). For a future authorized Windows release, use the numeric four-part PE version in the tag `windows-vA.B.C.D`. Name the final signed installer `Lumado-Windows-x64-A.B.C.D.exe` and its matching digest file `Lumado-Windows-x64-A.B.C.D.exe.sha256`. Generate the checksum record with the final filename. Verify both the renamed file and its SHA-256 before any release.
+
+Only the newest 100 release entries are examined. The UI offers the release page only if a newer, non-draft, non-prerelease entry has both matching assets with completed uploads. Availability does not authenticate the assets. The application neither downloads nor executes an installer. The signing and acceptance steps above still apply. Never repurpose an unsigned preview as a public update.

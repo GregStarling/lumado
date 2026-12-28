@@ -30,6 +30,15 @@ if (process.argv[2] === 'client') {
     () => {},
   )
   assert.equal(link, origin + '/files/demo/2026/12/check.png')
+  const note = await uploadS3(
+    { date: job.date, id: 'doc', type: 'file', extension: 'html' },
+    'guide.html',
+    cfg,
+    'disposable',
+    new AbortController().signal,
+    () => {},
+  )
+  assert.equal(note, origin + '/files/demo/2026/12/doc.html')
 } else {
   const dir = mkdtempSync(join(tmpdir(), 'lumado-store-')),
     key = join(dir, 'test.key'),
@@ -65,7 +74,11 @@ if (process.argv[2] === 'client') {
       const method = req.method
       requests.push([method, req.url.split('?')[0], !!req.headers.authorization])
       if (method === 'PUT') {
-        uploaded = Buffer.concat(chunks)
+        if (req.url.includes('doc.html')) {
+          assert.equal(req.headers['content-type'], 'application/octet-stream')
+          assert.match(req.headers['content-disposition'], /^attachment;/)
+          assert.deepEqual(Buffer.concat(chunks), readFileSync('guide.html'))
+        } else uploaded = Buffer.concat(chunks)
         res.setHeader('etag', '"ok"')
       }
       if (method === 'GET') {
@@ -85,7 +98,9 @@ if (process.argv[2] === 'client') {
     assert.deepEqual(uploaded, input)
     assert.deepEqual(
       requests,
-      ['PUT', 'HEAD', 'GET'].map((m) => [m, '/files/demo/2026/12/check.png', m === 'PUT']),
+      ['check.png', 'doc.html'].flatMap((file) =>
+        ['PUT', 'HEAD', 'GET'].map((m) => [m, '/files/demo/2026/12/' + file, m === 'PUT']),
+      ),
     )
     console.log('Temporary HTTPS storage: AWS SDK PUT, exact image bytes, public HEAD and ranged GET OK')
   } finally {

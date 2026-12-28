@@ -22,6 +22,15 @@ function assertId(id) {
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) throw Error('Invalid identifier')
   return id
 }
+// Only simple extensions may form storage paths. Unknown or absent
+// extensions keep the bytes as a generic download.
+function suffix(item) {
+  if (['png', 'mp4', 'gif'].includes(item.type)) return item.type
+  if (item.type !== 'file') throw Error('Unsupported format')
+  return typeof item.extension === 'string' && /^[a-z0-9]{1,16}$/.test(item.extension)
+    ? item.extension
+    : 'bin'
+}
 class Library {
   constructor(dir) {
     this.dir = dir
@@ -29,7 +38,7 @@ class Library {
     this.file = path.join(dir, 'library.json')
     this.items = json(this.file, [])
     for (const name of fs.readdirSync(dir)) {
-      if (!/^[0-9a-f-]{36}\.(png|mp4|gif)\.removing$/.test(name)) continue
+      if (!/^[0-9a-f-]{36}\.[a-z0-9]{1,16}\.removing$/.test(name)) continue
       const file = path.join(dir, name)
       if (this.items.some((v) => v.id === name.split('.')[0])) fs.renameSync(file, file.slice(0, -9))
       else fs.rmSync(file)
@@ -41,9 +50,7 @@ class Library {
     return item
   }
   fileOf(id) {
-    const { type } = this.get(id)
-    if (!['png', 'mp4', 'gif'].includes(type)) throw Error('Unsupported format')
-    return path.join(this.dir, assertId(id) + '.' + type)
+    return path.join(this.dir, assertId(id) + '.' + suffix(this.get(id)))
   }
   list() {
     return this.items.map(({ marks, ocr, ...rest }) => ({
@@ -56,30 +63,48 @@ class Library {
     atomic(this.file, JSON.stringify(items))
     this.items = items
   }
-  add(data, { type = 'png', title = 'Screenshot', revision, region } = {}) {
+  add(data, options) {
+    const item = this.stage(data, options)
+    try {
+      this.publish([item])
+    } catch (e) {
+      this.unstage([item])
+      throw e
+    }
+    return item
+  }
+  publish(staged) {
+    this.commit([...staged].reverse().concat(this.items))
+  }
+  unstage(staged) {
+    for (const item of staged)
+      fs.rmSync(path.join(this.dir, assertId(item.id) + '.' + suffix(item)), { force: true })
+  }
+  stage(data, { type = 'png', title = 'Screenshot', extension, revision, region } = {}) {
     const prev = revision && this.get(revision),
       id = randomUUID(),
       group = prev?.group || id
-    if (!['png', 'mp4', 'gif'].includes(type) || !data?.length) throw Error('Empty or unsupported capture')
+    if (!['png', 'mp4', 'gif', 'file'].includes(type) || !data?.length)
+      throw Error('Empty or unsupported capture')
     const item = {
       id,
       group,
       type,
+      ...(type === 'file'
+        ? {
+            extension: suffix({ type, extension }),
+            size: typeof data === 'string' ? fs.statSync(data).size : data.length,
+          }
+        : {}),
       title: prev?.title || title,
       created: Date.now(),
       region,
       marks: [],
       version: 1 + Math.max(0, ...this.items.filter((x) => x.group === group).map((x) => x.version)),
     }
-    const file = path.join(this.dir, id + '.' + type)
+    const file = path.join(this.dir, id + '.' + suffix(item))
     if (typeof data === 'string') fs.copyFileSync(data, file, fs.constants.COPYFILE_EXCL)
     else atomic(file, data)
-    try {
-      this.commit([item, ...this.items])
-    } catch (e) {
-      fs.rmSync(file)
-      throw e
-    }
     return item
   }
   update(id, { title, marks, ocr }) {
@@ -114,4 +139,4 @@ class Library {
     fs.rmSync(trash, { force: true })
   }
 }
-module.exports = { atomic, json, assertId, Library }
+module.exports = { atomic, json, assertId, Library, suffix }

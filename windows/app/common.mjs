@@ -139,3 +139,23 @@ export function ask(title, value = '', description = '') {
     }
   })
 }
+
+export function fileSummary(item) {
+  const size =
+    item.size >= 1048576
+      ? (item.size / 1048576).toFixed(1) + ' MB'
+      : item.size >= 1024
+        ? (item.size / 1024).toFixed(1) + ' KB'
+        : item.size + ' bytes'
+  return (
+    '<div class="attachment">' +
+    icon('file-text') +
+    '<strong>' +
+    esc(item.title) +
+    '.' +
+    esc(item.extension) +
+    '</strong><small>' +
+    esc(size) +
+    '</small><p>Copy, save or share this file. Lumado keeps its contents private until you share it.</p></div>'
+  )
+}

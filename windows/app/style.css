@@ -558,3 +558,66 @@ body.dragging::after {
     min-height: 29px;
   }
 }
+.drop header,
+.locate header {
+  -webkit-app-region: drag;
+  padding: 8px 12px;
+}
+.drop button,
+.locate button {
+  -webkit-app-region: no-drag;
+}
+.drop .target {
+  margin: 4px 12px 12px;
+  flex: 1;
+  padding: 8px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed #b7caef;
+  border-radius: 10px;
+  background: #f5f8ff;
+  color: #2144b3;
+  text-align: center;
+  font-weight: 550;
+  overflow: auto;
+}
+.drop.over .target {
+  background: #e6efff;
+  border-color: var(--blue);
+}
+.locate p {
+  margin: 4px 14px;
+  font-size: 13px;
+}
+.locate .pointer {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  border: 8px solid transparent;
+  border-top-color: var(--blue);
+  border-bottom: 0;
+}
+.locate .pointer.above {
+  top: 0;
+  bottom: auto;
+  transform: translateX(-50%) rotate(180deg);
+}
+.attachment {
+  max-width: 340px;
+  margin: auto;
+  padding: 22px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.attachment svg {
+  height: 48px;
+  width: 48px;
+  color: var(--blue);
+}
+.attachment p {
+  color: var(--muted);
+  margin: 6px 0;
+}

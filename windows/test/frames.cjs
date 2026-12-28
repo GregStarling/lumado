@@ -12,6 +12,18 @@ exports.fixture = (nativeImage, dir) => {
     height: 660,
     scale: 1.5,
   }
+  // Physical origin is negative. Put the simulated window on the visible
+  // desktop so the same fixture runs on a single build host.
+  const second = {
+    id: '101',
+    name: 'Left monitor',
+    x: -853,
+    y: -200,
+    bounds: { x: 60, y: 78, width: 682, height: 480 },
+    width: 853,
+    height: 600,
+    scale: 1.25,
+  }
   const file = path.join(dir, 'offset')
   const bgra = Buffer.alloc(1020 * 2000 * 4)
   for (let y = 0; y < 2000; y++)
@@ -22,7 +34,11 @@ exports.fixture = (nativeImage, dir) => {
       bgra[idx + 2] = Math.floor(y / 8) % 223
       bgra[idx + 3] = 255
     }
-  function frame({ x = 0, y = 0, width = 1020, height = 660 }) {
+  function frame({ id, x = 0, y = 0, width = 1020, height = 660 }) {
+    if (id === second.id) {
+      x -= second.x
+      y -= second.y
+    }
     const off = fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0
     const pixels = Buffer.alloc(width * height * 4)
     for (let i = 0; i < height; i++) {
@@ -33,7 +49,11 @@ exports.fixture = (nativeImage, dir) => {
   }
   return {
     frame,
-    displays: [d],
+    get displays() {
+      return process.env.LUMADO_FRAMES === 'mixed' && !fs.existsSync(path.join(dir, 'unplugged'))
+        ? [d, second]
+        : [d]
+    },
     windows: [
       {
         id: 'window:100:0',

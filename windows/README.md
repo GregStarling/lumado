@@ -4,7 +4,7 @@ Private preview for Windows 11 x64. Install for the current user, launch from St
 
 The [Mac build](../README.md) and public site are separate. Do not replace the public release or advertise a Windows download until native acceptance, signing, distribution rights, and the matching source bundle are verified.
 
-The latest private build is Preview 4 (1.0.1.4). Its recovery changes passed local tests and replay. Preview 3 was the last build tested on Windows Server. See [native VM results and known differences from the Mac](GCP-QA.md) and [Windows signing](SIGNING.md). In this version, the base and presentation views share a recording stream. On four or fewer logical processors, recording with zoom or halo at 921,600 pixels or above targets 12 frames per second before export.
+The latest private build is [Preview 5 (1.0.1.5)](PREVIEW-5.md). It adds monitor selection, tray controls, an optional countdown, taskbar commands, a movable drop target, live scroll progress, private attachments and manual Windows update checks. See the [Preview 5 evidence and remaining gaps](PREVIEW-5.md) before testing. Preview 3 was the last build tested on Windows Server. See [native VM results and known differences from the Mac](GCP-QA.md) and [Windows signing](SIGNING.md). In this version, the base and presentation views share a recording stream. On four or fewer logical processors, recording with zoom or halo at 921,600 pixels or above targets 12 frames per second before export.
 
 ## Develop
 
@@ -19,6 +19,8 @@ Capture, Windows file clipboard operations, device access, startup, and speech r
 
 The main process owns native handles, encrypted credentials, local originals, persisted edits and staged exports. The sandboxed interface gets commands through preload.cjs. Screen selection and editor gestures use image coordinates. Each display carries an origin and scale used to translate regions to physical pixels. GDI reads top-down BGRA frames. Cursor graphics are drawn separately during recording only if selected. The stitching code rejects ambiguous offsets. Avoid fixed headers and moving content.
 
+A multi-file import only enters the library after all files can be staged. Generic attachments are copied locally without in-app rendering. A non-standard extension may be normalized to .bin. Verify contents before sharing. A thumbnail for a marked image uses the edited pixels or a shield placeholder. A pending edited OCR scan also uses the edited image after restart.
+
 The recorder saves numbered WebM takes, closes device inputs when paused and uses local FFmpeg for output. Recovery retains the folder on a damaged, missing or incompatible part. Captions can use manual timing, SRT, or an installed Windows speech engine where available. The speech script runs under the existing Windows execution policy. No model is downloaded.
 
 OCR uses bundled English Tesseract data. The original and edit history are local. Edited captures are rescanned. A submitted PNG is flattened with opaque blocks applied last. Movies and GIFs retain their file metadata. No upload is made by default. Only explicit link creation or replacement stages an upload. Credentials use Electron safeStorage on Windows. Endpoint changes do not forward a saved token. Jobs resume only for an active profile. Canceling a job does not remove remote parts. Use an appropriate storage lifecycle policy.
@@ -30,9 +32,10 @@ The Node media tests need FFmpeg with libvpx, libopus, libx264, libass and palet
 ~~~sh
 (cd ../server && npm ci && npm run build)
 npm run check
+node test/https-storage.mjs
 ~~~
 
-The desktop tests use disposable library roots and an in-memory clipboard. The flow suite uses a generated display and never grants actual screen, camera or microphone access. The development harness accepts ELECTRON_EXECUTABLE for an already verified matching runtime. A Mac run proves shared interface and protocol behavior only. Windows smoke checks remain separate.
+The optional HTTPS endpoint check also requires OpenSSL and runs on loopback. The desktop tests use disposable library roots and an in-memory clipboard. The flow suite uses a generated display and never grants actual screen, camera or microphone access. The development harness accepts ELECTRON_EXECUTABLE for an already verified matching runtime. A Mac run proves shared interface and protocol behavior only. Windows smoke checks remain separate.
 
 ## Build a private installer
 

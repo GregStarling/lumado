@@ -1,9 +1,9 @@
 const path = require('path'),
   fs = require('fs'),
   { randomUUID, createHash } = require('crypto')
-const { atomic, json, assertId } = require('./store.cjs')
+const { atomic, json, assertId, suffix } = require('./store.cjs')
 const { setTimeout: delay } = require('node:timers/promises')
-const mime = { png: 'image/png', gif: 'image/gif', mp4: 'video/mp4' }
+const mime = { png: 'image/png', gif: 'image/gif', mp4: 'video/mp4', file: 'application/octet-stream' }
 function address(s, query = false) {
   const u = new URL(s)
   if (u.protocol !== 'https:' || u.username || u.password || u.hash || (!query && u.search))
@@ -74,7 +74,7 @@ async function uploadServer(job, file, cfg, secret, signal, checkpoint) {
       hasher = createHash('sha256')
     for await (const chunk of fs.createReadStream(file, { signal })) hasher.update(chunk)
     const sha256 = hasher.digest('hex'),
-      filename = job.id + '.' + job.type
+      filename = job.id + '.' + suffix(job)
     let result
     if (size < 5 * 1024 * 1024) {
       const form = new FormData()
@@ -173,7 +173,7 @@ async function uploadS3(job, file, cfg, secret, signal, checkpoint) {
     UploadPartCommand,
     CompleteMultipartUploadCommand,
   } = require('@aws-sdk/client-s3')
-  const key = job.id + '.' + job.type
+  const key = job.id + '.' + suffix(job)
   const prefix = cfg.prefix
     ?.replaceAll('{yyyy}', job.date.slice(0, 4))
     .replaceAll('{mm}', job.date.slice(5, 7))
@@ -187,7 +187,12 @@ async function uploadS3(job, file, cfg, secret, signal, checkpoint) {
       credentials: { accessKeyId: cfg.accessKey, secretAccessKey: secret },
     })
     const target = { Bucket: cfg.bucket, Key: (prefix ? prefix + '/' : '') + key }
-    const metadata = { ...target, ContentType: mime[job.type], ...(cfg.acl ? { ACL: 'public-read' } : {}) }
+    const metadata = {
+      ...target,
+      ContentType: mime[job.type],
+      ...(job.type === 'file' ? { ContentDisposition: 'attachment; filename="' + key + '"' } : {}),
+      ...(cfg.acl ? { ACL: 'public-read' } : {}),
+    }
     const send = (command) => client.send(command, { abortSignal: signal })
     try {
       const size = fs.statSync(file).size,
@@ -395,6 +400,7 @@ function createQueue({ dir, db, safeStorage, changed, upload, completed }) {
         group: d.combined ? null : item.group,
         title: item.title,
         type: item.type,
+        ...(item.type === 'file' ? { extension: suffix(item) } : {}),
         destination: state.current,
         failures: 0,
         next: 0,

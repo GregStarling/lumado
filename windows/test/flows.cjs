@@ -80,8 +80,14 @@ const { _electron } = require('playwright'),
     await area('scroll')
     await btn('finish').waitFor()
     const offset = (n) => fs.writeFileSync(path.join(dir, 'offset'), String(n))
+    assert.ok(await p.locator('#notice').isHidden())
+    const initialStrip = await p.locator('#strip').getAttribute('src')
     offset(160)
     await p.getByText(/2 joined/).waitFor()
+    assert.ok(await p.locator('#strip').evaluate((img) => img.naturalWidth > 0))
+    assert.notEqual(await p.locator('#strip').getAttribute('src'), initialStrip)
+    if (process.env.LUMADO_SCREENSHOTS)
+      await p.screenshot({ path: path.join(process.env.LUMADO_SCREENSHOTS, 'scroll.png') })
     offset(320)
     await click('finish')
     await p.locator('#surface canvas').waitFor()
@@ -101,6 +107,7 @@ const { _electron } = require('playwright'),
       })
     })
     await click('record')
+    await p.locator('#countdown').uncheck()
     await p.locator('#camera').check()
     await p.locator('dialog [data-act="display"]').click()
     await p.getByText('Camera denied by test', { exact: true }).waitFor({ timeout: 4000 })
@@ -112,6 +119,39 @@ const { _electron } = require('playwright'),
     })
     assert.deepEqual(jobs, initialJobs, 'A failed device request should not create empty recovery jobs')
     console.log('Denied camera returns to Quick Capture with no empty recovery entry')
+    // A stuck device request must not trap the user. Release late grants.
+    await p.evaluate(() => {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        configurable: true,
+        value: () =>
+          new Promise((resolve) => {
+            window.releaseLate = () =>
+              resolve({
+                getTracks: () => [
+                  {
+                    stop() {
+                      window.lateStopped = true
+                    },
+                  },
+                ],
+              })
+          }),
+      })
+    })
+    await click('record')
+    await p.locator('#countdown').uncheck()
+    await p.locator('#mic').check()
+    await p.locator('dialog [data-act="display"]').click()
+    await p.waitForFunction(() => !!window.releaseLate)
+    await click('cancel')
+    await btn('screenshot').waitFor()
+    await p.evaluate(() => {
+      window.releaseLate()
+      delete navigator.mediaDevices.getUserMedia
+    })
+    await p.waitForFunction(() => window.lateStopped)
+    assert.deepEqual(await p.evaluate(() => window.lumado.call('media', { action: 'recover' })), initialJobs)
+    console.log('Canceled hung microphone setup. Late stream stopped. No empty recovery job.')
     // The device and first frame may be available even when encoding cannot start.
     await p.evaluate(() => {
       const start = MediaRecorder.prototype.start
@@ -121,6 +161,7 @@ const { _electron } = require('playwright'),
       }
     })
     await click('record')
+    await p.locator('#countdown').uncheck()
     await p.locator('dialog [data-act="display"]').click()
     await p.getByText('Encoder unavailable in test', { exact: true }).waitFor({ timeout: 4000 })
     await p.getByRole('button', { name: 'Back to Quick Capture' }).click()
@@ -135,7 +176,7 @@ const { _electron } = require('playwright'),
     await p.locator('#zoom').check()
     await p.locator('#halo').check()
     await p.locator('dialog [data-act="display"]').click()
-    await btn('pause').waitFor()
+    await p.waitForFunction(() => document.querySelector('#clock')?.innerText.includes(':'))
     await p.waitForTimeout(850)
     await click('pause')
     await p.waitForTimeout(470)

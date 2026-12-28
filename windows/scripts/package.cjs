@@ -89,8 +89,8 @@ async function build() {
       Data.IconFile.from(ico).icons.map((i) => i.data),
     )
   for (const ver of Resource.VersionInfo.fromEntries(res.entries)) {
-    ver.setFileVersion(1, 0, 1, 4)
-    ver.setProductVersion(1, 0, 1, 4)
+    ver.setFileVersion(1, 0, 1, 5)
+    ver.setProductVersion(1, 0, 1, 5)
     for (const lang of ver.getAllLanguagesForStringValues())
       ver.setStringValues(lang, {
         CompanyName: 'Active Brains LLC',
