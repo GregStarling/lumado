@@ -7,7 +7,10 @@ const fs = require('fs'),
 const { NtExecutable, NtExecutableResource, Resource, Data } = require('resedit')
 const cache = process.env.LUMADO_CACHE || path.resolve('dist/cache')
 const version = require('../package.json').devDependencies.electron
-const destination = path.resolve('dist/windows-x64')
+const signed = process.argv[2] === '--signed'
+if (process.argv.length !== (signed ? 3 : 2)) throw Error('Expected no flags or --signed')
+const staging = signed ? 'windows-x64-signed' : 'windows-x64'
+const destination = path.resolve('dist', staging)
 const app = path.join(destination, 'resources/app')
 function obtain(url, hash) {
   const file = path.join(cache, url.split('/').pop())
@@ -21,6 +24,11 @@ function obtain(url, hash) {
   return file
 }
 async function build() {
+  const { configuration, verifier } = require('./signing.cjs')
+  const signer = signed ? verifier(configuration(true)) : null
+  const output = signed ? 'dist/signed-pending' : 'dist'
+  if (signed && (fs.existsSync('dist/signed') || fs.existsSync(output)))
+    throw Error('Use a clean release workspace. Signed or pending files already exist.')
   fs.mkdirSync(cache, { recursive: true })
   const ename = 'electron-v' + version + '-win32-x64.zip'
   const zip = obtain(
@@ -97,6 +105,7 @@ async function build() {
   res.outputResource(exe)
   fs.writeFileSync(path.join(destination, 'Lumado.exe'), Buffer.from(exe.generate()))
   fs.unlinkSync(exePath)
+  if (signed) signer.sign(path.join(destination, 'Lumado.exe'))
   const names = fs.readdirSync(destination, { recursive: true }).map((s) => s.replaceAll('\\', '/'))
   const files = names.filter((n) => fs.statSync(path.join(destination, n)).isFile())
   const directories = names
@@ -108,8 +117,19 @@ async function build() {
     [...files.map((n) => 'Delete ' + quote(n)), ...directories.map((n) => 'RMDir ' + quote(n))].join('\n'),
   )
   console.log('Building installer with ' + files.length + ' files')
-  run(process.env.MAKENSIS || 'makensis', ['-V2', 'scripts/setup.nsi'], { stdio: 'inherit' })
-  const setup = 'dist/Lumado-Windows-x64-Preview.exe'
+  if (signed) fs.mkdirSync(output)
+  const flag = process.platform === 'win32' ? '/' : '-'
+  const options = signed ? [flag + 'DLUMADO_SIGNED'] : []
+  run(process.env.MAKENSIS || 'makensis', [flag + 'V2', ...options, 'scripts/setup.nsi'], {
+    stdio: 'inherit',
+  })
+  const name = 'Lumado-Windows-x64-Preview.exe'
+  const setup = path.join(output, name)
+  if (signed) {
+    signer.sign(setup)
+    // Verify the unpacked app and uninstaller before releasing a checksum.
+    require('./verify.cjs').verifyPayload(setup, destination, signer)
+  }
   fs.writeFileSync(
     setup + '.sha256',
     crypto.createHash('sha256').update(fs.readFileSync(setup)).digest('hex') +
@@ -117,7 +137,8 @@ async function build() {
       path.basename(setup) +
       '\n',
   )
-  console.log('Created ' + setup)
+  if (signed) fs.renameSync(output, 'dist/signed')
+  console.log('Created ' + (signed ? path.join('dist/signed', name) : setup))
 }
 build().catch((e) => {
   console.error(e)

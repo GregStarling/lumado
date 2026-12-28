@@ -1,6 +1,13 @@
 Unicode true
 Name "Lumado for Windows • Preview"
-OutFile "../dist/Lumado-Windows-x64-Preview.exe"
+!ifdef LUMADO_SIGNED
+  OutFile "../dist/signed-pending/Lumado-Windows-x64-Preview.exe"
+  !define PAYLOAD "windows-x64-signed"
+  !uninstfinalize 'node signing.cjs uninstaller "%1"' = 0
+!else
+  OutFile "../dist/Lumado-Windows-x64-Preview.exe"
+  !define PAYLOAD "windows-x64"
+!endif
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Lumado"
 Icon "../dist/Lumado.ico"
@@ -41,7 +48,7 @@ Section
     Abort
   install:
   SetOutPath "$INSTDIR"
-  File /r "../dist/windows-x64/*"
+  File /r "../dist/${PAYLOAD}/*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Lumado.lnk" "$INSTDIR\Lumado.exe"
   WriteRegStr HKCU "Software\Classes\Applications\Lumado.exe\SupportedTypes" ".png" ""

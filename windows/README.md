@@ -45,7 +45,7 @@ npm run verify
 
 The script checks the pinned Electron Windows archive against the installed Electron checksum list, and the FFmpeg archive against its pinned release digest. LUMADO_CACHE can point to an archive cache. Production dependencies are installed for win32-x64 with lifecycle scripts disabled. NSIS generates a current-user setup executable under dist, along with a separate SHA-256 checksum. The verification command unpacks the NSIS payload into a temporary directory, compares every staged file, checks the architecture of app binaries and checks the packaged source against the checkout. NSIS itself uses a Windows installer stub.
 
-This preview is unsigned. The Apple Developer ID cannot sign a Windows release. Before any public release, validate the actual installed app and uninstaller, sign the Windows binaries and installer with the publisher's Windows signing identity, timestamp, and regenerate the checksum from the signed output.
+The default preview build is unsigned. The separate [Microsoft Artifact Signing procedure](SIGNING.md) uses package:signed and verify:signed on a protected Windows x64 host. The Apple Developer ID cannot sign a Windows release. Before any public release, validate the actual installed app and uninstaller, sign the Windows binaries and installer with the publisher's Windows signing identity, timestamp, and regenerate the checksum from the signed output.
 
 ## Third-party components
 

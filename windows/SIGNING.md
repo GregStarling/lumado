@@ -1,37 +1,75 @@
 # Signing Lumado for Windows
 
+## While approval is pending
+
+Active Brains LLC is awaiting Microsoft approval. Keep the existing application and follow any verification requests in Microsoft’s portal. The existing private preview is unsigned. No Azure signing attempt has run.
+
 ## Recommended route
 
 Use Microsoft Artifact Signing Basic, organization validation, and a **Public Trust** certificate profile for the direct download from lumado.app. Confirm the legal publisher before enrollment. The current installer metadata says Active Brains LLC. Only use that name if it matches the business records. The public trust test profile is for development and its signatures have no public trust. [Microsoft trust models](https://learn.microsoft.com/azure/artifact-signing/concept-trust-models)
 
 Basic lists at $9.99 per month for 5,000 signatures and $0.005 per extra signature. Each signed file consumes quota. Azure billing is separate from the Active Brains GCP account. The website and downloads can stay on GCP. [Microsoft pricing](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-change-sku)
 
-## What the owner does
+## Enrollment reference
 
 1. Use the business Microsoft Entra tenant and an Azure subscription authorized for the service. Confirm the subscription and cost before provisioning anything. Check that the organization's country qualifies for Public Trust. US organizations are listed. No account or certificate was purchased as part of this test. [Azure setup](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
 2. Register Microsoft.CodeSigning, create an Artifact Signing account on Basic in a supported region, and assign the Artifact Signing Identity Verifier role to the business representative. Choose **Organization** and **Public** for validation. Use the exact registered company name, business identifier, address and company website. Prepare an individually monitored company email address and a different secondary address on the same domain. Use a shared address only for the secondary contact. [Validation requirements](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
 3. The representative enters their name as printed on their government ID and completes personal and company verification with Microsoft. Submit documents only through Microsoft's flow. Allow several business days and watch for additional verification requests. [Microsoft identity and release guidance](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
-4. When approved, create the **Public Trust** certificate profile. Grant the release identity **Artifact Signing Certificate Profile Signer** only on that profile. The setup handoff only needs the Azure account context, account name, region and profile name. Keep secrets and identification out of chat, build logs and the repository. [Microsoft signing integration](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
 
-## Engineering work for the signed candidate
+## After approval
 
-These are planned steps. The private preview is unsigned. There is no active signing workflow in the preview package script.
+1. In Azure, use the approved organization identity to create a **Public Trust** certificate profile for direct downloads. Review the certificate subject preview. Check that the publisher matches Active Brains LLC before proceeding. [Microsoft profile creation](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
+2. On the approved profile, grant **Artifact Signing Certificate Profile Signer** to the dedicated release identity. Keep identification documents, tokens and credentials inside Microsoft and the protected runner. Use short-lived authentication. [Microsoft integration](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
+3. Keep the exact signing account name, regional endpoint, profile name and approved certificate subject available to the release operator. No private key needs to be copied.
 
-- Use a restricted Windows release runner and a short-lived workload identity. Install Microsoft's Artifact Signing Client Tools and matching x64 Windows SDK SignTool. Configure the metadata file using Endpoint, CodeSigningAccountName and CertificateProfileName. Use the endpoint for the chosen Azure region. [Microsoft SignTool integration](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
-- Review the exact release artifacts, native dependency provenance, notices and corresponding sources before signing. Preserve valid upstream signatures. Inventory the FFmpeg helper, DLLs and native Node modules and approve any unsigned executables deliberately. Do not indiscriminately sign every dependency.
-- In scripts/package.cjs, sign the final branded Lumado.exe **after** the icon and version edits and **before** the NSIS build. In scripts/setup.nsi sign the generated uninstaller with the NSIS !uninstfinalize hook and require a successful exit. Sign the completed installer last. Require a valid timestamp and verified publisher on every Lumado binary before emitting checksums. Do not fall back to unsigned output in a release job.
-- Use SHA-256 and an RFC 3161 timestamp. A PowerShell invocation for a single reviewed binary follows. Supply the paths from the protected runner. The timestamp and metadata arguments follow [Microsoft's signing instructions](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations). The verification flags follow [SignTool documentation](https://learn.microsoft.com/en-us/windows/desktop/SecCrypto/signtool).
+## Private candidate build
 
-~~~powershell
-& $SignTool sign /v /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib $Dlib /dmdf $Metadata $File
-if ($LASTEXITCODE -ne 0) { throw "Signing failed for $File" }
-& $SignTool verify /pa /all /tw /v $File
-if ($LASTEXITCODE -ne 0) { throw "Signature or timestamp verification failed for $File" }
-$sig = Get-AuthenticodeSignature -LiteralPath $File
-if ($sig.Status -ne "Valid" -or !$sig.TimeStamperCertificate) { throw "Untrusted or untimestamped file" }
-if (!$ExpectedSubject -or $sig.SignerCertificate.Subject -ne $ExpectedSubject) { throw "Unexpected signer" }
+Use a clean Windows x64 workspace on a trusted release runner. Install the project build dependencies in windows/README.md, the Windows SDK x64 SignTool, Windows PowerShell, and Microsoft's matching x64 Artifact Signing client and runtime. Configure a metadata JSON file **outside the repository**. Replace the example values with the actual account values. Use the endpoint that corresponds to the account's region. [Microsoft client tools, metadata and endpoints](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
+
+~~~json
+{
+  "Endpoint": "https://eus.codesigning.azure.net/",
+  "CodeSigningAccountName": "example-account",
+  "CertificateProfileName": "example-profile"
+}
 ~~~
 
-- Run the existing payload verifier on the signed staging tree and extracted installer. Test the final signed setup through a normal browser download on clean Windows 11 x64 with default security settings. Recheck the installed app and uninstaller, cold launch, upgrade keeping the library, removal, and SHA-256 after download. Record any SmartScreen prompt verbatim. Signing identifies the publisher and does not guarantee an immediate reputation with SmartScreen. [Windows distribution guidance](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
+Set these variables in the release environment. Use absolute file paths.
+
+| Variable | Value |
+| --- | --- |
+| LUMADO_SIGNTOOL | Windows SDK x64 signtool.exe |
+| LUMADO_SIGNING_DLIB | Matching x64 Azure.CodeSigning.Dlib.dll |
+| LUMADO_SIGNING_METADATA | Path to the metadata JSON |
+| LUMADO_SIGNING_SUBJECT | Exact approved full certificate subject as represented by Windows, including the other validated fields |
+| MAKENSIS and SEVENZIP | Paths to the NSIS compiler and 7-Zip executable |
+
+Run these local readiness checks from the windows directory. They do not request a signature. The preflight checks the host, files and metadata. Azure access and publisher trust are only checked during actual signing.
+
+~~~powershell
+npm ci
+if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
+node scripts/signing.cjs check
+if ($LASTEXITCODE -ne 0) { throw "Signing preflight failed" }
+~~~
+
+Review the source revision, native dependencies, redistribution rights, notices and corresponding source. Keep upstream vendor signatures intact. Use a trusted checkout with no concurrent builds. After approval and authorization to sign, run the following in the same workspace. A successful run requests signatures on three executables through Microsoft. No release is published automatically.
+
+~~~powershell
+npm run package:signed
+if ($LASTEXITCODE -ne 0) { throw "Signing or packaging failed" }
+npm run verify:signed
+if ($LASTEXITCODE -ne 0) { throw "Signed candidate verification failed" }
+~~~
+
+The explicit command signs Lumado.exe after branding, then signs Uninstall.exe through the [NSIS uninstaller hook](https://nsis.sourceforge.io/Docs/Chapter5.html#uninstfinalize) before embedding it. It signs the final setup executable last. SignTool uses SHA-256, an RFC 3161 timestamp, and verify /pa /all /tw. The verifier rejects nonzero exits, invalid trust, absent timestamps, unexpected publisher names or mismatched certificate subjects. It checks the extracted copies of both inner binaries and compares the packaged payloads to staging. [SignTool reference](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
+
+Only after verification does the build promote the pending directory to dist/signed with the installer and final SHA-256 file. Existing signed or pending directories cause the next attempt to stop. Preserve prior outputs and use a fresh workspace. Never distribute a failed attempt, anything under dist/signed-pending or the ordinary unsigned dist output.
+
+## Validation still required
+
+The local suite passed 19 tests. The unsigned build verified 3,898 payload files. Signing tests cover metadata validation, simulated signer responses, missing timestamps, wrong publishers, failed subprocesses, unsupported hosts, and a real NSIS compile with a dummy payload and a test hook. The hook failure stopped compilation. A successful hook produced an identical uninstaller after extraction. These tests did not sign any file.
+
+Test the final signed setup through a normal browser download on clean Windows 11 x64 with default security settings. Recheck the installed app and uninstaller, cold launch, upgrade keeping the library, removal, and SHA-256 after download. Record any SmartScreen prompt verbatim. Signing identifies the publisher and does not guarantee an immediate reputation with SmartScreen. [Windows distribution guidance](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
 
 If the organization is ineligible, price a publicly trusted code-signing certificate from a recognized certification authority or evaluate Store distribution. Retain the same installation and verification gates. [Microsoft signing alternatives](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)

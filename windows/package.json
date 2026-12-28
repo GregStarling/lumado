@@ -10,6 +10,8 @@
     "test": "node --test test/*.test.cjs",
     "desktop": "node test/desktop.cjs",
     "package": "node scripts/package.cjs",
+    "package:signed": "node scripts/icons.cjs && node scripts/package.cjs --signed",
+    "verify:signed": "node scripts/verify.cjs --signed",
     "prestart": "node scripts/icons.cjs",
     "predesktop": "node scripts/icons.cjs",
     "prepackage": "node scripts/icons.cjs",
