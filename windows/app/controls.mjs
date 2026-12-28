@@ -315,7 +315,7 @@ export async function movie(action, id, open) {
     }
   dialog.addEventListener('close', () => v.pause(), { once: true })
 }
-export async function record(gif, open, lock, event) {
+export async function record(gif, open, lock, home, event) {
   if (!event) {
     const displays = await call('record', { action: 'displays' })
     const switchNames = {
@@ -391,14 +391,17 @@ export async function record(gif, open, lock, event) {
   const scale = Math.min(1, 3840 / Math.max(r.width, r.height)),
     w = Math.floor((r.width * scale) / 2) * 2,
     h = Math.floor((r.height * scale) / 2) * 2
-  function layer() {
+  function layer(rows = 1) {
     const c = document.createElement('canvas')
     c.width = w
-    c.height = h
+    c.height = h * rows
     return c
   }
   const original = layer(),
-    effect = !gif && (o.zoom || o.halo) ? layer() : null
+    effect = !gif && (o.zoom || o.halo) ? layer(2) : null
+  // Keep both views on one clock. A single encoder writes the clean frame
+  // above the presentation frame. Recovery splits them at the same boundary.
+  const fps = gif ? o.fps : effect && navigator.hardwareConcurrency <= 4 && w * h >= 1280 * 720 ? 12 : 30
   const takeStream = (s) => {
     streams.push(s)
     return s
@@ -444,7 +447,12 @@ export async function record(gif, open, lock, event) {
     }
     if (effect) {
       const e = effect.getContext('2d')
+      e.drawImage(original, 0, 0)
       e.save()
+      e.beginPath()
+      e.rect(0, h, w, h)
+      e.clip()
+      e.translate(0, h)
       if (o.zoom && age < 1) {
         const z = 1 + 0.44 * Math.sin(age * Math.PI)
         e.translate(click.x * (1 - z), click.y * (1 - z))
@@ -474,6 +482,11 @@ export async function record(gif, open, lock, event) {
     if (o.system) {
       const s = takeStream(await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }))
       if (!s.getAudioTracks().length) throw Error('System sound is unavailable.')
+      // GDI already captures the selected area. Only keep the loopback track.
+      for (const video of s.getVideoTracks()) {
+        s.removeTrack(video)
+        video.stop()
+      }
       audio.push(s)
     }
     if (o.mic) audio.push(takeStream(await navigator.mediaDevices.getUserMedia({ audio: true })))
@@ -486,33 +499,31 @@ export async function record(gif, open, lock, event) {
     }
     await frame()
     for (const s of streams) for (const t of s.getTracks()) t.onended = trackFailure
-    const index = part++
-    for (const c of [original, effect].filter(Boolean)) {
-      const stream = takeStream(c.captureStream(gif ? o.fps : 30))
-      if (mix) stream.addTrack(mix.stream.getAudioTracks()[0])
-      const writer = new MediaRecorder(stream, {
-        mimeType: 'video/webm;codecs=vp8' + (mix ? ',opus' : ''),
-        videoBitsPerSecond: 10000000,
-      })
-      writer.ondataavailable = (e) => {
-        if (e.data.size)
-          saved = saved
-            .then(async () =>
-              media('chunk', {
-                id: take,
-                part: index,
-                effects: c === effect,
-                bytes: await e.data.arrayBuffer(),
-              }),
-            )
-            .catch((e) => {
-              error = e
-            })
-      }
-      writer.onerror = () => failTake(Error('Recording failed.'))
-      writer.start(1000)
-      writers.push(writer)
+    const index = part
+    const stream = takeStream((effect || original).captureStream(fps))
+    if (mix) stream.addTrack(mix.stream.getAudioTracks()[0])
+    const writer = new MediaRecorder(stream, {
+      mimeType: 'video/webm;codecs=vp8' + (mix ? ',opus' : ''),
+      videoBitsPerSecond: effect ? 20000000 : 10000000,
+    })
+    writer.ondataavailable = (e) => {
+      if (e.data.size)
+        saved = saved
+          .then(async () =>
+            media('chunk', {
+              id: take,
+              part: index,
+              bytes: await e.data.arrayBuffer(),
+            }),
+          )
+          .catch((e) => {
+            error = e
+          })
     }
+    writer.onerror = () => failTake(Error('Recording failed.'))
+    writer.start(1000)
+    part++
+    writers.push(writer)
     started = performance.now()
     playing = true
     pauseBtn.textContent = 'Pause'
@@ -530,7 +541,7 @@ export async function record(gif, open, lock, event) {
       } catch (e) {
         return failTake(e)
       }
-      if (playing) tick = setTimeout(next, Math.max(0, 1000 / (gif ? o.fps : 30) - (performance.now() - t)))
+      if (playing) tick = setTimeout(next, Math.max(0, 1000 / fps - (performance.now() - t)))
     }
     next()
   }
@@ -570,7 +581,12 @@ export async function record(gif, open, lock, event) {
     try {
       await endPart()
       if (error) throw error
-      if (reason) throw reason
+      if (reason) {
+        // Device setup failed before the first writer existed. Never remove a
+        // started part, even if an input failed immediately or during resume.
+        if (take && part === 0) await media('discard', { id: take })
+        throw reason
+      }
       if (take) output = await media(cancel ? 'discard' : 'finish', { id: take })
     } catch (e) {
       reason = e
@@ -583,12 +599,20 @@ export async function record(gif, open, lock, event) {
       if (output.warnings.length) notice('Partial recovery. Original parts retained.')
       if (o.captions) await movie('captions', output.id, open)
     } else {
-      if (reason)
-        window.alert(
-          reason.message + ' Check device access. Open More → Recover recordings for unfinished takes.',
+      // Use the existing router. Reloading the renderer can strand the controls
+      // during a cancelled capture or an input error.
+      await home()
+      if (reason) {
+        const help =
+          part === 0
+            ? 'Check device access or turn off the unavailable input and try again.'
+            : 'Open More → Recover recordings to check for saved parts.'
+        modal(
+          part === 0 ? 'Couldn’t start recording' : 'Recording interrupted',
+          '<p>' + esc(reason.message || String(reason)) + '</p><p>' + help + '</p>',
+          b('dismiss', 'Back to Quick Capture', 'check', 'primary'),
         )
-      await call('layout', 'quick')
-      window.location.reload()
+      }
     }
   }
   function failTake(e) {
@@ -620,7 +644,7 @@ export async function record(gif, open, lock, event) {
   root.addEventListener('click', handler)
   disable(true)
   try {
-    take = await media('start', { options: o })
+    take = await media('start', { options: { ...o, paired: Boolean(effect) } })
     await startPart()
     disable(false)
   } catch (e) {

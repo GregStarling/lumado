@@ -1,8 +1,10 @@
 # Lumado Windows preview verification
 
-This is a private test build for Windows 11 x64. The Mac release, public downloads, website and user library are unchanged. The desktop code ran under Electron on Apple silicon with a separate test profile. No Windows OS, signing service, real microphone, real camera or private screen content was used. Full parity remains unverified.
+Read [the Windows Server 2025 test results and Mac workflow comparison](GCP-QA.md) for current evidence through Preview 4, including fixes, partial passes and remaining Windows 11 work. Refer to [the Windows signing plan](SIGNING.md) for the release requirements. All four previews are private and unsigned.
 
-## Coverage against the Mac release
+## Initial development baseline, before Windows VM testing
+
+This section records the initial Mac-hosted checks for Preview 1. The desktop code ran under Electron on Apple silicon with a separate test profile. Gaps below describe that baseline. The linked report supersedes its native test status.
 
 | Workflow | Implemented in Windows | Evidence and gaps |
 | --- | --- | --- |
@@ -21,7 +23,7 @@ This is a private test build for Windows 11 x64. The Mac release, public downloa
 
 From the windows directory use the development setup in README.md. Run npm run check for the unit, desktop, restart, simulated display and team runs. Run node test/https-storage.mjs with OpenSSL installed for the local TLS object request test. It trusts a temporary certificate in the test child only. The storage fixture checks bytes, path, methods and presence or absence of the authorization header. It does not validate a real provider's signature or permissions. Run npm run package and npm run verify to build and extract.
 
-## First Windows session
+## Windows 11 release checks
 
 Use a disposable Windows 11 x64 desktop with non-sensitive material. Run these checks under a standard account. Do not disable SmartScreen, endpoint protection or organizational policy. If a policy blocks the unsigned preview, record the message and use a signed build for that environment.
 
@@ -34,4 +36,4 @@ Use a disposable Windows 11 x64 desktop with non-sensitive material. Run these c
 
 ## Resume here
 
-Native Windows validation is the next step. Keep the preview private. Before public distribution resolve the Windows signing identity, validate the signed installer and uninstaller on a fresh machine, retain corresponding sources and notices, and document any remaining parity gaps.
+Continue with a Windows 11 x64 test PC, two monitors at different scaling settings, a microphone and camera. Recheck physical input, denied access and recovery, capture-control exclusion, long recording sync and signed installation. Keep the unsigned previews private. See [the latest report](GCP-QA.md) for which checks were automated on Windows Server and what remains open.

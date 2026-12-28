@@ -232,7 +232,7 @@ async function route(action) {
       return settings()
     case 'record':
     case 'gif':
-      return record(a === 'gif', open, lock)
+      return record(a === 'gif', open, lock, home)
     case 'recover':
       return movie('recover', null, open)
     case 'destinations':
@@ -302,7 +302,7 @@ async function main() {
       return
     }
     if (e.action === 'control') return progress(e, open, lock, home)
-    if (e.action === 'start-recording') return record(e.gif, open, lock, e)
+    if (e.action === 'start-recording') return record(e.gif, open, lock, home, e)
     if (e.action === 'windows') {
       modal(
         'Choose a window',

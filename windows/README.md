@@ -4,6 +4,8 @@ Private preview for Windows 11 x64. Install for the current user, launch from St
 
 The [Mac build](../README.md) and public site are separate. Do not replace the public release or advertise a Windows download until native acceptance, signing, distribution rights, and the matching source bundle are verified.
 
+The latest private build is Preview 4 (1.0.1.4). Its recovery changes passed local tests and replay. Preview 3 was the last build tested on Windows Server. See [native VM results and known differences from the Mac](GCP-QA.md) and [Windows signing](SIGNING.md). In this version, the base and presentation views share a recording stream. On four or fewer logical processors, recording with zoom or halo at 921,600 pixels or above targets 12 frames per second before export.
+
 ## Develop
 
 Use Node 22.16 or later and npm. From this directory run:

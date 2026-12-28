@@ -57,7 +57,7 @@ Section
   WriteRegStr HKCU "Software\Classes\Applications\Lumado.exe\SupportedTypes" ".mp4" ""
   WriteRegStr HKCU "Software\Classes\Applications\Lumado.exe\shell\open\command" "" '"$INSTDIR\Lumado.exe" "%1"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayName" "Lumado (Windows preview)"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayVersion" "1.0.1.1"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayVersion" "1.0.1.4"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "Publisher" "Active Brains LLC"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "DisplayIcon" "$INSTDIR\Lumado.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lumado" "UninstallString" '"$INSTDIR\Uninstall.exe"'

@@ -90,6 +90,47 @@ const { _electron } = require('playwright'),
     console.log('Scroll + immediate Finish captured final frame')
     offset(0)
     await click('quick')
+    // Exercise the OS denying a requested input without accessing a host device.
+    const initialJobs = await p.evaluate(() => window.lumado.call('media', { action: 'recover' }))
+    await p.evaluate(() => {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        configurable: true,
+        value: async () => {
+          throw new DOMException('Camera denied by test', 'NotAllowedError')
+        },
+      })
+    })
+    await click('record')
+    await p.locator('#camera').check()
+    await p.locator('dialog [data-act="display"]').click()
+    await p.getByText('Camera denied by test', { exact: true }).waitFor({ timeout: 4000 })
+    await p.getByRole('button', { name: 'Back to Quick Capture' }).click()
+    await btn('screenshot').waitFor({ timeout: 4000 })
+    const jobs = await p.evaluate(() => {
+      delete navigator.mediaDevices.getUserMedia
+      return window.lumado.call('media', { action: 'recover' })
+    })
+    assert.deepEqual(jobs, initialJobs, 'A failed device request should not create empty recovery jobs')
+    console.log('Denied camera returns to Quick Capture with no empty recovery entry')
+    // The device and first frame may be available even when encoding cannot start.
+    await p.evaluate(() => {
+      const start = MediaRecorder.prototype.start
+      MediaRecorder.prototype.start = function () {
+        MediaRecorder.prototype.start = start
+        throw new DOMException('Encoder unavailable in test', 'NotSupportedError')
+      }
+    })
+    await click('record')
+    await p.locator('dialog [data-act="display"]').click()
+    await p.getByText('Encoder unavailable in test', { exact: true }).waitFor({ timeout: 4000 })
+    await p.getByRole('button', { name: 'Back to Quick Capture' }).click()
+    await btn('screenshot').waitFor({ timeout: 4000 })
+    assert.deepEqual(
+      await p.evaluate(() => window.lumado.call('media', { action: 'recover' })),
+      initialJobs,
+      'An encoder that never started should not leave an empty recovery job',
+    )
+    console.log('Failed encoder start leaves no empty recording')
     await click('record')
     await p.locator('#zoom').check()
     await p.locator('#halo').check()

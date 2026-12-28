@@ -123,7 +123,22 @@ function media({ dir, db, add }) {
   }
   async function finish(id) {
     const p = folder(id),
-      options = json(path.join(p, 'options.json'), {})
+      options = json(path.join(p, 'options.json'), null)
+    const files = fs.readdirSync(p)
+    const pairedFiles = files.some((name) => name.startsWith('paired-') && name.endsWith('.webm'))
+    // Missing settings must never turn two stacked views into one export or
+    // authorize deletion. A distinct prefix also protects new takes on rollback.
+    if (
+      !options ||
+      typeof options !== 'object' ||
+      Array.isArray(options) ||
+      ('paired' in options && typeof options.paired !== 'boolean') ||
+      (options.paired && (options.gif || !(options.zoom || options.halo))) ||
+      (pairedFiles &&
+        (!options.paired || files.some((name) => /^(original|presentation)-.*\.webm$/.test(name))))
+    ) {
+      throw Error('Recording settings are missing or inconsistent. The original parts were kept.')
+    }
     if (busy.has(id)) throw Error('This recording is already exporting.')
     busy.add(id)
     sessions.delete(id)
@@ -131,10 +146,10 @@ function media({ dir, db, add }) {
       const results = [],
         warnings = []
       for (const prefix of ['original', 'presentation']) {
-        const parts = fs
-          .readdirSync(p)
-          .filter((name) => name.startsWith(prefix + '-') && name.endsWith('.webm'))
-          .sort()
+        // Preview 3 used original-* with paired=true. Earlier releases
+        // kept the two views in separate original-* and presentation-* files.
+        const source = pairedFiles ? 'paired' : options.paired ? 'original' : prefix
+        const parts = files.filter((name) => name.startsWith(source + '-') && name.endsWith('.webm')).sort()
         if (!parts.length) {
           if (prefix === 'original' || (!options.gif && (options.zoom || options.halo)))
             warnings.push('Missing ' + prefix)
@@ -142,7 +157,7 @@ function media({ dir, db, add }) {
         }
         const clips = []
         let profile
-        if (parts.some((f, i) => Number(f.slice(prefix.length + 1, -5)) !== i))
+        if (parts.some((f, i) => Number(f.slice(source.length + 1, -5)) !== i))
           warnings.push('Missing ' + prefix + ' part')
         for (const [i, f] of parts.entries()) {
           const out = prefix + i + '.mp4'
@@ -159,7 +174,9 @@ function media({ dir, db, add }) {
                 '-y',
                 ...safeInput(f),
                 '-vf',
-                even + ',fps=30',
+                (options.paired ? 'crop=iw:ih/2:0:' + (prefix === 'original' ? '0' : 'ih/2') + ',' : '') +
+                  even +
+                  ',fps=30',
                 ...mp4,
                 out,
               ],
@@ -218,7 +235,7 @@ function media({ dir, db, add }) {
       const key = randomUUID()
       fs.mkdirSync(folder(key))
       atomic(path.join(folder(key), 'options.json'), JSON.stringify(d.options))
-      sessions.set(key, true)
+      sessions.set(key, d.options.paired === true)
       return key
     }
     if (action === 'chunk') {
@@ -227,7 +244,10 @@ function media({ dir, db, add }) {
       fs.appendFileSync(
         path.join(
           folder(id),
-          (d.effects ? 'presentation' : 'original') + '-' + String(d.part).padStart(6, '0') + '.webm',
+          (sessions.get(id) ? 'paired' : d.effects ? 'presentation' : 'original') +
+            '-' +
+            String(d.part).padStart(6, '0') +
+            '.webm',
         ),
         Buffer.from(d.bytes),
       )
