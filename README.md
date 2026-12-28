@@ -1,8 +1,12 @@
 # Lumado for Mac
 
-Capture a region, mark it up and come back to it after a fix. Lumado keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
+Take a screenshot, mark the part that matters, and paste it into a chat with your coding agent or teammates. Recapture the same area and compare the fix side by side. Lumado works offline without an account.
 
-**Lumado 1.0.1** runs on Apple silicon Macs with macOS 15 or later. The full Mac app is free. Optional sharing through your own server or storage provider may incur hosting costs.
+**[Download Lumado 1.0.1 for Mac](https://github.com/GregStarling/lumado/releases/download/v1.0.1/Lumado-1.0.1.dmg)**
+
+Free for Apple silicon Macs with macOS 15 or later. The signed and notarized installer includes an offline guide. Optional sharing through your own server or storage provider may incur hosting costs.
+
+[Website](https://lumado.app/) &nbsp; [Compare prices](https://lumado.app/compare) &nbsp; [Release notes and checksum](https://github.com/GregStarling/lumado/releases/tag/v1.0.1)
 
 [Releases and checksums](https://github.com/GregStarling/lumado/releases) include the original [Glint 1.0.0 disk image](https://github.com/GregStarling/lumado/releases/download/v1.0.0/Glint-1.0.0.dmg). If upgrading, quit Glint before opening Lumado. They share a library and preferences. Keep only one running at a time.
 
