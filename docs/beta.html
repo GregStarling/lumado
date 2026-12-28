@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Try Glint for Mac · Private beta</title>
+<title>Glint for Mac · Getting started</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f8f7;color:#182f30;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 main{max-width:724px;padding:36px 24px 60px;margin:auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -30,12 +30,12 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 @media(max-height:420px){dialog[open]{overflow:auto}#tasks{overflow:visible}}
 </style>
 <main>
-<header><strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#076960"/><path d="M8 13V8H13 M23 8H28V13 M28 23V28H23 M13 28H8V23" stroke="#91f1da" stroke-width="2.2" fill="none"/><path d="M18 7 Q19 17 29 18 Q19 19 18 29 Q17 19 7 18 Q17 17 18 7" fill="white"/></svg> Glint</strong><span class="tag">Private beta · RC5 · Build 13 · macOS 15 or later</span></header>
+<header><strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#076960"/><path d="M8 13V8H13 M23 8H28V13 M28 23V28H23 M13 28H8V23" stroke="#91f1da" stroke-width="2.2" fill="none"/><path d="M18 7 Q19 17 29 18 Q19 19 18 29 Q17 19 7 18 Q17 17 18 7" fill="white"/></svg> Glint</strong><span class="tag">1.0.0 · Build 14 · macOS 15 or later</span></header>
 <h1>Show me what changed.</h1>
-<p>Try Glint on a real task or use the sample below. I’m curious where you hesitate. If you get stuck, that’s useful feedback too.</p>
+<p>Try the sample below to capture a change, compare two versions and share the result.</p>
 <p>Open the disk image, drag Glint to Applications, then open it from there. You don’t need an account. Captures start on your Mac.</p>
 <details><summary>Need help opening Glint or granting access?</summary>
-<p>If your Mac blocks the app, stop and tell me the exact message. Keep your security settings on.</p>
+<p>If your Mac blocks the app, stop and note the exact message. Keep your security settings on.</p>
 <p>For screen capture, choose <strong>Set up screen access</strong>. In System Settings, go to Privacy &amp; Security → Screen &amp; System Audio Recording. Enable Glint in the top list. If missing, drag Glint’s tile into that list or use + to choose it from Applications. Reopen Glint if macOS asks. Microphone and camera are optional.</p>
 <p>To import an existing PNG, drag it onto the Glint icon in your Dock or choose Open With → Glint in Finder. You can also try the sample in Glint’s empty library without granting screen access.</p></details>
 <section>
@@ -59,22 +59,22 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 </dialog>
 </section>
 <section>
-<h2>Tell me what happened</h2>
-<p>These answers stay on this page. Copy them into a reply to the person who invited you. Don’t include private content. Closing the page loses unsent answers.</p>
+<h2>Prepare feedback</h2>
+<p>This form sends nothing. Copy your answers before closing the page. Leave private information and recordings out of public reports.</p>
 <label>What would you normally use?<input id="usual" placeholder="An app, a shortcut, or something else"></label>
 <label>What happened when you installed Glint?<select id="setup"><option value="">Choose one</option><option>Opened without help</option><option>Needed help</option><option>Couldn’t open it</option><option>Haven’t tried</option></select></label>
 <label>How long from opening Glint to your first paste?<select id="speed"><option value="">Choose one</option><option>Under 30 seconds</option><option>30–60 seconds</option><option>Over a minute</option><option>Didn’t get there</option></select></label>
 <label>Where did you hesitate or get stuck?<textarea id="friction" rows="3" placeholder="What did you expect? What happened instead?"></textarea></label>
 <label>Which version would you send, and why?<textarea id="versions" rows="2" placeholder="Could you find the change?"></textarea></label>
 <label>Would you reach for Glint next time? Why?<textarea id="switch" rows="2"></textarea></label>
-<div class="row actions"><button id="copy" class="primary">Copy feedback</button><button id="show">Preview reply</button></div>
+<div class="row actions"><button id="copy" class="primary">Copy feedback</button><button id="show">Preview feedback</button></div>
 <p id="status" role="status"></p>
-<textarea hidden id="preview" rows="10" readonly aria-label="Feedback for your reply"></textarea>
+<textarea hidden id="preview" rows="10" readonly aria-label="Feedback to copy"></textarea>
 </section>
 <details><summary>Updating, uninstalling and source code</summary>
-<p>This beta updates manually. Quit Glint before replacing it in Applications with a later signed copy. Eject the disk image when you’ve finished with this guide.</p>
+<p>Updates are manual. Quit Glint before replacing it in Applications with a later signed copy. Eject the disk image when you’ve finished with this guide.</p>
 <p>To remove Glint, turn off Open at login in Glint if enabled, quit the app and move it from Applications to the Trash. Your local library remains in <code>~/Library/Application Support/Glint</code>. Export anything important before deleting a version. Shared links, if you configured them, are managed separately.</p>
-<p>The Beta Guide folder includes source, dependency archives and licenses. The client is GPLv3 and the optional server is AGPLv3.</p>
+<p>The Glint Guide folder includes source, dependency archives and licenses. The client is GPLv3 and the optional server is AGPLv3.</p>
 </details>
 <footer>Glint for Mac · No analytics or automatic feedback uploads</footer>
 </main>
@@ -93,7 +93,7 @@ el('swap').onclick=()=>{
 }
 const fields=['usual','setup','speed','friction','versions','switch']
 function reply(){
- return ['Glint RC5 build 13 feedback',...fields.map(id=>{
+ return ['Glint 1.0.0 build 14 feedback',...fields.map(id=>{
  const field=el(id)
  return field.value.trim()?field.parentElement.firstChild.textContent+'\n'+field.value.trim():''
  })].filter(Boolean).join('\n\n')
@@ -118,10 +118,10 @@ el('copy').onclick=async()=>{
  const box=preview()
  try{
   await navigator.clipboard.writeText(box.value)
-  el('status').textContent='Copied. Paste it into your reply. Nothing was sent.'
+  el('status').textContent='Copied. Paste it into your report. Nothing was sent.'
  }catch{
   box.focus();box.select()
-  el('status').textContent='Press ⌘C to copy the selected text, then paste it into your reply.'
+  el('status').textContent='Press ⌘C to copy the selected text, then paste it into your report.'
  }
 }
 </script>

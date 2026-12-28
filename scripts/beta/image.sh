@@ -17,7 +17,7 @@ git diff --exit-code "$commit" -- Sources Resources Package.swift scripts/{build
 stage=$(mktemp -d "$root/assembly.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 ditto "$app" "$stage/Glint.app"
-guide="$stage/Beta Guide"
+guide="$stage/Glint Guide"
 mkdir "$guide"
 sources="$guide/Source and licenses"
 mkdir "$sources" "$sources/inputs"

@@ -63,7 +63,7 @@ async function main() {
       await page.evaluate(() => document.querySelectorAll('details').forEach(d => {d.open = true}))
       await check()
       assert.deepEqual(unexpected, [])
-      console.log('PASS', width, 'offline beta guide, feedback, copy fallback, reflow and axe checks')
+      console.log('PASS', width, 'offline guide, feedback, copy fallback, reflow and axe checks')
       await page.close()
     }
   } finally { await browser.close() }

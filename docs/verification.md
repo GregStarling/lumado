@@ -1,6 +1,12 @@
-# Glint 1.0 RC 5 verification
+# Glint for Mac verification
 
-**Private beta.** See the [private beta record](private-beta.md) for installer versions. Updates are manual. The [scrolling check](scroll-check.html) and [Mac checks](mac-check.html) cover interactive testing. Earlier build results are retained below for comparison.
+## 1.0.0 · build 14
+
+The stable build uses build 13’s app code. After removing signatures from temporary copies, both universal Glint executables matched byte for byte. The FFmpeg helpers in the two pre-distribution packages also matched. Build 14 passed the isolated Mac accessibility walkthrough before signing.
+
+The [scrolling check](scroll-check.html) and [Mac checks](mac-check.html) cover interactive testing. Earlier hands-on observations apply to the builds named below. Open checks include ordinary Finder drags at different speeds, a second display, live microphone and camera sync through pauses, permission denial and recovery, launch after login, and a fresh installation on another Mac. Packaging for Intel does not establish a native Intel test.
+
+See the [private beta record](private-beta.md) for earlier installers.
 
 ## RC5 build 13 · redesign checks
 

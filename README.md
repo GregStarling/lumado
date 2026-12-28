@@ -2,7 +2,11 @@
 
 Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**1.0 release candidate 5 · private beta · macOS 15 or newer.** See the [Mac installation guide](docs/private-beta.md). RC5 adds scrolling screenshots, native sharing, comparison exports, privacy review and presentation tools. The development build script signs locally by default. The [verification report](docs/verification.md) covers the tested features and remaining checks. Use the [offline Mac check](docs/mac-check.html) in a browser to verify permissions, the full display workflow, live audio and login startup. No public release has been published.
+**[Download Glint 1.0.0 for Mac](https://github.com/GregStarling/glint/releases/download/v1.0.0/Glint-1.0.0.dmg)** · macOS 15 or later · Apple silicon and Intel · [Release notes and checksum](https://github.com/GregStarling/glint/releases/tag/v1.0.0)
+
+Quit any running copy of Glint. Open the disk image, drag **Glint** into **Applications** and open it from there. Choose **Set up screen access** to capture your screen, or try the sample in an empty library without granting permission. The **Glint Guide** folder on the disk image includes an offline walkthrough, sample pages and source code.
+
+Updates are manual. Download the latest signed disk image and replace the app in Applications while Glint is closed. Your local library is stored separately. See the [verification report](docs/verification.md) for test coverage and open checks.
 
 ## Quick Capture
 

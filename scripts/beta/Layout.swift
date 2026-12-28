@@ -42,8 +42,8 @@ for scale in [1, 2] {
   NSColor(srgbRed: 0.87, green: 0.91, blue: 0.91, alpha: 1).setFill()
   NSRect(x: 42, y: 158, width: 556, height: 1).fill()
   line("Trying Glint for the first time?", y: 344, size: 17, weight: .semibold, color: accent, x: 218)
-  line("Open Beta Guide for a sample task, a feedback", y: 374, size: 14, weight: .regular, color: ink, x: 218)
-  line("form and the source code.", y: 394, size: 14, weight: .regular, color: ink, x: 218)
+  line("Open Glint Guide for a sample capture,", y: 374, size: 14, weight: .regular, color: ink, x: 218)
+  line("help with permissions and the source code.", y: 394, size: 14, weight: .regular, color: ink, x: 218)
   NSGraphicsContext.restoreGraphicsState()
   let filename = scale == 1 ? "Install.png" : "Install@2x.png"
   try rep.representation(using: .png, properties: [:])!.write(to: dest.appendingPathComponent(filename))
