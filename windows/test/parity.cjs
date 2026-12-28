@@ -35,6 +35,14 @@ const fs = require('node:fs'),
         await w.screenshot({ path: path.join(process.env.LUMADO_SCREENSHOTS, name + '.png') })
     }
     const items = () => p.evaluate(() => window.lumado.call('list'))
+    // The debugger can interrupt a library write halfway, which real events never
+    // do. Queue the events so they arrive the way the system delivers them.
+    const openFiles = (names) =>
+      app.evaluate(({ app }, names) => {
+        setImmediate(() => {
+          for (const name of names) app.emit('open-file', { preventDefault() {} }, name)
+        })
+      }, names)
     const canvas = p.locator('#surface canvas')
     await p.getByRole('heading', { name: /Library/ }).waitFor()
     assert.equal((await items()).length, 0)
@@ -204,7 +212,7 @@ const fs = require('node:fs'),
     const name = path.join(dir, 'Example.html')
     const original = '<html><body>PRIVATE FIXTURE</body></html>'
     fs.writeFileSync(name, original)
-    await app.evaluate(({ app }, name) => app.emit('open-file', { preventDefault() {} }, name), name)
+    await openFiles([name])
     await p.locator('.attachment').waitFor()
     const attachment = (await items())[0]
     assert.equal(attachment.type, 'file')
@@ -270,9 +278,7 @@ const fs = require('node:fs'),
       path.join(dir, 'incoming' + i + (i % 2 ? '.html' : '.png')),
     )
     for (const f of extras) fs.copyFileSync(f.endsWith('.png') ? file : name, f)
-    await app.evaluate(({ app }, names) => {
-      for (const name of names) app.emit('open-file', { preventDefault() {} }, name)
-    }, extras)
+    await openFiles(extras)
     await p.waitForFunction(() => document.querySelector('#title')?.value === 'incoming7')
     await p.locator('.attachment').waitFor()
     assert.equal((await items()).length, 14)
