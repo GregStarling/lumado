@@ -48,7 +48,7 @@ struct SharePreferences: View {
         TextField(
           "Public base URL", text: $draft.publicBase, prompt: Text("https://cdn.example.com"))
         Toggle("Request public-read ACL", isOn: $draft.publicACL)
-        Text("Uploads create public file URLs directly in your bucket.")
+        Text(ShareSettings.publicLinkNotice)
           .font(.callout).foregroundStyle(.secondary)
       }
       credentialFields

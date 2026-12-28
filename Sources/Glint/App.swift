@@ -445,6 +445,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   @objc func dispatchItem(_ sender: NSMenuItem) { performCommand(sender.tag) }
   func menuNeedsUpdate(_ menu: NSMenu) {
+    if let copy = menu.items.first(where: { $0.action == #selector(copy(_:)) }) {
+      // Leave text fields and other responders in control of their own Copy command.
+      let copiesCapture = NSApp.target(forAction: #selector(copy(_:))) as? AppDelegate === self
+      copy.title = copiesCapture && studio.copyIncludesBoth ? "Copy Both Versions" : "Copy"
+    }
     for item in menu.items
     where item.tag >= 0 && item.tag < 5 && item.action == #selector(dispatchItem(_:)) {
       let choice = shortcuts.choices[item.tag]
@@ -526,6 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let main = NSMenu()
     let app = NSMenu(title: "Glint")
     let edit = NSMenu(title: "Edit")
+    edit.delegate = self
     main.addItem(withTitle: "Glint", action: nil, keyEquivalent: "").submenu = app
     main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
     main.addItem(withTitle: "Capture", action: nil, keyEquivalent: "").submenu = quickMenu()

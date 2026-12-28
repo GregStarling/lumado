@@ -340,12 +340,16 @@ private actor TextIndexer {
     if item.id == selected, let preview { return preview }
     return try item.art.render(Raster.load(library.original(item)))
   }
+  var copyIncludesBoth: Bool {
+    if let outgoing { return outgoing.earlier != nil }
+    return comparing
+  }
   func copyCurrent(to board: NSPasteboard = .general) {
     do {
       if let outgoing {
         try outgoing.copy(to: board)
       } else if let current {
-        if comparing { exportPair(current, board: board) } else { copy(current, pasteboard: board) }
+        if copyIncludesBoth { exportPair(current, board: board) } else { copy(current, pasteboard: board) }
       }
     } catch { failure = error.localizedDescription }
   }

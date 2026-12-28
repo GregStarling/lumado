@@ -20,6 +20,8 @@ struct ShareProblem: LocalizedError {
 }
 
 struct ShareSettings: Codable, Equatable {
+  static let publicLinkNotice =
+    "Anyone with the URL can open this public file directly. There’s no viewer, password, expiry, discussion or analytics."
   var destination: ShareDestination = .local
   var server = ""
   var isPrivate = true

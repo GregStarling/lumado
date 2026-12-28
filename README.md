@@ -52,7 +52,7 @@ The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources o
 
 ### Editing a capture
 
-1. Click a recent image in Quick Capture. With an empty library, **Try a sample** creates two local versions without requesting device access. Choose **Compare** beside the title. Select the earlier version, then choose **Side by side** or **Stacked**. **Copy Before & After** places one labeled PNG on the clipboard. Save and Share in this view include both rendered images.
+1. Click a recent image in Quick Capture. With an empty library, **Try a sample** creates two local versions without requesting device access. Choose **Compare** beside the title. Select the earlier version, then choose **Side by side** or **Stacked**. **Copy both** (⌘C), **Save both** and **Share both** include both versions in one labeled image. Review both first. Redacting v2 leaves v1 unchanged. To copy just your edits, choose **Copy v2 only** below the comparison. The button follows the current version number.
 2. Choose an arrow and drag to draw. Use the solid rectangle for opaque redaction. Blur and pixelation are visual effects. The original stays in the local library so that you can edit again.
 3. Click **Copy** to paste the flattened result into another app. Select **… → Save as…** for a PNG, or choose JPEG export, recognized text or **Add image revision**.
 4. For a capture with a saved region, choose **Recapture** beside its title to capture the same portion of that display. Each recapture starts without previous annotations. Review sensitive content before sharing.

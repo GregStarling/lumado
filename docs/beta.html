@@ -30,7 +30,7 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 @media(max-height:420px){dialog[open]{overflow:auto}#tasks{overflow:visible}}
 </style>
 <main>
-<header><strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#076960"/><path d="M8 13V8H13 M23 8H28V13 M28 23V28H23 M13 28H8V23" stroke="#91f1da" stroke-width="2.2" fill="none"/><path d="M18 7 Q19 17 29 18 Q19 19 18 29 Q17 19 7 18 Q17 17 18 7" fill="white"/></svg> Glint</strong><span class="tag">Private beta · RC5 · Build 12 · macOS 15 or later</span></header>
+<header><strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#076960"/><path d="M8 13V8H13 M23 8H28V13 M28 23V28H23 M13 28H8V23" stroke="#91f1da" stroke-width="2.2" fill="none"/><path d="M18 7 Q19 17 29 18 Q19 19 18 29 Q17 19 7 18 Q17 17 18 7" fill="white"/></svg> Glint</strong><span class="tag">Private beta · RC5 · Build 13 · macOS 15 or later</span></header>
 <h1>Show me what changed.</h1>
 <p>Try Glint on a real task or use the sample below. I’m curious where you hesitate. If you get stuck, that’s useful feedback too.</p>
 <p>Open the disk image, drag Glint to Applications, then open it from there. You don’t need an account. Captures start on your Mac.</p>
@@ -51,7 +51,7 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 <h2>Show the change</h2>
 <p>Change the time above. Can you capture the same area again and compare the two versions? Try finding the original a minute later. If you normally record videos, try a short one too.</p>
 <details><summary>Show me the steps</summary>
-<ol><li>Click Glint in the Dock or menu bar to see Quick Capture. Choose <strong>Annotate</strong> and drag over the card.</li><li>Choose <strong>Spotlight</strong> and drag around the time. Use <strong>Select</strong> to move or restyle the box. Click <strong>Copy</strong> and paste into a note. Dimming keeps the background readable. Use Redact to cover sensitive content.</li><li>After changing the time, keep the browser in the same position. In Glint’s recent captures, use the … menu on the original → <strong>Recapture region</strong>. Open the new version in the library. Choose <strong>Compare</strong> beside the title, then <strong>Copy Before &amp; After</strong>.</li><li>For video, choose <strong>Record</strong> and a small area. Hide private windows and notifications first. Keep sound and camera off unless you want them.</li></ol>
+<ol><li>Click Glint in the Dock or menu bar to see Quick Capture. Choose <strong>Annotate</strong> and drag over the card.</li><li>Choose <strong>Spotlight</strong> and drag around the time. Use <strong>Select</strong> to move or restyle the box. Click <strong>Copy</strong> and paste into a note. Dimming keeps the background readable. Use Redact to cover sensitive content.</li><li>After changing the time, keep the browser in the same position. In Glint’s recent captures, use the … menu on the original → <strong>Recapture region</strong>. Open the new version in the library. Choose <strong>Compare</strong> beside the title, then <strong>Copy both</strong> for the labeled pair. To leave the earlier image out, choose <strong>Copy v2 only</strong>.</li><li>For video, choose <strong>Record</strong> and a small area. Hide private windows and notifications first. Keep sound and camera off unless you want them.</li></ol>
 <p>Use Copy or Save for this test. A shareable web link requires a configured server or storage account. You don’t need either to give feedback.</p></details>
 <p>Try the <a href="scroll-check.html" target="_blank" rel="noopener">scrolling screenshot test</a>. Choose <strong>Scroll</strong> in Glint and follow the steps on the page.</p>
 <p>Click <strong>Done</strong> when you’re ready to give feedback.</p>
@@ -93,7 +93,7 @@ el('swap').onclick=()=>{
 }
 const fields=['usual','setup','speed','friction','versions','switch']
 function reply(){
- return ['Glint RC5 build 12 feedback',...fields.map(id=>{
+ return ['Glint RC5 build 13 feedback',...fields.map(id=>{
  const field=el(id)
  return field.value.trim()?field.parentElement.firstChild.textContent+'\n'+field.value.trim():''
  })].filter(Boolean).join('\n\n')

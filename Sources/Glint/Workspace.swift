@@ -315,21 +315,30 @@ struct Workspace: View {
       if let image = s.preview, !s.comparing {
         Glyph("pin", "Pin above other windows") { s.onPin(image) }
       }
-      Glyph("square.and.arrow.down", s.comparing ? "Save Before & After…" : "Save as…") {
-        if s.comparing { s.exportPair(item, save: true) } else { s.save(item) }
+      if s.comparing {
+        Button("Save both…") { s.exportPair(item, save: true) }
+          .fixedSize()
+          .accessibilityLabel("Save both versions…")
+      } else {
+        Glyph("square.and.arrow.down", "Save as…") { s.save(item) }
       }
       Button {
-        if s.comparing { s.exportPair(item) } else { s.copy(item) }
+        s.copyCurrent()
       } label: {
-        Label("Copy", systemImage: "doc.on.doc")
-      }.keyboardShortcut("c").help(s.comparing ? "Copy Before & After" : "Copy to clipboard")
-      Button("Share") { s.presentDelivery(item, pair: s.comparing) }.buttonStyle(PrimaryAction())
+        if s.comparing { Text("Copy both") } else { Label("Copy", systemImage: "doc.on.doc") }
+      }.fixedSize().keyboardShortcut("c")
+        .accessibilityLabel(s.comparing ? "Copy both versions" : "Copy")
+        .help(s.comparing ? "Copy both versions as one image" : "Copy to clipboard")
+      Button(s.comparing ? "Share both" : "Share") {
+        s.presentDelivery(item, pair: s.comparing)
+      }.buttonStyle(PrimaryAction()).fixedSize()
+        .accessibilityLabel(s.comparing ? "Share both versions" : "Share")
       Menu {
         Button("Rename…") {
           name = item.title
           isRenaming = true
         }
-        Button("Save as…") {
+        Button(s.comparing ? "Save both versions…" : "Save as…") {
           if s.comparing { s.exportPair(item, save: true) } else { s.save(item) }
         }.keyboardShortcut("s")
         if item.image {
@@ -477,26 +486,34 @@ struct Workspace: View {
   }
   func footer(_ item: Capture) -> some View {
     HStack {
-      if let img = s.preview {
-        if s.comparing {
-          Text("Check both versions before sharing")
-        } else {
-          Button {
-            s.review()
-          } label: {
-            Label(s.reviewLabel, systemImage: "checkmark.shield")
-          }.buttonStyle(.link).foregroundStyle(
-            s.findings.isEmpty ? Color.secondary : Color.glintAccent)
-        }
+      if s.comparing {
+        // Keep scope visible even during a notice or after a redaction.
+        VStack(alignment: .leading, spacing: 1) {
+          Text("Comparison exports include both versions").fontWeight(.medium)
+          if item.art.marks.contains(where: { $0.kind.hides }) {
+            Text("The earlier version may show hidden details.")
+          }
+        }.foregroundStyle(.primary).fixedSize()
+        Spacer()
+        Text(s.notice).lineLimit(1)
+        Spacer()
+        Button("Copy v\(item.version) only") { s.copy(item) }
+          .buttonStyle(.link).foregroundStyle(Color.glintAccent).fixedSize()
+          .help("Copy the edited version without the earlier image")
+      } else if let img = s.preview {
+        Button {
+          s.review()
+        } label: {
+          Label(s.reviewLabel, systemImage: "checkmark.shield")
+        }.buttonStyle(.link).foregroundStyle(
+          s.findings.isEmpty ? Color.secondary : Color.glintAccent)
         Spacer()
         if !s.notice.isEmpty {
           Text(s.notice)
-        } else if s.tool == .spotlight && !s.comparing {
+        } else if s.tool == .spotlight {
           Text("Drag around what should stay bright")
         } else if item.art.marks.contains(where: { $0.kind.hides }) {
           Text("Exports flatten annotations; original stays editable")
-        } else if s.comparing {
-          Text("Copy, Save, and Share include both versions")
         } else if item.region != nil && s.previous == nil {
           Text("Recapture adds a new version")
         } else if s.indexingJobs[item.id] != nil && s.indexing {
@@ -508,13 +525,11 @@ struct Workspace: View {
           }
         }
         Spacer()
-        if !s.comparing {
-          Glyph("minus.magnifyingglass", "Zoom out") { s.zoom = max(1, s.zoom - 0.5) }.disabled(
-            s.zoom <= 1)
-          Button(s.zoom == 1 ? "Fit" : String(format: "%.1f×", s.zoom)) { s.zoom = 1 }.buttonStyle(
-            .plain)
-          Glyph("plus.magnifyingglass", "Zoom in") { s.zoom = min(8, s.zoom + 0.5) }
-        }
+        Glyph("minus.magnifyingglass", "Zoom out") { s.zoom = max(1, s.zoom - 0.5) }.disabled(
+          s.zoom <= 1)
+        Button(s.zoom == 1 ? "Fit" : String(format: "%.1f×", s.zoom)) { s.zoom = 1 }.buttonStyle(
+          .plain)
+        Glyph("plus.magnifyingglass", "Zoom in") { s.zoom = min(8, s.zoom + 0.5) }
       } else {
         Text(s.notice.isEmpty ? "Saved locally" : s.notice)
       }

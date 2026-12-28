@@ -2,6 +2,12 @@
 
 **Private beta.** See the [private beta record](private-beta.md) for installer versions. Updates are manual. The [scrolling check](scroll-check.html) and [Mac checks](mac-check.html) cover interactive testing. Earlier build results are retained below for comparison.
 
+## RC5 build 13 · redesign checks
+
+Run `swift scripts/check-accessibility.swift` after building, or pass an absolute path to the candidate app. The walkthrough launches an isolated child, verifies the empty and populated states separately, switches between Edit and Compare and opens the pair preview and privacy review. It checks labels without writing to your clipboard.
+
+The delivery tests use a private pasteboard. With an unredacted original and an edited second version, verify that the pair includes both images and the single-version action returns only the edited image in either layout. Check that the direct-storage warning describes public access and the unsupported controls. Also inspect the compact view for truncation and a persistent reminder while a notice is visible.
+
 ## RC5 build 12 · opening files
 
 Glint accepts PNG, JPEG, HEIC, TIFF, WebP, GIF, MP4 and MOV files through its Dock icon and Finder’s Open With menu. The file type declaration ranks Glint as an alternate viewer. It follows [Apple’s document type definitions](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html). Files arriving during launch are queued until the library and editor are ready. Files without a local file URL are ignored by that entry point.

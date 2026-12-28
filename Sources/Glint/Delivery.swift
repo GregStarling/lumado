@@ -71,7 +71,7 @@ struct Delivery: Identifiable {
       let visibility = destination.isPrivate ? "Only me" : "Anyone with the link"
       return "New links: " + visibility + " on " + destination.server
         + ". Updates keep existing access."
-    case .s3: return "Public file link at " + destination.publicBase
+    case .s3: return "Public file link at " + destination.publicBase + ". " + ShareSettings.publicLinkNotice
     }
   }
   let earlier: Capture?
@@ -195,7 +195,7 @@ struct DeliveryView: View {
               }.buttonStyle(.link).foregroundStyle(Color.glintAccent)
             }
           }
-          Text("Check both versions before sharing.").font(.caption).foregroundStyle(.secondary)
+          Text("Check both versions. Spotlight only dims the background. Use Redact to hide details.").font(.caption).foregroundStyle(.secondary)
         } else {
           Button(s.reviewLabel) {
             s.outgoing = nil
@@ -224,14 +224,14 @@ struct DeliveryView: View {
           ShareLink(item: file) { Label("Share via Mac", systemImage: "square.and.arrow.up") }
             .buttonStyle(PrimaryAction())
         }
-        Button("Copy \(export.label)") {
+        Button(export.earlier == nil ? "Copy \(export.label)" : "Copy both") {
           do {
             try export.copy(to: .general)
             s.notify("Copied to clipboard")
             s.outgoing = nil
           } catch { issue = error.localizedDescription }
         }
-        Button("Save file…") {
+        Button(export.earlier == nil ? "Save file…" : "Save both…") {
           do { try export.save() } catch { issue = error.localizedDescription }
         }
         Spacer()

@@ -7,7 +7,8 @@ guard AXIsProcessTrusted() else {
   fputs("Run from a host that already has Accessibility access.\n", stderr)
   exit(1)
 }
-guard let bundle = Bundle(path: ".build/Glint.app"),
+let path = CommandLine.arguments.dropFirst().first ?? ".build/Glint.app"
+guard let bundle = Bundle(path: path), let executable = bundle.executableURL,
   bundle.bundleIdentifier == "app.glint.desktop",
   bundle.object(forInfoDictionaryKey: "GlintIsolatedFixtures") as? Bool == true
 else {
@@ -15,7 +16,7 @@ else {
   exit(1)
 }
 let child = Process()
-child.executableURL = URL(fileURLWithPath: ".build/Glint.app/Contents/MacOS/Glint")
+child.executableURL = executable
 child.arguments = ["--accessibility-fixture"]
 try child.run()
 let started = ProcessInfo.processInfo.systemUptime
@@ -52,12 +53,13 @@ func nodes() -> [String: AXUIElement] {
   for win in attribute(app, "AXWindows") as? [AXUIElement] ?? [] { walk(win, depth: 0) }
   return result
 }
-func check(_ required: [String], press label: String? = nil) throws {
+func check(_ required: [String], absent: [String] = [], press label: String? = nil) throws {
   let start = Date()
   while true {
     let current = nodes()
     let missing = required.filter { current[$0] == nil }
-    if missing.isEmpty {
+    let unexpected = absent.filter { current[$0] != nil }
+    if missing.isEmpty && unexpected.isEmpty {
       print("PASS", required.joined(separator: ", "))
       if let label {
         guard let item = current[label],
@@ -68,8 +70,8 @@ func check(_ required: [String], press label: String? = nil) throws {
       }
       return
     }
-    if !child.isRunning || Date().timeIntervalSince(start) > 2.5 {
-      print("Missing", missing, "in", current.keys.sorted())
+    if !child.isRunning || Date().timeIntervalSince(start) > 4 {
+      print("Missing", missing, "unexpected", unexpected, "in", current.keys.sorted())
       throw NSError(domain: "Unexpected Glint accessibility tree", code: 2)
     }
     Thread.sleep(forTimeInterval: 0.1)
@@ -81,30 +83,42 @@ do {
     "Drag Glint into Screen & System Audio Recording",
   ])
   try check([
-    "Screenshot", "Annotate", "Record", "GIF", "Window", "Full Screen", "Scroll", "Open library",
+    "Screenshot", "Annotate", "Record", "GIF", "Window", "Full Screen", "Scroll", "More",
   ])
   try check(
     [
-      "Search captures", "Choose a file…", "Select a region", "Try a sample", "Capture region",
+      "Your first capture", "Your captures will appear here", "Choose a file…", "Select a region", "Try a sample", "Capture region",
       "Capture window", "Capture display", "Record screen or GIF",
       "Settings", "Uploads", "Paste",
-    ], press: "Try a sample")
+    ], absent: ["Search captures", "Open library"], press: "Try a sample")
   try check(
     [
+      "Open library", "Search captures", "Open Sample Studio (v2)", "Copy image",
       "Image markup canvas", "Share", "Compare with previous version", "Save as…", "Redact (X)",
       "Capture region", "Capture window", "Capture display", "Record screen or GIF",
     ],
     press: "Compare with previous version")
-  try check(["Copy image", "Open Sample · Studio · v2"])
   try check(
-    ["Version 1", "Version 2", "Copy Before & After", "Save Before & After…", "Edit current version"],
-    press: "Edit current version")
+    [
+      "Version 1", "Version 2", "Copy both versions", "Copy v2 only", "Save both versions…",
+      "Share both versions", "Edit current version", "Comparison exports include both versions",
+    ], press: "Share both versions")
+  try check(
+    [
+      "Share Before & After", "Copy both", "Save both…", "Done",
+      "Check both versions. Spotlight only dims the background. Use Redact to hide details.",
+    ], press: "Done")
+  try check(["Edit current version", "Copy v2 only"], press: "Edit current version")
   try check(["Image markup canvas", "Share", "Spotlight (F)"], press: "Spotlight (F)")
   try check(
     ["Drag around what should stay bright", "Scrolling screenshot", "Share"], press: "Share")
   try check(["Share via Mac", "Copy image", "Save file…", "Set up links…", "Done"], press: "Done")
   try check(["Review privacy"], press: "Review privacy")
-  try check(["Manual redaction", "Cancel"], press: "Cancel")
+  try check(
+    [
+      "Manual redaction", "Cancel",
+      "Scanned on this Mac. Check for missed details. Spotlight only dims the background. Use Redact to cover sensitive details with solid blocks.",
+    ], press: "Cancel")
   finish()
   guard child.terminationStatus == 0 else { exit(1) }
   print("PASS isolated Mac accessibility walkthrough")

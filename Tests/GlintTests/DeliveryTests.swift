@@ -84,6 +84,54 @@ final class DeliveryTests: XCTestCase {
     XCTAssertThrowsError(try s.delivery(last, comparing: last))
   }
 
+  @MainActor func testComparisonSeparatesRedactedRevisionFromUnredactedOriginal() throws {
+    let s = try fresh()
+    s.add(Fixture.privateCard(), showPreview: false)
+    let first = try XCTUnwrap(s.current)
+    s.add(Fixture.privateCard(), prior: first, showPreview: false)
+    let beforeEditing = try XCTUnwrap(s.current)
+    s.edit(cover)
+    let edited = try XCTUnwrap(s.current)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let single = try Raster.encode(XCTUnwrap(s.rendered(edited)))
+    s.comparing = true
+    for stacked in [false, true] {
+      s.stacked = stacked
+      XCTAssertTrue(s.copyIncludesBoth)
+      s.copyCurrent(to: board)
+      let pair = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(board.data(forType: .png)))?.cgImage)
+      XCTAssertEqual(pair.width, stacked ? 1248 : 2472)
+      XCTAssertEqual(pair.height, stacked ? 1384 : 692)
+      XCTAssertFalse(black(pair, 624, 368))
+      XCTAssertTrue(black(pair, stacked ? 624 : 1848, stacked ? 1060 : 368))
+      // The explicit single-version action must also resolve stale snapshots to the latest edits.
+      s.copy(beforeEditing, pasteboard: board)
+      XCTAssertEqual(board.data(forType: .png), single)
+      XCTAssertTrue(s.comparing)
+    }
+    s.presentDelivery(edited, pair: false)
+    XCTAssertFalse(s.copyIncludesBoth)
+    s.copyCurrent(to: board)
+    XCTAssertEqual(board.data(forType: .png), single)
+    s.outgoing = nil
+    s.comparing = false
+    XCTAssertFalse(s.copyIncludesBoth)
+    s.copyCurrent(to: board)
+    XCTAssertEqual(board.data(forType: .png), single)
+  }
+
+  @MainActor func testDirectLinkExplainsPublicAccessAndMissingControls() throws {
+    let s = try fresh()
+    s.add(Fixture.card(), showPreview: false)
+    s.destination = { ShareSettings(destination: .s3, publicBase: "https://example.com") }
+    let summary = try s.delivery(XCTUnwrap(s.current)).linkSummary
+    for term in ["Anyone with the URL", "public file", "no viewer", "password", "expiry",
+                 "discussion", "analytics"] {
+      XCTAssertTrue(summary.contains(term), term)
+    }
+  }
+
   @MainActor func testRealOCRSelectiveCropUndoAndStale() async throws {
     let s = try fresh()
     XCTAssertTrue(PrivacyScan.matches("team picnic on December 24").isEmpty)

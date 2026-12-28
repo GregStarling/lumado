@@ -10,7 +10,7 @@
 - A region belongs to one display. Full-display capture follows the pointer. Recapture creates a new version. Uploading it requires an explicit share action. A temporary export carries only the flattened image. Opaque redaction is a separate tool from blur and pixelation.
 - Segmented SCRecordingOutput files support pause and recovery. A camera panel is composed by the window server. Trimming re-encodes to a separate local version. See [recording notes](docs/recording.md).
 - The Node, Express, PostgreSQL and TypeScript viewer live together under `server`. See [server API notes](server/README.md#data-and-api-notes) for additive fields, revision polling and isolation. Failed replacements keep the preceding version live. The server row for each comment identifies the media version. Client and browser default to private links.
-- The local beta does not contact an update feed. Signed distribution requires release configuration. Scrolling capture, decorative background templates and live streaming during recording remain deferred.
+- The local beta does not contact an update feed. Signed distribution requires release configuration. RC5 includes manual scrolling screenshots. Decorative background templates and live streaming during recording remain deferred.
 
 **Markers:**
 - **[SETTLED]** — Explicitly decided by the project owner.

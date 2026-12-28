@@ -157,7 +157,7 @@ struct PrivacyReview: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Check private details").font(.title2.bold())
-      Text("Scanned on this Mac. Check for missed details; Redact adds solid blocks to exports.")
+      Text("Scanned on this Mac. Check for missed details. Spotlight only dims the background. Use Redact to cover sensitive details with solid blocks.")
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if let image = s.preview {
         GeometryReader { g in
