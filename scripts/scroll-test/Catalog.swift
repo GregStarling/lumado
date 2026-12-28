@@ -21,6 +21,7 @@ extension Screenshot {
   }
   struct SCShareableContent {
     @MainActor static var generation = 0
+    @MainActor static var testDisplays: [SCDisplay]?
     let displays: [SCDisplay]
     let applications: [Application]
     let windows: [Window]
@@ -32,7 +33,7 @@ extension Screenshot {
       let host = Application(processID: getpid(), bundleIdentifier: "fixture")
       let helper = Application(processID: -1, bundleIdentifier: "com.openai.sky.dive")
       let browser = Application(processID: -2, bundleIdentifier: "fixture.browser")
-      let displays = NSScreen.screens.map {
+      let displays = testDisplays ?? NSScreen.screens.map {
         SCDisplay(displayID: $0.glintID, frame: CGRect(origin: .zero, size: $0.frame.size))
       }
       let arrow = CGRect(x: 24, y: 20, width: 28, height: 40)
@@ -52,11 +53,13 @@ extension Screenshot {
     let pointPixelScale: Float = 1
     let excluded: [Window]
     let hostExcluded: Bool
+    let selected: CGDirectDisplayID?
     init(display: SCDisplay, excludingApplications: [Application], exceptingWindows: [Window]) {
+      selected = display.displayID
       excluded = exceptingWindows
       hostExcluded = excludingApplications.map(\.processID) == [getpid()]
     }
-    init(desktopIndependentWindow: Window) { excluded = []; hostExcluded = false }
+    init(desktopIndependentWindow: Window) { selected = nil; excluded = []; hostExcluded = false }
   }
   final class SCStreamConfiguration {
     var showsCursor = true
@@ -65,6 +68,7 @@ extension Screenshot {
   }
   @MainActor enum SCScreenshotManager {
     static var reads: [Bool] = []
+    static var selected: [CGDirectDisplayID] = []
     static var generations: [Int] = []
     static func captureImage(
       contentFilter f: SCContentFilter, configuration c: SCStreamConfiguration
@@ -72,6 +76,7 @@ extension Screenshot {
       let valid = !c.showsCursor && f.hostExcluded
         && f.excluded.map(\.windowLayer).sorted() == [105, 106]
         && f.excluded.allSatisfy { $0.owningApplication?.processID == -1 }
+      if let id = f.selected { selected.append(id) }
       reads.append(valid)
       generations.append(f.excluded.first?.generation ?? 0)
       guard let ctx = CGContext(data: nil, width: 320, height: 320, bitsPerComponent: 8,

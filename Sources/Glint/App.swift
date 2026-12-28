@@ -87,6 +87,7 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
   var studio: Studio!
+  private var pendingOpenURLs = [URL]()
   var capturer: Screenshot!
   var recorder: RecordingController!
   var sharing: SharingController!
@@ -120,7 +121,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appendingPathComponent("Glint")
       try bootstrap(at: root)
-      if !loginLaunch { showLauncher() }
+      let openingFiles = openPendingFiles()
+      if !loginLaunch && !openingFiles { showLauncher() }
       recorder.offerRecovery()
     } catch {
       NSAlert(error: error).runModal()
@@ -212,7 +214,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     return true
   }
   func application(_ sender: NSApplication, open urls: [URL]) {
-    for url in urls { studio.ingest(url) }
+    // Launch Services can deliver files before applicationDidFinishLaunching.
+    pendingOpenURLs.append(contentsOf: urls.filter(\.isFileURL))
+    if studio != nil { _ = openPendingFiles() }
+  }
+
+  func openPendingFiles() -> Bool {
+    guard let studio, !pendingOpenURLs.isEmpty else { return false }
+    let files = pendingOpenURLs
+    pendingOpenURLs.removeAll()
+    files.forEach(studio.ingest)
+    return true
   }
   private func quickView() -> QuickCapture {
     QuickCapture(studio: studio, recorder: recorder, access: access) { [weak self] action in

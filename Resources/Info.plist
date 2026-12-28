@@ -8,7 +8,26 @@
  <key>CFBundleIconFile</key><string>Glint.icns</string>
  <key>CFBundlePackageType</key><string>APPL</string>
  <key>CFBundleShortVersionString</key><string>1.0.0-rc.5</string>
- <key>CFBundleVersion</key><string>11</string>
+ <key>CFBundleVersion</key><string>12</string>
+ <key>CFBundleDocumentTypes</key>
+ <array>
+  <dict>
+   <key>CFBundleTypeName</key><string>Image or video for Glint</string>
+   <key>CFBundleTypeRole</key><string>Viewer</string>
+   <key>LSHandlerRank</key><string>Alternate</string>
+   <key>LSItemContentTypes</key>
+   <array>
+    <string>public.png</string>
+    <string>public.jpeg</string>
+    <string>public.heic</string>
+    <string>public.tiff</string>
+    <string>org.webmproject.webp</string>
+    <string>com.compuserve.gif</string>
+    <string>public.mpeg-4</string>
+    <string>com.apple.quicktime-movie</string>
+   </array>
+  </dict>
+ </array>
  <key>LSMinimumSystemVersion</key><string>15.0</string>
  <key>GlintIsolatedFixtures</key><true/>
  <key>NSHighResolutionCapable</key><true/>

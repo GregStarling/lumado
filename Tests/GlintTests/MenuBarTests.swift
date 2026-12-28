@@ -87,6 +87,39 @@ final class MenuBarTests: XCTestCase {
 }
 
 extension MenuBarTests {
+  @MainActor func testDeliveryNeedsNoHoverAndHoverAloneNeverImports() async throws {
+    _ = NSApplication.shared
+    let delegate = AppDelegate()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let studio = try Studio(at: root)
+    delegate.studio = studio
+    let drag = MenuDrag()
+    let board = drag.draggingPasteboard
+    defer {
+      board.releaseGlobally()
+      studio.indexingJobs.values.forEach { $0.cancel() }
+      try? FileManager.default.removeItem(at: root)
+    }
+    let target = delegate.dropTarget(frame: CGRect(x: 0, y: 0, width: 24, height: 24))
+    let file = root.appendingPathComponent("Tower.png")
+    let source = try Raster.encode(Fixture.card(width: 400, height: 1200))
+    try source.write(to: file)
+    XCTAssertTrue(board.writeObjects([file as NSURL]))
+    XCTAssertEqual(target.draggingEntered(drag), .copy)
+    target.draggingExited(drag)
+    XCTAssertTrue(try studio.library.load().isEmpty)
+    // Direct callback coverage only. AppKit controls delivery of actual drags.
+    let fresh = delegate.dropTarget(frame: target.frame)
+    XCTAssertTrue(fresh.performDragOperation(drag))
+    XCTAssertEqual(studio.items.count, 1)
+    XCTAssertEqual(fresh.draggingEntered(drag), .copy)
+    XCTAssertTrue(fresh.prepareForDragOperation(drag))
+    XCTAssertTrue(fresh.performDragOperation(drag))
+    XCTAssertEqual(try studio.library.load().count, 2)
+    XCTAssertEqual(studio.preview?.height, 1200)
+    XCTAssertEqual(try Data(contentsOf: file), source)
+  }
+
   @MainActor func testCameraCutoutAndPositionHint() async {
     let left = CGRect(x: 0, y: 950, width: 663, height: 32)
     let right = CGRect(x: 848, y: 950, width: 664, height: 32)

@@ -53,3 +53,65 @@ final class RouteTests: XCTestCase {
     XCTAssertGreaterThan(try red(160), 0.99, "Pointer layer should be absent")
   }
 }
+
+extension RouteTests {
+  /// Only the in-memory catalog is visible to these calls. No access prompts,
+  /// display capture or changes to system privacy settings.
+  @MainActor func testRecaptureAfterPermissionAndDisplayChanges() async throws {
+    typealias Catalog = Screenshot.SCShareableContent
+    typealias Recorder = Screenshot.SCScreenshotManager
+    let main = Screenshot.SCDisplay(displayID: 11, frame: CGRect(x: 0, y: 0, width: 640, height: 480))
+    let other = Screenshot.SCDisplay(
+      displayID: 22, frame: CGRect(x: -320, y: -80, width: 320, height: 320))
+    let region = Region(display: 22, rect: CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.25))
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let studio = try Studio(at: root)
+    var granted = false, requests = 0, visits = 0
+    let capture = Screenshot(
+      studio, preflight: { granted },
+      request: { requests += 1; return false })
+    capture.onSettings = { visits += 1 }
+    Catalog.testDisplays = [main, other]
+    Recorder.selected = []
+    defer {
+      Catalog.testDisplays = nil
+      Recorder.selected = []
+      studio.indexingJobs.values.forEach { $0.cancel() }
+      try? FileManager.default.removeItem(at: root)
+    }
+    func recapture() async throws {
+      capture.take(.area(region, studio.current))
+      for _ in 0..<100 where capture.busy { try await Task.sleep(for: .milliseconds(5)) }
+      XCTAssertFalse(capture.busy)
+    }
+    try await recapture()
+    XCTAssertEqual(visits, 1)
+    XCTAssertTrue(Recorder.selected.isEmpty)
+    XCTAssertTrue(studio.items.isEmpty)
+    granted = true
+    try await recapture()
+    XCTAssertEqual(Recorder.selected, [22])
+    let first = try XCTUnwrap(studio.current)
+    XCTAssertEqual(first.region, region)
+    XCTAssertEqual(studio.preview?.width, 160)
+    XCTAssertEqual(studio.preview?.height, 80)
+    granted = false
+    try await recapture()
+    XCTAssertEqual(requests, 2)
+    XCTAssertEqual(visits, 2)
+    XCTAssertEqual(studio.selected, first.id)
+    granted = true
+    Catalog.testDisplays = [main]
+    try await recapture()
+    XCTAssertTrue(studio.failure?.contains("disconnected") == true)
+    XCTAssertEqual(Recorder.selected, [22])
+    XCTAssertEqual(studio.items.count, 1)
+    studio.failure = nil
+    Catalog.testDisplays = [other, main]
+    try await recapture()
+    XCTAssertEqual(Recorder.selected, [22, 22])
+    XCTAssertEqual(studio.current?.group, first.group)
+    XCTAssertEqual(studio.current?.version, 2)
+    XCTAssertEqual(try studio.library.load().count, 2)
+  }
+}

@@ -2,6 +2,15 @@
 
 **Private beta.** See the [private beta record](private-beta.md) for installer versions. Updates are manual. The [scrolling check](scroll-check.html) and [Mac checks](mac-check.html) cover interactive testing. Earlier build results are retained below for comparison.
 
+## RC5 build 12 · opening files
+
+Glint accepts PNG, JPEG, HEIC, TIFF, WebP, GIF, MP4 and MOV files through its Dock icon and Finder’s Open With menu. The file type declaration ranks Glint as an alternate viewer. It follows [Apple’s document type definitions](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html). Files arriving during launch are queued until the library and editor are ready. Files without a local file URL are ignored by that entry point.
+
+- A disposable native app received a file between the will-finish and did-finish launch callbacks. Build 11's file-open handler assumed the library already existed. An isolated copy of the patched delegate, with a temporary library and a counter instead of the editor, received a real Launch Services open before initialization and a second one while running. Two independent saved files matched the synthetic input. This did not exercise a physical drop or the user’s library.
+- Run the FileOpenTests and MenuBarTests for cold and running deliveries, batches, exact counts, hover cancellation and immediate delivery. Run scripts/check-scroll-routing.sh to check Scroll and a simulated permission and display cycle. It denies capture, restores access, revokes it, disconnects the target display, then reconnects it in a different order. It checks that recapture stays on the requested display, makes v2 and never substitutes another screen. Actual system privacy prompts and second-display hardware remain open.
+- The menu bar handler is unchanged. With one synthetic PNG and two native processes, four fast drags ended at the center of an instrumented build 11 receiver and five at the center of a plain AppKit receiver. Neither got an entry or drop callback on these trials. One off-target run was excluded. Both received all four controls that started over each button. Movement and duration differed. Total moving session times of 19.96–32.82 ms are not equivalent to time over a Finder target.
+- A separate private-pasteboard check sent each of the two original Finder test images through the build 11 import handler twice, once immediately after entry and once directly. All four stored files matched the sources byte for byte. The missed Skydive release has no callback trace. The automated misses preceded Glint’s handler in this experiment. A universal minimum hold, a Finder defect and the cause of the original missed release remain unproven. Importing on hover would also import canceled drags.
+
 ## RC5 build 11 · menu bar
 
 The installed build 10 item was enabled, with its 24-point accessibility frame at x 683–707. The camera cutout spanned x 663–848. An earlier observation put the same button just to the left. In an isolated native probe the old placement overlapped the cutout and the window was occluded. The new placement was visible at x 1175–1199 in two fresh runs. Simulated positions for the earlier and current autosave names took precedence. AppKit’s app-local preferred-position convention is undocumented and the actual location depends on macOS and available space.
@@ -10,6 +19,20 @@ The installed build 10 item was enabled, with its 24-point accessibility frame a
 - Run `swift test --filter MenuBarTests` to check cutout geometry, empty or unsupported drops, move-only sources, file URLs, PNG data, failed imports and persistence. The earlier drop handler returned success even if nothing had been imported.
 - On a logged-in test Mac, `swift test -Xswiftc -DGLINT_MENU_TEST --filter MenuBarTests` adds the real status item and exercises the popover, hover feedback and import with a test dragging sender and private pasteboard. A PNG produced one readable library record. The source was unchanged. An automated gesture reached the old destination but ended at a different screen location. A successful physical Finder drop remains unverified.
 - Build 10 observations are historical. These checks do not establish physical device sync, login and permission recovery, additional displays or another Mac.
+
+### Skydive-driven Finder drops on installed build 11 · December 27
+
+The tester reported these three Finder attempts. Skydive controlled the pointer. Times are approximate intervals from arriving over Glint’s menu icon to release. The accidental drop on the ChatGPT icon is excluded.
+
+| File dragged from Finder | Time over Glint | Tester observation |
+| --- | --- | --- |
+| `Glint-RC5-build9-Skydive-redacted.png` | About 23 ms | No new item appeared in Recent captures. |
+| `Glint-RC5-build10-Finish-timing.png` | About 1 second | The image imported and opened. |
+| Same build 10 PNG | About 150 ms, no deliberate hold | The image opened again. The library count rose from 23 to 24. |
+
+**Separate read-only check.** The tester did not compare pixels. A later catalog check found 24 records, including two distinct PNG originals titled `Glint-RC5-build10-Finish-timing`. Each matched the source byte for byte and in all 9,402,120 decoded RGBA pixels (1,599 × 5,880). No PNG record had the exact build 9 filename stem as its title. These checks cannot independently establish the gesture timing, earlier count, or what appeared onscreen.
+
+**C-7 remains partial.** An ordinary human-driven Finder drag and a second display remain unverified. The quickest trial used a different file. These observations establish neither a minimum hold time nor a cause for the missed drop. Live A/V sync, permission recovery, startup after restart and a fresh installation on another Mac remain unverified.
 
 ## RC5 build 10 · native follow-up, December 27
 

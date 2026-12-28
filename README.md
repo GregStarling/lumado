@@ -6,13 +6,15 @@ Capture a region, mark it up and come back to it after a fix. Glint keeps previo
 
 ## Quick Capture
 
-Open **Glint** from Applications or the Dock. While Glint is running, click the viewfinder in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Glint in Menu Bar**. The panel opens beneath the icon. Drop a file on the viewfinder to import it, or drop it directly into Quick Capture. To keep Glint on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
+Open **Glint** from Applications or the Dock. While Glint is running, click the viewfinder in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Glint in Menu Bar**. The panel opens beneath the icon. To import a file, release it when the viewfinder highlights or drop it into Quick Capture. To keep Glint on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
 
 - **Screenshot** freezes the screen. Drag over part of it or click once to take that whole display. Right-click or press Escape to cancel. The floating preview lets you edit, copy, save, pin or share.
 - **Annotate** uses the same selection and opens the editor with the arrow ready. This skips the usual after-capture action.
 - **Record** and **GIF** open the recorder with that format selected. Choose the display and area, then start when ready.
 - **Window** offers a window chooser. **Full Screen** captures the display under the pointer immediately. **Paste** imports an image or file.
 - Search or open a recent capture, copy it, or share it. The link icon copies an existing shared link. Choose **Open library** for the full history and editor. Drop files on the panel or use **Import file**.
+
+For a larger target, drop images or videos on Glint’s Dock icon, even when the app is closed. Finder’s **Open With → Glint** also works for PNG, JPEG, HEIC, TIFF, WebP, GIF, MP4 and MOV files. Glint imports a local copy and leaves the original in place.
 
 ### Scrolling screenshots
 
