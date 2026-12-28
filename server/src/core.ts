@@ -45,10 +45,10 @@ export async function tx<T>(op: (c: Client) => Promise<T>) {
 export async function migrate() {
   await tx(async (c) => {
     await c.query('select pg_advisory_xact_lock(173818)')
-    await c.query('create table if not exists glint_schema(version int primary key)')
-    if (!(await c.query('select * from glint_schema where version=1')).rowCount) {
+    await c.query('create table if not exists lumado_schema(version int primary key)')
+    if (!(await c.query('select * from lumado_schema where version=1')).rowCount) {
       await c.query(await readFile(new URL('../schema.sql', import.meta.url), 'utf8'))
-      await c.query('insert into glint_schema values(1)')
+      await c.query('insert into lumado_schema values(1)')
     }
   })
 }

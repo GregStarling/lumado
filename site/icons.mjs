@@ -14,12 +14,17 @@ const marks = {
   next: 'M4 12h16m-6-6 6 6-6 6',
   menu: 'M3 8h18M3 16h18',
   share: 'M4 10v11h16V10M12 15V2L8 6m4-4 4 4',
+  check: 'M5 13l4.5 4.5L19 7.5',
+  cross: 'M7 7l10 10M17 7L7 17',
+  partial: 'M5 12h14',
 }
 export function ic(k) {
   return (
     '<svg aria-hidden="true" viewBox="0 0 24 24" fill="' +
     (['pointer', 'redact'].includes(k) ? 'currentColor' : 'none') +
-    '" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+    '" stroke="currentColor" stroke-width="' +
+    (['check', 'cross', 'partial'].includes(k) ? '2.4' : '1.75') +
+    '" stroke-linecap="round" stroke-linejoin="round"><path d="' +
     marks[k] +
     '"/></svg>'
   )

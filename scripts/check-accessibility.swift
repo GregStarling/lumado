@@ -9,7 +9,7 @@ guard AXIsProcessTrusted() else {
 }
 let path = CommandLine.arguments.dropFirst().first ?? ".build/Lumado.app"
 guard let bundle = Bundle(path: path), let executable = bundle.executableURL,
-  bundle.bundleIdentifier == "app.glint.desktop",
+  bundle.bundleIdentifier == "app.lumado.desktop",
   bundle.object(forInfoDictionaryKey: "LumadoIsolatedFixtures") as? Bool == true
 else {
   fputs("Rebuild the app first. This bundle lacks isolated fixtures.\n", stderr)

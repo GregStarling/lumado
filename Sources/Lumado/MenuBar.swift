@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 enum MenuBar {
-  static let name = "GlintCapture"
+  static let name = "LumadoCapture"
   static func positionKey(_ name: String) -> String { "NSStatusItem Preferred Position " + name }
 
   // A newly added item normally goes to the far left of the extras. On a

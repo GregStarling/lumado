@@ -8,8 +8,6 @@ Free for Apple silicon Macs with macOS 15 or later. The signed and notarized ins
 
 [Website](https://lumado.app/) &nbsp; [Compare prices](https://lumado.app/compare) &nbsp; [Release notes and checksum](https://github.com/GregStarling/lumado/releases/tag/v1.0.1)
 
-[Releases and checksums](https://github.com/GregStarling/lumado/releases) include the original [Glint 1.0.0 disk image](https://github.com/GregStarling/lumado/releases/download/v1.0.0/Glint-1.0.0.dmg). If upgrading, quit Glint before opening Lumado. They share a library and preferences. Keep only one running at a time.
-
 Quit any running copy of Lumado. Open the disk image, drag **Lumado** into **Applications** and open it from there. Choose **Set up screen access** to capture your screen, or try the sample in an empty library without granting permission. The **Lumado Guide** folder on the disk image includes an offline walkthrough, sample pages and source code.
 
 Updates are manual. Download the latest signed disk image and replace the app in Applications while Lumado is closed. Your local library is stored separately. See the [verification report](docs/verification.md) for test coverage and open checks.
@@ -92,7 +90,7 @@ Hold the pointer over a markup tool to see its shortcut. Select a mark to move i
 
 ## Choose where captures live
 
-- **Local only** is the default. Data lives under `~/Library/Application Support/Glint/`, including original images, thumbnails, recognized text, editable annotations and unfinished recordings. **Delete this version** removes its local files and library record. No automatic retention limit is applied.
+- **Local only** is the default. Data lives under `~/Library/Application Support/Lumado/`, including original images, thumbnails, recognized text, editable annotations and unfinished recordings. **Delete this version** removes its local files and library record. No automatic retention limit is applied.
 - **[Your object storage](docs/sharing.md)** uses S3-compatible storage. These are public file links. The bucket operator controls deletion. Use a dedicated media origin.
 - **[Self-hosted server](server/README.md)** adds private and password links, expiry, replacement versions, discussion and basic view statistics. The initial desktop and web publishing preference is private. Change permissions deliberately. A replacement publishes only after processing succeeds. Previous comments stay with the version they refer to.
 

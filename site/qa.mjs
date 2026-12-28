@@ -12,11 +12,21 @@ const { chromium } = require('playwright'),
 const root = fileURLToPath(new URL('dist/', import.meta.url))
 const { hosting } = JSON.parse(readFileSync(new URL('firebase.json', import.meta.url)))
 const prod = process.argv[2]
+
+function resolveCleanUrl(route) {
+  if (route === '/') return resolve(root, 'index.html')
+  const rel = route.replace(/^\/+/, '')
+  const direct = resolve(root, rel)
+  if (direct.startsWith(root) && existsSync(direct) && statSync(direct).isFile()) return direct
+  const html = resolve(root, rel + '.html')
+  if (html.startsWith(root) && existsSync(html) && statSync(html).isFile()) return html
+  return null
+}
+
 const server = createServer((req, res) => {
   const route = new URL(req.url, 'http://localhost').pathname
-  const name = route === '/' ? 'index.html' : route === '/compare' ? 'compare.html' : route.slice(1)
-  let file = resolve(root, name)
-  if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
+  let file = resolveCleanUrl(route)
+  if (!file) {
     file = root + '404.html'
     res.statusCode = 404
   }
@@ -31,10 +41,13 @@ const server = createServer((req, res) => {
       '.png': 'image/png',
       '.jpg': 'image/jpeg',
       '.webp': 'image/webp',
+      '.xml': 'application/xml',
+      '.txt': 'text/plain; charset=utf-8',
     }[extname(file)] || 'text/plain',
   )
   res.end(readFileSync(file))
 })
+
 if (!prod) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -42,6 +55,7 @@ if (!prod) {
 const base = prod || 'http://127.0.0.1:' + server.address().port
 const browser = await chromium.launch({ executablePath: process.env.LUMADO_CHROMIUM })
 const errors = []
+
 async function createPage(width, reduce = true) {
   const page = await browser.newPage({
     viewport: { width, height: 864 },
@@ -51,36 +65,60 @@ async function createPage(width, reduce = true) {
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().includes('404')) errors.push(m.text().slice(0, 180))
   })
-  page.setDefaultTimeout(6000)
+  page.setDefaultTimeout(prod ? 20000 : 6000)
   await page.addInitScript({ content: axe.source })
   return page
 }
-async function audit(page, width) {
+
+async function audit(page, width, expectedPath) {
   const checks = await page.evaluate(async () => {
     const visible = [...document.images].filter((img) => img.offsetWidth)
     await Promise.all(visible.map((el) => el.decode()))
+    const ldNodes = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) =>
+      JSON.parse(s.textContent),
+    )
     return {
       width: document.documentElement.scrollWidth,
       primary: document.querySelectorAll('.download').length,
+      canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || null,
+      ldCount: ldNodes.length,
+      h1Count: document.querySelectorAll('h1').length,
       failures: (await window.axe.run()).violations.map((v) => [
         v.id,
         ...v.nodes.slice(0, 3).map((n) => n.target),
       ]),
     }
   })
-  assert.equal(checks.width, width)
-  assert.equal(checks.primary, 1)
-  assert.deepEqual(checks.failures, [])
+  assert.equal(checks.width, width, `Horizontal overflow at ${width}px on ${expectedPath}`)
+  assert.equal(checks.primary, 1, `Expected 1 primary download CTA on ${expectedPath}`)
+  assert.equal(checks.h1Count, 1, `Expected 1 h1 on ${expectedPath}`)
+  assert.equal(
+    checks.canonical,
+    'https://lumado.app' + expectedPath,
+    `Unexpected canonical on ${expectedPath}`,
+  )
+  assert.ok(checks.ldCount >= 1, `Missing JSON-LD on ${expectedPath}`)
+  assert.deepEqual(checks.failures, [], `axe violations on ${expectedPath} at ${width}px`)
   assert.equal(
     await page.locator('.download').getAttribute('href'),
     hosting.redirects[0].destination,
   )
 }
+
+const allRoutes = [
+  '/best-screen-capture-tool',
+  '/compare/cleanshot-x',
+  '/compare/shottr',
+  '/compare/snagit',
+  '/compare/zight',
+  '/compare/loom',
+]
+
 try {
   for (const width of [320, 390, 740, 768, 1024, 1050, 1360, 1440]) {
     const page = await createPage(width)
     assert.equal((await page.goto(base + '/')).status(), 200)
-    await audit(page, width)
+    await audit(page, width, '/')
     assert.equal(await page.locator('#toggle').getAttribute('aria-label'), 'Play examples')
     const positions = new Set()
     for (const noun of [
@@ -116,10 +154,12 @@ try {
       assert.equal(await page.locator('.menu[open]').count(), 0)
       await page.locator('.menu summary').click()
     }
-    await page.getByRole('navigation').getByText('Compare prices').click()
+    await page.getByRole('navigation').getByRole('link', { name: 'Compare', exact: true }).click()
     await page.waitForURL(base + '/compare')
     await page.locator('h1').waitFor()
-    await audit(page, width)
+    await audit(page, width, '/compare')
+    assert.ok((await page.locator('.matrix tbody tr:not(.group-row)').count()) >= 30)
+    assert.equal(await page.locator('.vs-hub .vs-row').count(), 5)
     if (width <= 1040) {
       assert.equal(await page.locator('.mobile-prices summary').count(), 6)
       for (const row of await page.locator('.mobile-prices summary').all()) await row.click()
@@ -138,8 +178,22 @@ try {
     await page.getByRole('link', { name: 'compare the fix' }).click()
     await page.locator('#tool-comparison:visible').waitFor()
     await page.close()
-    console.log(width, 'passed')
+    console.log(width, 'core flow passed')
   }
+
+  // Audit all new head-to-head and pillar pages at mobile, tablet, and desktop widths
+  for (const width of [320, 390, 768, 1050, 1360]) {
+    const page = await createPage(width)
+    for (const route of allRoutes) {
+      assert.equal((await page.goto(base + route)).status(), 200)
+      await page.locator('h1').waitFor()
+      await audit(page, width, route)
+    }
+    await page.close()
+    console.log(width, 'new pages passed')
+  }
+
+  // Verify hub -> head-to-head -> pillar navigation and machine-readable SEO/AEO endpoints
   const p = await createPage(1360, false)
   await p.clock.install()
   await p.goto(base + '/')
@@ -150,10 +204,30 @@ try {
   assert.equal(await p.locator('.inner .active').innerText(), 'teammates')
   await p.locator('#prev').click()
   assert.equal(await p.locator('.inner .active').innerText(), 'coding agents')
+
+  await p.goto(base + '/compare')
+  await p.locator('.vs-hub a[href="/compare/zight"]').click()
+  await p.waitForURL(base + '/compare/zight')
+  assert.equal(await p.locator('h1').innerText(), 'Lumado vs. Zight')
+  await p.locator('.more-vs a[href="/best-screen-capture-tool"]').click()
+  await p.waitForURL(base + '/best-screen-capture-tool')
+  assert.match(await p.locator('h1').innerText(), /best screen capture tool/i)
+
+  for (const endpoint of ['/sitemap.xml', '/robots.txt', '/llms.txt', '/llms-full.txt']) {
+    const res = await p.request.get(base + endpoint)
+    assert.equal(res.status(), 200, `${endpoint} should return 200`)
+    const body = await res.text()
+    assert.ok(body.includes('https://lumado.app'), `${endpoint} missing lumado.app URL`)
+  }
+  const sitemapText = await (await p.request.get(base + '/sitemap.xml')).text()
+  for (const route of ['/', '/compare', ...allRoutes]) {
+    assert.ok(sitemapText.includes('https://lumado.app' + route), `sitemap missing ${route}`)
+  }
+
   assert.equal((await p.goto(base + '/missing-page-test')).status(), 404)
   assert.equal(await p.locator('h1').innerText(), 'Page not found')
   assert.deepEqual(errors, [])
-  console.log('Passed automatic rotation, pause, manual navigation, 404 and console checks')
+  console.log('Passed automatic rotation, pause, manual navigation, SEO/AEO endpoints, 404 and console checks')
 } finally {
   await browser.close()
   if (!prod) server.close()

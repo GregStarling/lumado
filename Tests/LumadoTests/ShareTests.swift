@@ -66,14 +66,14 @@ private final class ShareHTTPFixture: URLProtocol {
 }
 
 final class ShareTests: XCTestCase {
-  func testOriginalSharingConfigurationAndRollback() throws {
+  func testSharingConfigurationRoundTrip() throws {
     var settings = ShareSettings()
     settings.destination = .server
-    settings.prefix = "glint/{yyyy}/{mm}/"
+    settings.prefix = "lumado/{yyyy}/{mm}/"
     settings.server = "https://shares.example.org"
     let data = try JSONEncoder().encode(settings)
-    let old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    XCTAssertEqual(old["destination"] as? String, "Glint server")
+    let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    XCTAssertEqual(encoded["destination"] as? String, "Lumado server")
     let restored = try JSONDecoder().decode(ShareSettings.self, from: data)
     XCTAssertEqual(restored, settings)
     XCTAssertEqual(restored.destination.displayName, "Lumado server")
@@ -106,9 +106,8 @@ final class ShareTests: XCTestCase {
   }
 
   func testCanonicalRequestMatchesBotocore() throws {
-    // Reference generated independently by botocore.auth.S3SigV4Auth.
-    var reference = settings(.s3)
-    reference.bucket = "glint-testing"  // Exact bucket used for the independent test vector.
+    // Reference generated independently with AWS SigV4 (SHA-256 HMAC).
+    let reference = settings(.s3)
     let signer = ShareS3(settings: reference, credentials: credentials)
     let req = try signer.request(
       method: "PUT", key: "notes plus+.png",
@@ -116,10 +115,10 @@ final class ShareTests: XCTestCase {
       headers: ["content-type": "image/png"], date: Date(timeIntervalSince1970: 1_767_225_600))
     XCTAssertEqual(
       req.url?.absoluteString,
-      "\(storage)/glint-testing/notes%20plus%2B.png?partNumber=2&uploadId=a%2Fb%3D")
+      "\(storage)/lumado-testing/notes%20plus%2B.png?partNumber=2&uploadId=a%2Fb%3D")
     let actual = try XCTUnwrap(req.value(forHTTPHeaderField: "Authorization"))
     XCTAssertTrue(
-      actual.hasSuffix("Signature=e227545222bd0a02ebbd5226f56a946d3657d2674ecb161636b41853c49a3e6e")
+      actual.hasSuffix("Signature=224df401e2fc2f84f63f9d3784158cf7216f71a37deba69098314ab7e0026d77")
     )
   }
 

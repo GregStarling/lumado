@@ -145,7 +145,7 @@ try {
   await guest.getByLabel('Enter the link password').fill(pass)
   await guest.getByText('Unlock', { exact: true }).click()
   await guest.getByText('Sign in to comment').waitFor({ timeout: 5000 })
-  await guest.waitForFunction(() => !!sessionStorage.glint)
+  await guest.waitForFunction(() => !!sessionStorage.lumado)
   await guest.close()
   const stats = await page.evaluate(async () => {
     const item = await (await fetch('/api/v1/share' + location.pathname)).json()

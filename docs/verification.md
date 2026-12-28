@@ -2,7 +2,7 @@
 
 ## Lumado 1.0.1, build 15
 
-The first Lumado candidate is for Apple silicon and macOS 15 or later. The existing bundle ID, library path, menu position, Keychain service and saved destination identifiers stay unchanged. The Mac icon, application, web viewer and offline guide use the same mark. Build 14 and earlier evidence below belongs to Glint.
+The Lumado Mac app targets Apple silicon and macOS 15 or later using Lumado-native identifiers (`app.lumado.desktop`, `~/Library/Application Support/Lumado/lumado.sqlite`, `LumadoCapture`, `app.lumado.sharing`, `x-amz-meta-lumado-id`, and `lumado` server/database names). The Mac icon, application, web viewer and offline guide use the same mark. Build 14 and earlier evidence below belongs to Glint.
 
 The local build passed 84 Swift tests with disposable services, 18 server tests, the web viewer workflow, 60 accessibility scans, browser failure recovery and the separate two-test Mac invitation workflow. The isolated Mac accessibility walkthrough and offline guide checks passed. All seven packaged executables were arm64 only. A disposable Sparkle test preserved its test library, edited pixels and preferences. It used a test bundle identity and did not upgrade an installed Glint copy.
 

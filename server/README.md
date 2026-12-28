@@ -29,7 +29,7 @@ The first command refuses to overwrite an existing `.env`. The server listens on
 - Upload a file in the browser or from your Mac. The browser defaults to **Only me**. Check the visibility before sharing. Anyone who has a public link can view the current capture. Passwords must contain at least eight characters.
 - Use **Replace** to keep a link while changing its contents. Previous versions and their discussions remain available to the owner. Choose a version in the viewer or compare an image with the previous version. Copying the link always shares the current version.
 - **Remove link** takes all versions offline and reserves the address. This is a soft deletion. It keeps the underlying records and files. Existing copies saved by recipients remain outside Lumado's control.
-- Use `docker compose logs -f glint-app` for logs and `docker compose down` to stop. Preserve the named PostgreSQL and media volumes. Back up both volumes and the private environment settings together before an upgrade. Keep private backups of S3 media if using a bucket.
+- Use `docker compose logs -f lumado-app` for logs and `docker compose down` to stop. Preserve the named PostgreSQL and media volumes. Back up both volumes and the private environment settings together before an upgrade. Keep private backups of S3 media if using a bucket.
 
 ## Deploy on your own host
 
@@ -53,7 +53,7 @@ Defaults are `MAX_UPLOAD_BYTES=524288000`, `ALLOW_SIGNUP=false` and `ALLOW_ANONY
 The app container includes one worker. Run separate worker processes with
 
 ```sh
-LUMADO_APP_ROLE=web docker compose --profile workers up --build --wait --scale glint-worker=2
+LUMADO_APP_ROLE=web docker compose --profile workers up --build --wait --scale lumado-worker=2
 ```
 
 Workers share the storage volume and PostgreSQL. Each claims one queued job at a time. Transient processing errors retry up to five times. An interrupted transaction releases the claim. The job table also drives staging cleanup. Incomplete transfers expire after 48 hours.

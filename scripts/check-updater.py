@@ -83,7 +83,7 @@ def verify(work, archive=BUILD / "Lumado.zip", *, install=False):
 
     with (app / "Contents/Info.plist").open("rb") as plist:
         settings = plistlib.load(plist)
-    if settings.get("CFBundleIdentifier") != "app.glint.desktop" or settings.get("CFBundleExecutable") != "Lumado":
+    if settings.get("CFBundleIdentifier") != "app.lumado.desktop" or settings.get("CFBundleExecutable") != "Lumado":
         raise RuntimeError("Expected the original Lumado application")
     for flag in ("SURequireSignedFeed", "SURequireFeedBundleIdentifier", "SUVerifyUpdateBeforeExtraction"):
         if settings.get(flag) is not True:
