@@ -17,8 +17,16 @@ const date = (value) =>
     month: 'short',
     day: 'numeric',
   })
-const mark = '<img width="48" height="48" alt="" src="/mark.svg">'
+const plusIcon =
+  '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>'
+const playIcon =
+  '<svg class="icon-sm" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M3 2.2v7.6L10 6z"/></svg>'
 const titleOf = (i) => esc(i.title || 'Untitled')
+const typeLabel = (t) => (t === 'gif' ? 'GIF' : t ? t[0].toUpperCase() + t.slice(1) : 'File')
+const visibilityText = (v) =>
+  v === 'password' ? 'Password' : v === 'public' ? 'Public' : 'Private'
+const visibilityBadge = (v) =>
+  v === 'password' ? '<span class="tag">Password</span>' : '<small class="quiet">' + visibilityText(v) + '</small>'
 function notice(message) {
   const el = $('#notice')
   el.textContent = message
@@ -97,9 +105,7 @@ async function copy(value) {
 }
 function failed(err) {
   main.innerHTML =
-    '<section class="auth stack">' +
-    mark +
-    '<h1>Unable to open</h1><p></p><a href="/">Go to Glint</a></section>'
+    '<section class="auth stack"><h1>Unable to open</h1><p></p><a href="/">Go to Glint</a></section>'
   $('.auth p').textContent = err.message
 }
 function login() {
@@ -108,12 +114,11 @@ function login() {
     newUser = setup || register
   const title = setup ? 'Set up Glint' : register ? 'Join Glint' : 'Welcome back'
   const destination = /^[a-zA-Z0-9]{10}$/.test(params.get('return') || '') ? '/' + params.get('return') : '/'
-  main.innerHTML = `<section class="auth stack">${mark}<div><p class="eyebrow">${setup ? 'First run' : register ? 'Create account' : 'Your library'}</p>
- <h1>${title}</h1></div>${setup ? '<p>Create the administrator account for this server. You can invite people later.</p>' : ''}
+  main.innerHTML = `<section class="auth stack"><h1>${title}</h1>${setup ? '<p>Create the administrator account for this server. You can invite people later.</p>' : ''}
  <form id="signin">
  ${newUser ? '<label>Display name<input name="display_name" autocomplete="name" required maxlength="100"></label>' : ''}
  <label>Email<input name="email" type="email" required autocomplete="email"></label>
- <label>Password<input name="password" type="password" autocomplete="${newUser ? 'new-password' : 'current-password'}" minlength="8" required>${newUser ? '<small>Use at least eight characters.</small>' : ''}</label>
+ <label>Password<input name="password" type="password" autocomplete="${newUser ? 'new-password' : 'current-password'}"${newUser ? ' placeholder="At least 8 characters"' : ''} minlength="8" required></label>
  <button class="primary" type="submit">${setup ? 'Create administrator' : register ? 'Create account' : 'Sign in'}</button>
  <p class="error" role="alert"></p></form>
  ${register ? '<a href="/login">Already registered? Sign in</a>' : state.signup_allowed && !newUser ? '<a href="/register">Create account</a>' : ''}
@@ -126,14 +131,15 @@ function login() {
 }
 async function settings() {
   const { tokens } = await api('/auth/tokens')
-  main.innerHTML = `<section class="page stack"><div class="title"><div><h1>Settings</h1><p>${esc(state.user.display_name)} · ${esc(state.user.email)}</p></div><button id="signout">Sign out</button></div>
+  main.innerHTML = `<section class="page stack"><div class="title"><div><h1>Settings</h1><div class="meta"><span>${esc(state.user.display_name)}</span><span>${esc(state.user.email)}</span></div></div><button id="signout">Sign out</button></div>
+ <div class="settings-grid${state.user.is_admin ? '' : ' single'}">
  <section class="box stack"><h2>Connect your Mac</h2>
  <p>In Glint on your Mac, choose your own Glint server. Enter this address and a new access token.</p>
  <div class="row"><code>${esc(location.origin)}</code><button class="ghost" id="copy">Copy address</button></div>
  <form id="token"><label>Device name<input name="name" placeholder="Studio Mac" required maxlength="120"></label>
  <button class="primary">Create access token</button></form>
  <div id="newtoken" class="secret stack" hidden></div>
- <div id="tokens" class="stack">${tokens.map((t) => `<div class="token row"><div><h3>${esc(t.name)}</h3><small>${esc(t.token_prefix)}… · ${t.last_used_at ? 'Used ' + date(t.last_used_at) : 'Not used yet'}</small></div><button class="danger" data-id="${t.id}">Revoke</button></div>`).join('')}</div></section>
+ <div id="tokens" class="stack">${tokens.map((t) => `<div class="token row"><div><h3>${esc(t.name)}</h3><div class="meta"><code>${esc(t.token_prefix)}…</code><small>${t.last_used_at ? 'Used ' + date(t.last_used_at) : 'Not used yet'}</small></div></div><button class="danger" data-id="${t.id}">Revoke</button></div>`).join('')}</div></section>
  ${
    state.user.is_admin
      ? `<section class="box stack"><h2>Invite someone</h2>
@@ -141,7 +147,7 @@ async function settings() {
  <form id="invite"><button>Create invitation link</button></form><div id="newinvite" class="stack secret" hidden></div>
  </section>`
      : ''
- }</section>`
+ }</div></section>`
   action('#signout', async () => {
     await api('/auth/logout', {})
     location.assign('/')
@@ -149,10 +155,10 @@ async function settings() {
   action('#copy', () => copy(location.origin))
   function secret(id, value, caption) {
     const el = $(id)
+    const label = id === '#newtoken' ? 'Copy access token' : 'Copy invitation link'
     el.hidden = false
-    el.innerHTML = '<div>' + caption + '</div><code>' + esc(value) + '</code><button>Copy</button>'
+    el.innerHTML = '<div>' + caption + '</div><code>' + esc(value) + '</code><button>' + label + '</button>'
     const button = $('button', el)
-    button.setAttribute('aria-label', id === '#newtoken' ? 'Copy access token' : 'Copy invitation link')
     const description = $('div', el)
     description.id = el.id + '-description'
     button.setAttribute('aria-describedby', description.id)
@@ -296,10 +302,12 @@ async function upload(item?: { id: string }) {
 async function library() {
   const query = params.get('q') || '',
     type = params.get('type') || ''
-  main.innerHTML = `<div class="title"><div><p class="eyebrow">Your server</p><h1>Captures</h1></div><button class="primary" id="uploadBtn">＋ Upload</button></div>
+  main.innerHTML = `<div class="title"><h1>Captures</h1><button class="primary" id="uploadBtn">${plusIcon}Upload capture</button></div>
  <form class="search" role="search"><input type="search" name="q" aria-label="Search captures" value="${esc(query)}" placeholder="Search by title"><select name="type" aria-label="File type"><option value="">All types</option><option value="image">Images</option><option value="video">Videos</option><option value="gif">GIFs</option><option value="file">Files</option></select><button type="submit">Search</button></form>
  <div id="results" class="grid"></div><button id="more" hidden>Load more</button>`
-  $('select').value = type
+  const typeFilter = $('form.search select')
+  typeFilter.value = type
+  typeFilter.onchange = () => $('form.search').requestSubmit()
   action('#uploadBtn', () => upload())
   let cursor
   async function more() {
@@ -308,9 +316,11 @@ async function library() {
     if (cursor) search.set('cursor', cursor)
     const { items, next_cursor } = await api('/items?' + search)
     if (!items.length && !cursor) {
+      if (!type && !query) $('form.search').hidden = true
+      $('#results').hidden = true
       main.insertAdjacentHTML(
         'beforeend',
-        `<section class="empty">${mark}<h2>${type || query ? 'No matching captures' : 'Your library is ready'}</h2>
+        `<section class="empty"><h2>${type || query ? 'No matching captures' : 'Your library is ready'}</h2>
    ${type || query ? '<a href="/">Clear search</a>' : '<p>Upload your first capture here, or connect the Mac app.</p><a class="button" href="/settings">Connect your Mac</a>'}</section>`,
       )
       return
@@ -320,8 +330,8 @@ async function library() {
       $('#results').insertAdjacentHTML(
         'beforeend',
         `<a class="tile" href="/${item.short_code}"><div class="preview">
-    ${item.thumbnail ? '<img loading="lazy" src="' + esc(item.thumbnail) + '" alt="">' : '<strong>' + esc(item.status === 'ready' ? item.type : item.status) + '</strong>'}</div>
-    <div class="caption"><h2>${titleOf(item)}</h2><div class="row"><small>${date(item.created_at)} · v${item.current_version}</small><span class="tag">${item.visibility}</span></div></div></a>`,
+    ${item.thumbnail ? '<img loading="lazy" src="' + esc(item.thumbnail) + '" alt="">' : '<strong>' + esc(item.status === 'ready' ? typeLabel(item.type) : item.status) + '</strong>'}</div>
+    <div class="caption"><h2>${titleOf(item)}</h2><div class="row"><div class="meta"><small>${date(item.created_at)}</small><small>v${item.current_version}</small></div>${visibilityBadge(item.visibility)}</div></div></a>`,
       )
     }
     if (document.activeElement === $('#more')) previousTile?.nextElementSibling?.focus()
@@ -389,14 +399,14 @@ async function comments(item, video) {
  <div class="note"><div class="row"><h3>${esc(n.author_name)}</h3><time>${date(n.created_at)}</time></div>
  <small class="resolution" ${n.resolved ? '' : 'hidden'}>Resolved</small>
  <div class="text" id="note-${n.id}" tabindex="-1">${esc(n.body)}</div>
- <div class="actions">${video && n.timestamp_ms !== null ? '<button class="ghost" data-seek="' + n.timestamp_ms + '">▷ ' + clock(n.timestamp_ms) + '</button>' : ''}
+ <div class="actions">${video && n.timestamp_ms !== null ? '<button class="ghost" data-seek="' + n.timestamp_ms + '">' + playIcon + clock(n.timestamp_ms) + '</button>' : ''}
  ${can ? '<button class="ghost" aria-describedby="note-' + n.id + '" data-reply="' + n.id + '">Reply</button>' : ''}
  ${item.owner ? '<button class="ghost" aria-describedby="note-' + n.id + '" data-resolve="' + n.id + '">' + (n.resolved ? 'Reopen' : 'Resolve') + '</button>' : ''}</div>
  <div class="stack ${depth < 3 ? 'replies' : ''}">${display(n.id, depth + 1)}</div>
  </div>`,
       )
       .join('')
-  box.innerHTML = `<div class="row"><h2>Discussion</h2><span class="tag">v${item.version_no}</span></div>
+  box.innerHTML = `<h2>Discussion</h2>
  <div class="stack" id="notes"></div>
  <div id="refresh-notes" hidden>
  <p role="status">Comment posted. The discussion couldn’t be refreshed.</p>
@@ -407,7 +417,7 @@ async function comments(item, video) {
  <div id="reply" hidden><span id="reply-to"></span><button type="button" class="ghost">Cancel</button></div>
  <textarea rows="3" aria-label="Comment" name="body" placeholder="Add a comment…" required maxlength="4096"></textarea>
  ${video ? '<label class="check"><input type="checkbox" name="stamp" checked>Attach current time</label>' : ''}
- <button type="submit" class="primary">Post comment</button>
+ <button type="submit">Post comment</button>
  </form>`
      : '<a href="/login?return=' + code + '">Sign in to comment</a>'
  }`
@@ -502,14 +512,14 @@ async function manage(i) {
  <form id="access"><label>Title<input name="title" value="${titleOf(i)}" maxlength="512"></label>${visibility(i.visibility)}
  <label>Expires<input type="datetime-local" name="expires_at" value="${i.expires_at ? localDate(new Date(i.expires_at)) : ''}"></label>
  <label class="check"><input name="download_enabled" type="checkbox" ${i.download_enabled ? 'checked' : ''}>Allow download</label>
- <small>${i.type === 'file' ? 'This file has no preview. Without downloads, recipients cannot open it.' : 'Hiding download controls cannot prevent saving media someone can view.'}</small>
- <button class="primary" type="submit">Save changes</button>
+ ${i.type === 'file' ? '<small>This file has no preview. Without downloads, recipients cannot open it.</small>' : ''}
+ <button type="submit">Save changes</button>
  <p class="error" role="alert"></p></form>
  <button class="danger" id="remove">Remove link</button></details>
- <details><summary>Activity · ${stats.total_views} view${stats.total_views === 1 ? '' : 's'}</summary>
- <div class="stack"><p>${stats.unique_views} unique session${stats.unique_views === 1 ? '' : 's'} · ${stats.total_views} total view${stats.total_views === 1 ? '' : 's'}</p>
+ <details><summary>Activity<span class="quiet summary-meta">${stats.total_views} view${stats.total_views === 1 ? '' : 's'}</span></summary>
+ <div class="stack"><p>${stats.unique_views} unique session${stats.unique_views === 1 ? '' : 's'}</p>
  ${i.type === 'video' ? '<p>' + stats.avg_completion_pct + '% average completion</p>' : ''}
- ${stats.recent_views.map((r) => '<div class="row"><small>' + date(r.created_at) + ' · ' + esc(r.device_type) + '</small><small>' + (i.type === 'video' ? clock(r.watch_ms) + ' watched' : '') + '</small></div>').join('')}</div></details>`
+ ${stats.recent_views.map((r) => '<div class="row"><div class="meta"><small>' + date(r.created_at) + '</small><small>' + esc(r.device_type) + '</small></div><small>' + (i.type === 'video' ? clock(r.watch_ms) + ' watched' : '') + '</small></div>').join('')}</div></details>`
   wireVisibility($('#access'))
   submit('#access', async (data, f) => {
     data.expires_at = data.expires_at ? new Date(data.expires_at).toISOString() : null
@@ -534,7 +544,7 @@ async function viewer() {
       return
     }
     if (err.code !== 'PASSWORD_REQUIRED') throw err
-    main.innerHTML = `<section class="auth stack">${mark}<h1>Protected capture</h1><form id="unlock"><label>Enter the link password<input name="password" type="password" required></label>
+    main.innerHTML = `<section class="auth stack"><h1>Protected capture</h1><form id="unlock"><label>Enter the link password<input name="password" type="password" required></label>
    <button class="primary">Unlock</button><p class="error" role="alert"></p></form></section>`
     submit('#unlock', async (data) => {
       await api('/share/' + code + '/unlock', data)
@@ -551,12 +561,13 @@ async function viewer() {
     [
       file.width ? file.width + ' × ' + file.height : '',
       file.duration_ms ? clock(file.duration_ms) : '',
-      file.type.toUpperCase(),
+      typeLabel(file.type),
     ]
       .filter(Boolean)
-      .join(' · ')
+      .map((part) => '<small>' + esc(part) + '</small>')
+      .join('')
   const expired = i.expires_at && Date.parse(i.expires_at) < Date.now()
-  document.title = (i.title || 'Capture') + ' · Glint'
+  document.title = (i.title || 'Capture') + ' — Glint'
   const versions = i.versions || []
   const prior = versions.find(
     (v) => v.version_no < i.version_no && v.processing_state === 'ready',
@@ -580,13 +591,13 @@ async function viewer() {
           '</p>'
         : `<img tabindex="0" role="button" aria-pressed="false" aria-label="Zoom image" title="Zoom image" src="${esc(i.media_url)}" alt="${titleOf(i)}">`
   const unlocking = $('#unlock')?.contains(document.activeElement)
-  main.innerHTML = `<div class="title"><div><p class="eyebrow">${expired ? 'Expired · ' : ''}${old ? (i.version_no > i.current_version ? 'Replacement · ' : 'Earlier version · ') : ''}${i.owner ? esc(i.visibility) : 'Shared capture'} · ${date(i.created_at)}</p>
- <h1 tabindex="-1">${titleOf(i)}</h1></div>
+  main.innerHTML = `<div class="title"><div><h1 tabindex="-1">${titleOf(i)}</h1>
+ <div class="meta">${expired ? '<span class="tag tag-danger">Expired</span>' : ''}${old ? '<span class="tag">' + (i.version_no > i.current_version ? 'Replacement' : 'Earlier version') + '</span>' : ''}${i.owner ? visibilityBadge(i.visibility) : '<span>Shared capture</span>'}<time>${date(i.created_at)}</time></div></div>
  <div class="actions">${i.download_url ? '<a class="button" href="' + esc(i.download_url) + '">Download</a>' : ''}
  ${i.owner ? '<button id="replace">Replace</button>' : ''}
  <button class="primary" id="copy">${old ? 'Copy current link' : 'Copy link'}</button></div></div>
  <div class="viewer"><section class="media"><div class="stage">${stage}</div>
- <div class="row"><small id="media-details">${esc(mediaDetails(i))}</small>
+ <div class="row"><div class="meta" id="media-details">${mediaDetails(i)}</div>
  ${compare ? '<button id="compare" class="ghost" aria-pressed="false">Compare with v' + prior + '</button>' : ''}
  ${
    i.owner && versions.length > 1
@@ -653,11 +664,11 @@ async function viewer() {
         await decoded.decode()
         displayed = next
         image.src = next.media_url
-        $('#media-details').textContent = mediaDetails(next)
+        $('#media-details').innerHTML = mediaDetails(next)
         showLinks(next)
         $('#version').hidden = !on
         btn.setAttribute('aria-pressed', String(!on))
-        btn.textContent = on ? 'Compare with v' + prior : 'Showing v' + prior + ' · Back to v' + i.version_no
+        btn.textContent = on ? 'Compare with v' + prior : 'Back to v' + i.version_no
         $('#thread').hidden = !on
       })
     }

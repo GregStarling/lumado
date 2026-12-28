@@ -276,7 +276,7 @@ struct ScrollJoin {
       case .appended:
         height = join.output.height
         preview = join.output
-        status = "\(join.count) sections joined · Scroll or finish."
+        status = "\(join.count) sections joined. Scroll or finish."
         warning = false
       case .unchanged:
         if warning {
@@ -317,7 +317,12 @@ struct ScrollBar: View {
       Image(decorative: session.preview, scale: 1).resizable().scaledToFit().frame(
         width: 50, height: 82)
       VStack(alignment: .leading, spacing: 6) {
-        Text("Scrolling screenshot   ·   \(session.height) px").font(.headline).monospacedDigit()
+        HStack {
+          Text("Scrolling screenshot").font(.headline)
+          Spacer()
+          Text("\(session.height) px").font(.subheadline).foregroundStyle(.secondary)
+            .monospacedDigit()
+        }
         Text(session.status).font(.callout).foregroundStyle(
           session.warning ? Color.orange : Color.secondary
         )

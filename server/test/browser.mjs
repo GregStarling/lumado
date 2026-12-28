@@ -65,7 +65,7 @@ try {
   await inspect('settings')
   await page.getByRole('link', { name: 'Library' }).click()
   await text('Your library is ready')
-  await click('＋ Upload')
+  await click('Upload capture')
   const scene =
     '<svg width="900" height="560" xmlns="http://www.w3.org/2000/svg"><rect width="900" height="560" fill="#101e2d"/><rect x="35" y="35" width="830" height="490" rx="18" fill="#f5ece2"/><g font-family="sans-serif" fill="#193338"><text x="83" y="110" font-size="25">Harbor · Coastal trails</text><text x="83" y="193" font-size="47" font-weight="bold">Morning by the coast</text></g><circle cx="550" cy="303" r="80" fill="#f8b56c"/><path d="M35 380L235 248L520 425L760 275L865 340V525H35Z" fill="#31796e"/><path d="M35 400L255 455L380 376L706 430L865 368V525H35Z" fill="#1b4844"/><path d="M570 121L492 206M492 206L533 197M492 206L502 170" fill="none" stroke="#cb5a36" stroke-width="8" stroke-linecap="round"/></svg>'
   const image = {
@@ -101,14 +101,14 @@ try {
   const latest = await page.locator('.stage img').getAttribute('src')
   const download = page.getByRole('link', { name: 'Download', exact: true })
   const latestDownload = await download.getAttribute('href')
-  await text('450 × 280 · IMAGE')
+  await text('450 × 280')
   await click('Compare with v1')
-  await text('Showing v1 · Back to v2')
+  await text('Back to v2')
   await text('Copy current link')
   assert.notEqual(await page.locator('.stage img').getAttribute('src'), latest)
   assert.match(await download.getAttribute('href'), /\/1\/download/)
-  assert.equal(await page.locator('.media .row small').first().innerText(), '900 × 560 · IMAGE')
-  await click('Showing v1 · Back to v2')
+  assert.equal(await page.locator('#media-details').innerText(), '900 × 560\nImage')
+  await click('Back to v2')
   await text('Compare with v1')
   await text('Copy link')
   async function verifyRenewedURL(actual, expected) {
@@ -119,7 +119,7 @@ try {
     assert.equal((await sharp(await response.body()).metadata()).width, 450)
   }
   await verifyRenewedURL(await download.getAttribute('href'), latestDownload)
-  await text('450 × 280 · IMAGE')
+  await text('450 × 280')
   await verifyRenewedURL(await page.locator('.stage img').getAttribute('src'), latest)
   await click('Replace')
   await page.locator('input[type=file]').setInputFiles({ ...image, buffer: image.buffer.subarray(0, 52) })
@@ -133,7 +133,7 @@ try {
   await click('Save changes')
   await page.waitForLoadState()
   await page.waitForFunction(() =>
-    document.querySelector('.title .eyebrow')?.innerText.toLowerCase().includes('password'),
+    document.querySelector('.title .meta')?.innerText.toLowerCase().includes('password'),
   )
   // Exercise the non-crawler branch in this disposable test deployment.
   const guest = await browser.newPage({
@@ -154,15 +154,19 @@ try {
   assert.equal(stats.unique_views, 1)
   assert.equal(stats.total_views, 1)
   await page.reload()
-  await text('Activity · 1 view')
-  await page.getByText('Activity · 1 view').click()
-  await text('1 unique session · 1 total view')
+  await page.locator('summary', { hasText: 'Activity' }).filter({ hasText: '1 view' }).click()
+  await text('1 unique session')
   await page.getByRole('link', { name: 'Library' }).click()
   await page.waitForFunction(() => {
     const thumbnail = document.querySelector('.tile img')
     return thumbnail?.naturalWidth > 0 && thumbnail.clientWidth > 0 && thumbnail.clientHeight > 0
   })
   await inspect('library')
+  await page.selectOption('select[name=type]', 'video')
+  await text('No matching captures')
+  assert.equal(new URL(page.url()).searchParams.get('type'), 'video')
+  await page.getByRole('link', { name: 'Clear search' }).click()
+  await page.locator('.tile').first().waitFor()
   const clip = join(demo.root, 'walkthrough.mp4')
   execFileSync('ffmpeg', [
     '-v',
@@ -177,7 +181,7 @@ try {
     'libx264',
     clip,
   ])
-  await click('＋ Upload')
+  await click('Upload capture')
   await page.locator('input[type=file]').setInputFiles(clip)
   await click('Upload')
   await page.waitForFunction(() => document.querySelector('video')?.duration > 2)

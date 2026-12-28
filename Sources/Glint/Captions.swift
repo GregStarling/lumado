@@ -110,17 +110,14 @@ struct CaptionEditor: View {
           .disabled(task != nil || duration == 0 || !text.isEmpty)
         Button("Open SRT…") { loadSubtitles() }.disabled(
           task != nil || duration == 0 || !text.isEmpty)
-        Text("Local speech requires macOS 26.").font(.caption).foregroundStyle(.secondary)
       }
-      Text("One line per caption. Enter start and end in seconds, then the words.").font(.callout)
+      Text("One line per caption: start end text (e.g. 0.5 2.0 Open the record menu).")
+        .font(.callout).foregroundStyle(.secondary)
       TextEditor(text: $text).font(.system(.body, design: .monospaced))
         .frame(height: 100).padding(4).background(
           .background, in: RoundedRectangle(cornerRadius: 6)
         )
         .accessibilityLabel("Timed captions").disabled(task != nil)
-      Text(
-        "Example   0.5  2.0  Open the record menu.     ·     Save subtitles to edit again later."
-      ).font(.caption).foregroundStyle(.secondary)
       if let errorText {
         Text(errorText).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
       }

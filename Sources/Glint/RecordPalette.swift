@@ -3,7 +3,6 @@ import AVKit
 
 struct RecordPalette: View {
     @ObservedObject var model: RecordingController
-    private let teal = Color(red: 0.025, green: 0.43, blue: 0.42)
 
     var body: some View {
         Group {
@@ -65,33 +64,35 @@ struct RecordPalette: View {
                 }
             }
             Divider()
-            HStack {
-                VStack(alignment: .leading, spacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
+                GridRow {
                     Toggle("Camera bubble", isOn: $model.options.camera)
-                    Toggle("3-second countdown", isOn: $model.options.countdown)
-                }
-                Spacer()
-                VStack(alignment: .leading, spacing: 12) {
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Toggle("Show cursor", isOn: $model.options.cursor)
-                    Toggle("Highlight clicks", isOn: $model.options.clicks)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }
-            if !model.options.gif {
-                Divider()
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack {
+                GridRow {
+                    Toggle("3-second countdown", isOn: $model.options.countdown)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Toggle("Highlight clicks", isOn: $model.options.clicks)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !model.options.gif {
+                    Divider().gridCellColumns(2).padding(.vertical, 2)
+                    GridRow {
                         Toggle("Zoom on clicks", isOn: $model.style.zoom)
-                        Spacer()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Toggle("Cursor halo", isOn: $model.style.halo)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Toggle("Review captions after recording", isOn: $model.captions)
                         .disabled(!model.options.microphone && !model.options.systemAudio)
-                    Text("Effects use pointer positions inside the recording. Glint keeps the original and saves a separate copy.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        .gridCellColumns(2)
                 }
             }
             Text(model.options.gif ? "GIFs have no sound and stop after one minute."
-                 : "Saved locally as MP4. Pause any time to leave a section out.")
-                .font(.callout).foregroundStyle(.secondary)
+                 : "Saved locally as MP4. Effects keep your original recording.")
+                .font(.caption).foregroundStyle(.secondary)
             errorMessage
             HStack {
                 if !model.recovering.isEmpty {
@@ -101,9 +102,9 @@ struct RecordPalette: View {
                 Button("Cancel", action: model.close).keyboardShortcut(.cancelAction)
                 Button(action: model.requestStart) {
                     Label(model.regionMode ? "Select area…" : "Record display", systemImage: "record.circle")
-                }.buttonStyle(.borderedProminent).tint(teal).keyboardShortcut(.defaultAction)
+                }.buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
             }
-        }.controlSize(.regular).padding(20).frame(width: 438)
+        }.controlSize(.regular).padding(20).frame(width: 438).tint(.glintAccent)
     }
 
     @ViewBuilder private var errorMessage: some View {
@@ -130,7 +131,7 @@ struct RecordPalette: View {
                     Label(active ? "Pause" : "Resume", systemImage: active ? "pause.fill" : "play.fill")
                 }
                 Button(action: model.stop) { Label("Stop", systemImage: "stop.fill") }
-                    .buttonStyle(.borderedProminent).tint(teal)
+                    .buttonStyle(PrimaryAction())
             } else {
                 ProgressView().controlSize(.small)
                 Text(model.status).font(.headline)
@@ -167,7 +168,7 @@ struct RecordPalette: View {
                                 Spacer()
                                 Button("Discard…", role: .destructive) { model.discard(item) }
                                 Button("Recover") { model.recover(item) }
-                                    .buttonStyle(.borderedProminent).tint(teal)
+                                    .buttonStyle(PrimaryAction())
                             }
                         }
                     }
@@ -204,7 +205,7 @@ struct RecordPalette: View {
                 Spacer()
                 Button("Cancel", action: model.close).keyboardShortcut(.cancelAction)
                 Button("Save trimmed copy", action: model.saveTrim)
-                    .buttonStyle(.borderedProminent).tint(teal).keyboardShortcut(.defaultAction)
+                    .buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
                     .disabled(model.trimEnd <= model.trimStart)
             }
         }.padding(20).frame(width: 540)

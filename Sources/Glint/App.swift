@@ -36,14 +36,14 @@ import SwiftUI
                 studio: delegate.studio, recorder: delegate.recorder, access: delegate.access
               ) { _ in })
             let panel = NSWindow(contentViewController: fixture)
-            panel.title = "Glint · Quick Capture"
+            panel.title = "Glint Quick Capture"
             panel.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
             panel.ignoresMouseEvents = true
             panel.order(.below, relativeTo: 0)
             let guide = NSWindow(
               contentViewController: NSHostingController(
                 rootView: AccessGuide(access: delegate.access, done: {})))
-            guide.title = "Glint · Access"
+            guide.title = "Glint Access"
             guide.level = panel.level
             guide.ignoresMouseEvents = true
             guide.order(.below, relativeTo: 0)
@@ -235,7 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let result = NSWindow(
       contentRect: CGRect(x: 0, y: 0, width: 408, height: 510),
       styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-    result.title = "Glint · Quick Capture"
+    result.title = "Glint Quick Capture"
     result.isReleasedWhenClosed = false
     result.contentView = NSHostingView(rootView: quickView())
     result.collectionBehavior = [.moveToActiveSpace]
@@ -359,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         })
       controller.sizingOptions = .preferredContentSize
       let panel = NSPanel(contentViewController: controller)
-      panel.title = "Glint · Access"
+      panel.title = "Glint Access"
       panel.styleMask = [.titled, .closable, .utilityWindow]
       panel.isReleasedWhenClosed = false
       panel.level = .floating
@@ -499,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       let icon = NSImage(systemSymbolName: "viewfinder.circle.fill", accessibilityDescription: "Glint")
       button.image = icon?.withSymbolConfiguration(.init(pointSize: 17, weight: .medium)) ?? icon
       button.setAccessibilityLabel("Glint")
-      button.toolTip = "Glint · Quick Capture · Drop files to import"
+      button.toolTip = "Glint Quick Capture — drop files to import"
       button.target = self
       button.action = #selector(showQuickPopover(_:))
       button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -599,7 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
     p.level = .floating
     p.hidesOnDeactivate = false
-    p.title = "Glint · Pinned"
+    p.title = "Glint Pinned"
     p.isReleasedWhenClosed = false
     p.contentAspectRatio = size
     let view = NSImageView()

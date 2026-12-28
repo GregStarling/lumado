@@ -235,7 +235,7 @@ final class RecordSelectionWindow: NSWindow {
         override func draw(_ dirtyRect: NSRect) {
             NSColor.black.withAlphaComponent(0.46).setFill()
             bounds.fill()
-            var label = "Drag to select a recording area  ·  48 × 48 minimum  ·  Esc to cancel"
+            var label = "Drag to select a recording area (48 × 48 minimum) — Esc to cancel"
             if !region.isEmpty {
                 NSColor.clear.setFill()
                 region.fill(using: .copy)

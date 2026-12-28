@@ -24,8 +24,8 @@ struct QuickCapture: View {
   private var recording: Bool { recorder.phase == .recording || recorder.phase == .paused }
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 6) {
-        Image(systemName: "viewfinder.circle.fill").foregroundStyle(Color.glintAccent).font(.title2)
+      HStack(spacing: 8) {
+        GlintMark(size: 22)
         Text("Glint").font(.system(size: 18, weight: .semibold))
         Spacer()
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
@@ -67,25 +67,28 @@ struct QuickCapture: View {
         }.padding(.horizontal, 16).padding(.bottom, 10)
       }
       Divider()
-      HStack(spacing: 8) {
-        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField("Search captures", text: $query)
-          .textFieldStyle(.plain).accessibilityLabel("Search captures")
-        if !query.isEmpty {
-          Button {
-            query = ""
-          } label: {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-          }.buttonStyle(.plain).accessibilityLabel("Clear search")
-        }
-      }.padding(.horizontal, 10).frame(height: 30)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal, 15).padding(.top, 13)
-      HStack {
-        Text(query.isEmpty ? "Recent captures" : "Search results").font(.headline)
-        Spacer()
-        Button("Open library") { perform(.library) }.buttonStyle(.link)
-      }.padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 6)
+      if !studio.items.isEmpty {
+        HStack(spacing: 8) {
+          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+          TextField("Search captures", text: $query)
+            .textFieldStyle(.plain).accessibilityLabel("Search captures")
+          if !query.isEmpty {
+            Button {
+              query = ""
+            } label: {
+              Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            }.buttonStyle(.plain).accessibilityLabel("Clear search")
+          }
+        }.padding(.horizontal, 10).frame(height: 30)
+          .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
+          .padding(.horizontal, 15).padding(.top, 13)
+        HStack {
+          Text(query.isEmpty ? "Recent captures" : "Search results").font(.headline)
+          Spacer()
+          Button("Open library") { perform(.library) }.buttonStyle(.link).foregroundStyle(
+            Color.glintAccent)
+        }.padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 6)
+      }
       if recent.isEmpty {
         VStack(spacing: 8) {
           Image(systemName: query.isEmpty ? "photo.on.rectangle" : "magnifyingglass")
@@ -97,7 +100,7 @@ struct QuickCapture: View {
             Button("Try a sample") {
               studio.addSample()
               perform(.library)
-            }.buttonStyle(.link)
+            }.buttonStyle(.link).foregroundStyle(Color.glintAccent)
           }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
@@ -217,10 +220,10 @@ private struct RecentRow: View {
           }.frame(width: 55, height: 38).background(.primary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 6))
           VStack(alignment: .leading, spacing: 3) {
-            Text(item.title).lineLimit(1).truncationMode(.middle).fontWeight(.medium)
-            HStack(spacing: 5) {
+            Text(item.title).lineLimit(1).truncationMode(.tail).fontWeight(.medium)
+            HStack(spacing: 8) {
               Text(item.created, format: .dateTime.month(.abbreviated).day().hour().minute())
-              Text("·  " + item.suffix.uppercased())
+              Text(item.suffix.uppercased())
               Text("v\(item.version)")
             }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
           }

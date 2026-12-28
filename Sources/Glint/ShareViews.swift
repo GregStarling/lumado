@@ -16,11 +16,9 @@ struct SharePreferences: View {
       } else {
         SecureField("Personal access token", text: $secret, prompt: Text("glt_…"))
       }
-      Text(
-        "Stored in Keychain on this Mac. Leave these fields blank to reuse saved credentials for this destination."
-      )
-      .font(.callout).foregroundStyle(.secondary)
-      Button("Forget Saved Credentials", role: .destructive) {
+      Text("Stored in Keychain. Leave blank to keep saved credentials.")
+        .font(.callout).foregroundStyle(.secondary)
+      Button("Forget saved credentials", role: .destructive) {
         do {
           try controller.forget(draft)
           draft = controller.settings
@@ -37,10 +35,8 @@ struct SharePreferences: View {
     case .local:
       Section {
         Label("Your captures stay on this Mac.", systemImage: "internaldrive")
-        Text(
-          "Copy, Save and Share via Mac need no storage setup. Local only pauses pending uploads. Choose a destination for web links."
-        )
-        .foregroundStyle(.secondary)
+        Text("Local only pauses pending uploads. Choose a destination for web links.")
+          .foregroundStyle(.secondary)
       }
     case .s3:
       Section {
@@ -52,10 +48,8 @@ struct SharePreferences: View {
         TextField(
           "Public base URL", text: $draft.publicBase, prompt: Text("https://cdn.example.com"))
         Toggle("Request public-read ACL", isOn: $draft.publicACL)
-        Text(
-          "Uploads go directly to your bucket. Anyone with the public URL can open the file. No passwords, expiration, comments or analytics. Configure public reads on your bucket or CDN first."
-        )
-        .font(.callout).foregroundStyle(.secondary)
+        Text("Uploads create public file URLs directly in your bucket.")
+          .font(.callout).foregroundStyle(.secondary)
       }
       credentialFields
     case .server:
@@ -65,10 +59,8 @@ struct SharePreferences: View {
           Text("Only me").tag(true)
           Text("Anyone with the link").tag(false)
         }
-        Text(
-          "Use your Glint server’s web app to create an access token, manage passwords and expiration, or revoke links. Updating an existing item preserves its permissions."
-        )
-        .font(.callout).foregroundStyle(.secondary)
+        Text("Manage tokens, passwords, and expiry in your Glint server’s web app.")
+          .font(.callout).foregroundStyle(.secondary)
       }
       credentialFields
     }
@@ -77,7 +69,7 @@ struct SharePreferences: View {
   var body: some View {
     VStack(spacing: 0) {
       Button("Join with an invitation or sign in…") { connecting = true }
-        .buttonStyle(.link).padding(.top, 12)
+        .buttonStyle(.link).foregroundStyle(Color.glintAccent).padding(.top, 12)
         .sheet(isPresented: $connecting) { TeamSetup(controller: controller) }
       Form {
         Section {
@@ -98,13 +90,13 @@ struct SharePreferences: View {
       }
       Divider()
       HStack {
-        Button("Uploads…") { controller.showQueue() }
+        Button("Uploads…") { controller.showQueue() }.buttonStyle(.bordered)
         Spacer()
         Button("Cancel") {
           draft = controller.settings
           clearSecrets()
           controller.closeSettings()
-        }.keyboardShortcut(.cancelAction)
+        }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
         Button("Save") {
           do {
             try controller.save(
@@ -112,10 +104,11 @@ struct SharePreferences: View {
               secret: secret.trimmingCharacters(in: .whitespacesAndNewlines))
             clearSecrets()
           } catch { issue = error.localizedDescription }
-        }.keyboardShortcut(.defaultAction)
-      }.padding().buttonStyle(.bordered)
+        }.buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
+      }.padding()
     }
     .background(Color(nsColor: .windowBackgroundColor))
+    .tint(.glintAccent)
     .frame(minWidth: 510, idealWidth: 545, minHeight: 350, idealHeight: 580)
     .onDisappear {
       draft = controller.settings
@@ -138,7 +131,7 @@ struct ShareList: View {
       HStack {
         Text(controller.settings.destination.rawValue).font(.headline)
         Spacer()
-        Button("Sharing Settings…") { controller.showSettings() }
+        Button("Sharing settings…") { controller.showSettings() }
       }.padding()
       Divider()
       if controller.jobs.isEmpty {
@@ -178,7 +171,7 @@ struct ShareList: View {
   @ViewBuilder private func row(_ job: ShareJob) -> some View {
     HStack(spacing: 12) {
       VStack(alignment: .leading, spacing: 4) {
-        Text(job.title).font(.headline).lineLimit(1).truncationMode(.middle)
+        Text(job.title).font(.headline).lineLimit(1).truncationMode(.tail)
         if let link = job.link {
           Link(link.absoluteString, destination: link).buttonStyle(.link).lineLimit(1)
             .truncationMode(.middle)
@@ -208,7 +201,7 @@ struct ShareList: View {
       }
       Spacer()
       if let link = job.link {
-        Button("Copy Link") { controller.copyLink(link) }
+        Button("Copy link") { controller.copyLink(link) }
         Button {
           controller.cancel(job)
         } label: {

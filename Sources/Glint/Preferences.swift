@@ -127,7 +127,7 @@ struct PreferencesView: View {
         }
         if !access.message.isEmpty { Text(access.message).font(.callout) }
       }
-      Section("Global shortcuts  ·  ⌥ ⇧ ⌘") {
+      Section("Global shortcuts (⌥⇧⌘)") {
         ForEach(Shortcuts.commands.indices, id: \.self) { i in
           HStack {
             Text(Shortcuts.commands[i])
@@ -155,7 +155,7 @@ struct PreferencesView: View {
           if let update { Button("Check for updates…", action: update) }
         }
       }
-    }.formStyle(.grouped).frame(width: 500, height: 610)
+    }.formStyle(.grouped).frame(width: 500, height: 610).tint(.glintAccent)
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
         access.refresh()

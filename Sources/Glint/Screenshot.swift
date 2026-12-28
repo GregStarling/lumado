@@ -112,9 +112,10 @@ extension Region {
           guard !windows.isEmpty else { throw Problem("Open a visible window to capture it.") }
           let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 390, height: 28))
           for (i, window) in windows.enumerated() {
+            let title = window.title ?? ""
+            let appName = window.owningApplication?.applicationName ?? "Window"
             menu.addItem(
-              withTitle:
-                "\(i+1)  \(window.owningApplication?.applicationName ?? "Window")  ·  \(window.title ?? "")"
+              withTitle: title.isEmpty ? "\(i + 1). \(appName)" : "\(i + 1). \(appName) — \(title)"
             )
           }
           let alert = NSAlert()
@@ -297,8 +298,8 @@ final class RegionPicker: NSView {
     if (scrollMode || clickForDisplay) && anchor == nil {
       let help =
         (scrollMode
-        ? "Select just the scrolling content   ·   Esc to cancel"
-        : "Drag to select   ·   Click for full screen   ·   Esc to cancel") as NSString
+        ? "Select the scrolling content — Esc to cancel"
+        : "Drag to select, click for full screen, or Esc to cancel") as NSString
       let attributes: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor.white,
       ]
@@ -335,7 +336,7 @@ final class RegionPicker: NSView {
     NSBezierPath(rect: CGRect(x: lens.midX - 3, y: lens.midY - 3, width: 6, height: 6)).stroke()
     let label =
       anchor == nil
-      ? "\(px), \(py)  ·  Esc" : "\(Int(selection.width*sx)) × \(Int(selection.height*sy)) px"
+      ? "\(px), \(py)   Esc" : "\(Int(selection.width*sx)) × \(Int(selection.height*sy)) px"
     (label as NSString).draw(
       at: CGPoint(x: pos.x + 12, y: pos.y + 10),
       withAttributes: [

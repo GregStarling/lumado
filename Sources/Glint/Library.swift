@@ -21,7 +21,7 @@ struct Capture: Codable, Identifiable, Equatable {
   var image: Bool { suffix == "png" }
   var movie: Bool { ["mp4", "mov", "m4v"].contains(suffix) }
   var filename: String { id + "." + suffix }
-  var display: String { title + " · v" + String(version) }
+  var display: String { title + " (v" + String(version) + ")" }
   func matches(_ query: String) -> Bool {
     query.isEmpty || title.localizedCaseInsensitiveContains(query)
       || text.localizedCaseInsensitiveContains(query)

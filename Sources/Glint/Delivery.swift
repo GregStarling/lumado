@@ -30,7 +30,7 @@ enum Comparison {
     for (index, image) in [before, after].enumerated() {
       let x = gap + (index == 1 && !stacked ? w + gap : 0)
       let y = gap + (index == 0 && stacked ? h + strip + gap : 0)
-      let title = index == 0 ? "Before   ·   v\(versions.0)" : "After   ·   v\(versions.1)"
+      let title = index == 0 ? "Before  v\(versions.0)" : "After  v\(versions.1)"
       let color =
         index == 0 ? NSColor.white : NSColor(srgbRed: 0.35, green: 0.94, blue: 0.82, alpha: 1)
       (title as NSString).draw(
@@ -69,9 +69,9 @@ struct Delivery: Identifiable {
     case .local: return "For web links, join a team or set up a server or bucket."
     case .server:
       let visibility = destination.isPrivate ? "Only me" : "Anyone with the link"
-      return "New links · " + visibility + " · " + destination.server
+      return "New links: " + visibility + " on " + destination.server
         + ". Updates keep existing access."
-    case .s3: return "Public file link · " + destination.publicBase
+    case .s3: return "Public file link at " + destination.publicBase
     }
   }
   let earlier: Capture?
@@ -176,31 +176,39 @@ struct DeliveryView: View {
       if let image = export.image {
         let display = Image(decorative: image, scale: 1)
         display.resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 286)
-        Text("Flattened PNG  ·  \(image.width) × \(image.height)  ·  No editable layers").font(
-          .caption)
+        HStack(spacing: 12) {
+          Text("Flattened PNG")
+          Text("\(image.width) × \(image.height)").monospacedDigit()
+          Text("No editable layers")
+        }.font(.caption).foregroundStyle(.secondary)
         if let earlier = export.earlier {
-          HStack {
+          HStack(spacing: 16) {
             ForEach([earlier, export.item]) { item in
-              let count = s.scans[item.id]?.count
-              Button("Review v\(item.version)" + (count.map { " · \($0) possible" } ?? "")) {
+              let count = s.scans[item.id]?.count ?? 0
+              Button(
+                count > 0 ? "Review v\(item.version) (\(count) possible)" : "Review v\(item.version)"
+              ) {
                 s.outgoing = nil
                 if s.selected != item.id { s.select(item) }
                 s.comparing = false
                 s.review()
-              }.buttonStyle(.link)
+              }.buttonStyle(.link).foregroundStyle(Color.glintAccent)
             }
           }
-          Text("Check both versions. Spotlight only dims the background.").font(.caption)
+          Text("Check both versions before sharing.").font(.caption).foregroundStyle(.secondary)
         } else {
           Button(s.reviewLabel) {
             s.outgoing = nil
             s.comparing = false
             s.review()
-          }.buttonStyle(.link)
+          }.buttonStyle(.link).foregroundStyle(Color.glintAccent)
         }
       } else if let file = export.file {
         if export.item.movie { MoviePlayer(url: file).frame(height: 240) }
-        Label("\(export.item.title) · \(export.item.suffix.uppercased())", systemImage: "doc")
+        HStack(spacing: 8) {
+          Label(export.item.title, systemImage: "doc")
+          Text(export.item.suffix.uppercased()).foregroundStyle(.secondary)
+        }
         Text("Shares the whole file, including its metadata.").foregroundStyle(.secondary)
       }
       if let issue { Text(issue).foregroundStyle(.red) }
@@ -211,10 +219,10 @@ struct DeliveryView: View {
             item: png, preview: SharePreview(export.name, image: Image(decorative: image, scale: 1))
           ) {
             Label("Share via Mac", systemImage: "square.and.arrow.up")
-          }.buttonStyle(.borderedProminent)
+          }.buttonStyle(PrimaryAction())
         } else if let file = export.file {
           ShareLink(item: file) { Label("Share via Mac", systemImage: "square.and.arrow.up") }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PrimaryAction())
         }
         Button("Copy \(export.label)") {
           do {
@@ -236,7 +244,7 @@ struct DeliveryView: View {
           }
         }
       }
-      Text("Use Messages, Mail or AirDrop without setting up storage. " + export.linkSummary)
+      Text(export.linkSummary)
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }.padding(22).frame(width: 560).tint(.glintAccent)
       .task {

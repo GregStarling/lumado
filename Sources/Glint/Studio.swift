@@ -171,7 +171,7 @@ private actor TextIndexer {
     }
   }
   func addSample() {
-    let title = "Sample · Studio"
+    let title = "Sample Studio"
     add(Fixture.card(palette: 1), title: title, showPreview: false)
     guard let before = current, before.title == title else { return }
     add(Fixture.card(), prior: before, showPreview: false)
@@ -182,7 +182,7 @@ private actor TextIndexer {
           kind: .rectangle, points: [CGPoint(x: 0.363, y: 0.25), CGPoint(x: 0.637, y: 0.367)],
           width: 8)
       ]))
-    notify("Sample · Use Compare to see what changed")
+    notify("Sample added — use Compare to see what changed")
   }
   func importRevision(of item: Capture) {
     let panel = NSOpenPanel()
@@ -393,7 +393,7 @@ private actor TextIndexer {
       items[i].shared = url
       try? library.save(items[i])
     }
-    notify("Shared · Link available in history")
+    notify("Shared — link available in history")
   }
   func copy(_ snapshot: Capture, pasteboard: NSPasteboard = .general) {
     if notice == "Copied to clipboard" { notice = "" }

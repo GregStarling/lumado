@@ -11,13 +11,50 @@ extension Color {
         : NSColor(srgbRed: 0.03, green: 0.44, blue: 0.43, alpha: 1)
     })
 }
+struct GlintMark: View {
+  var size: CGFloat = 24
+  var body: some View {
+    Canvas { context, dims in
+      let s = min(dims.width, dims.height) / 48
+      var ctx = context
+      ctx.scaleBy(x: s, y: s)
+      ctx.fill(
+        Path(roundedRect: CGRect(x: 0, y: 0, width: 48, height: 48), cornerRadius: 14),
+        with: .color(Color(red: 0, green: 0.424, blue: 0.38)))
+      var corners = Path()
+      corners.move(to: CGPoint(x: 10, y: 20))
+      corners.addLine(to: CGPoint(x: 10, y: 14))
+      corners.addQuadCurve(to: CGPoint(x: 14, y: 10), control: CGPoint(x: 10, y: 10))
+      corners.addLine(to: CGPoint(x: 20, y: 10))
+      corners.move(to: CGPoint(x: 28, y: 38))
+      corners.addLine(to: CGPoint(x: 34, y: 38))
+      corners.addQuadCurve(to: CGPoint(x: 38, y: 34), control: CGPoint(x: 38, y: 38))
+      corners.addLine(to: CGPoint(x: 38, y: 28))
+      ctx.stroke(
+        corners,
+        with: .color(Color(red: 0.647, green: 0.937, blue: 0.886)),
+        style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+      var star = Path()
+      star.move(to: CGPoint(x: 24, y: 9))
+      star.addQuadCurve(to: CGPoint(x: 39, y: 24), control: CGPoint(x: 25, y: 23))
+      star.addQuadCurve(to: CGPoint(x: 24, y: 39), control: CGPoint(x: 25, y: 25))
+      star.addQuadCurve(to: CGPoint(x: 9, y: 24), control: CGPoint(x: 23, y: 25))
+      star.addQuadCurve(to: CGPoint(x: 24, y: 9), control: CGPoint(x: 23, y: 23))
+      ctx.fill(star, with: .color(.white))
+    }
+    .frame(width: size, height: size)
+    .accessibilityHidden(true)
+  }
+}
 struct PrimaryAction: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
       .padding(.vertical, 7).padding(.horizontal, 12)
       .background(
         configuration.isPressed ? Color.glint.opacity(0.85) : Color.glint,
         in: RoundedRectangle(cornerRadius: 9))
+      .opacity(isEnabled ? 1 : 0.45)
   }
 }
 struct Glyph: View {
@@ -135,18 +172,18 @@ struct Workspace: View {
   }
   private func captureButton(
     _ title: String, _ symbol: String, _ description: String,
-    primary: Bool = false, action: @escaping () -> Void
+    action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
       VStack(spacing: 5) {
         Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 20)
-          .foregroundStyle(primary ? Color.white : Color.glintAccent)
+          .foregroundStyle(Color.glintAccent)
         Text(title).font(.system(size: 12, weight: .semibold))
       }
       .frame(maxWidth: .infinity).frame(height: 54)
-      .foregroundStyle(primary ? Color.white : Color.primary)
+      .foregroundStyle(Color.primary)
       .background(
-        primary ? Color.glint : Color(nsColor: .controlBackgroundColor),
+        Color(nsColor: .controlBackgroundColor),
         in: RoundedRectangle(cornerRadius: 9)
       )
       .overlay(RoundedRectangle(cornerRadius: 9).stroke(.primary.opacity(0.09)))
@@ -157,15 +194,14 @@ struct Workspace: View {
   var sidebar: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 8) {
-        Image(systemName: "viewfinder.circle.fill").font(.system(size: 23)).foregroundStyle(
-          Color.glintAccent)
+        GlintMark(size: 24)
         Text("Glint").font(.system(size: 19, weight: .semibold))
         Spacer()
         Glyph("square.and.arrow.down", "Import file") { s.onImport() }
       }.padding(.horizontal, 5)
       VStack(spacing: 7) {
         HStack(spacing: 7) {
-          captureButton("Screenshot", "viewfinder", "Capture region", primary: true) {
+          captureButton("Screenshot", "viewfinder", "Capture region") {
             s.onCapture(nil, nil)
           }
           captureButton("Window", "macwindow", "Capture window") { s.onWindow() }
@@ -180,30 +216,34 @@ struct Workspace: View {
       } label: {
         Label("Scrolling screenshot", systemImage: "arrow.up.and.down").frame(maxWidth: .infinity)
       }.buttonStyle(.borderless)
-      HStack {
-        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField("Search captures", text: $s.query).textFieldStyle(.plain).focused($search)
-          .accessibilityLabel("Search captures")
-        if !s.query.isEmpty {
-          Button {
-            s.query = ""
-          } label: {
-            Image(systemName: "xmark.circle.fill")
-          }.buttonStyle(.plain).accessibilityLabel("Clear search")
-        }
-      }.padding(8).background(.background.opacity(0.78), in: RoundedRectangle(cornerRadius: 8))
-      HStack {
-        Text("Library").font(.headline)
-        Spacer()
-        Text(String(s.items.count)).font(.callout.monospacedDigit())
-      }.foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
-      ScrollView {
-        LazyVStack(spacing: 4) {
-          ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item) }
-          if !s.query.isEmpty && !s.items.contains(where: { $0.matches(s.query) }) {
-            Text("No captures found").foregroundStyle(.secondary).padding()
+      if !s.items.isEmpty {
+        HStack {
+          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+          TextField("Search captures", text: $s.query).textFieldStyle(.plain).focused($search)
+            .accessibilityLabel("Search captures")
+          if !s.query.isEmpty {
+            Button {
+              s.query = ""
+            } label: {
+              Image(systemName: "xmark.circle.fill")
+            }.buttonStyle(.plain).accessibilityLabel("Clear search")
+          }
+        }.padding(8).background(.background.opacity(0.78), in: RoundedRectangle(cornerRadius: 8))
+        HStack {
+          Text("Library").font(.headline)
+          Spacer()
+          Text(String(s.items.count)).font(.callout.monospacedDigit())
+        }.foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
+        ScrollView {
+          LazyVStack(spacing: 4) {
+            ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item) }
+            if !s.query.isEmpty && !s.items.contains(where: { $0.matches(s.query) }) {
+              Text("No captures found").foregroundStyle(.secondary).padding()
+            }
           }
         }
+      } else {
+        Spacer()
       }
       HStack {
         Glyph("gearshape", "Settings") { s.onSettings() }
@@ -218,48 +258,18 @@ struct Workspace: View {
     }.padding(12).background(Color.primary.opacity(0.035))
   }
   func row(_ item: Capture) -> some View {
-    Button {
-      s.select(item)
-      search = false
-    } label: {
-      HStack(spacing: 9) {
-        Group {
-          if let thumbnail = NSImage(contentsOf: s.library.thumb(item)) {
-            Image(nsImage: thumbnail).resizable().scaledToFill()
-          } else {
-            Image(systemName: item.movie ? "film" : item.image ? "photo" : "doc").foregroundStyle(
-              .secondary)
-          }
-        }.frame(width: 49, height: 39).background(Color.primary.opacity(0.06)).clipShape(
-          RoundedRectangle(cornerRadius: 5))
-        VStack(alignment: .leading, spacing: 4) {
-          Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(2).truncationMode(
-            .middle)
-          HStack(spacing: 3) {
-            Text(item.created, format: .dateTime.month(.abbreviated).day())
-            Text("· v\(item.version)")
-            if item.shared != nil { Image(systemName: "link") }
-          }.font(.caption).foregroundStyle(.secondary)
-        }
-        Spacer(minLength: 0)
-      }.padding(8).background(
-        s.selected == item.id ? Color.teal.opacity(0.19) : .clear,
-        in: RoundedRectangle(cornerRadius: 9)
-      ).contentShape(Rectangle())
-    }.buttonStyle(.plain).help(item.display)
-      .accessibilityAddTraits(s.selected == item.id ? .isSelected : [])
-      .contextMenu {
-        Button("Open") { s.select(item) }
-        Button("Copy") { s.copy(item) }
-        Button("Save as…") { s.save(item) }
-        if item.image { Button("Add image revision…") { s.importRevision(of: item) } }
-        Button("Share") { s.presentDelivery(item) }
-        Divider()
-        Button("Delete this version…", role: .destructive) {
-          s.select(item)
-          delete = true
-        }
-      }
+    LibraryRow(
+      studio: s,
+      item: item,
+      selected: s.selected == item.id,
+      onSelect: {
+        s.select(item)
+        search = false
+      },
+      onDelete: {
+        s.select(item)
+        delete = true
+      })
   }
   var empty: some View {
     VStack(spacing: 17) {
@@ -275,8 +285,10 @@ struct Workspace: View {
         Button("Select a region") { s.onCapture(nil, nil) }.buttonStyle(PrimaryAction())
       }.controlSize(.large)
       HStack(spacing: 18) {
-        Button("Try a sample") { s.addSample() }.buttonStyle(.link)
-        Button("Permissions and shortcuts") { s.onSettings() }.buttonStyle(.link)
+        Button("Try a sample") { s.addSample() }.buttonStyle(.link).foregroundStyle(
+          Color.glintAccent)
+        Button("Permissions and shortcuts") { s.onSettings() }.buttonStyle(.link).foregroundStyle(
+          Color.glintAccent)
       }
     }
   }
@@ -286,7 +298,7 @@ struct Workspace: View {
         name = item.title
         isRenaming = true
       } label: {
-        Text(item.title).font(.headline).lineLimit(1).truncationMode(.middle)
+        Text(item.title).font(.headline).lineLimit(1).truncationMode(.tail)
       }.buttonStyle(.plain).help("Rename capture").accessibilityLabel("Rename \(item.title)")
       Text("v\(item.version)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
       Spacer(minLength: 0)
@@ -303,14 +315,14 @@ struct Workspace: View {
       if let image = s.preview, !s.comparing {
         Glyph("pin", "Pin above other windows") { s.onPin(image) }
       }
-      Glyph("square.and.arrow.down", "Save as…") {
+      Glyph("square.and.arrow.down", s.comparing ? "Save Before & After…" : "Save as…") {
         if s.comparing { s.exportPair(item, save: true) } else { s.save(item) }
       }
       Button {
         if s.comparing { s.exportPair(item) } else { s.copy(item) }
       } label: {
         Label("Copy", systemImage: "doc.on.doc")
-      }.keyboardShortcut("c").help("Copy to clipboard")
+      }.keyboardShortcut("c").help(s.comparing ? "Copy Before & After" : "Copy to clipboard")
       Button("Share") { s.presentDelivery(item, pair: s.comparing) }.buttonStyle(PrimaryAction())
       Menu {
         Button("Rename…") {
@@ -365,10 +377,6 @@ struct Workspace: View {
             compareColumn(old, version: previous.version)
             Divider()
             compareColumn(img, version: item.version)
-          }
-          HStack {
-            Button("Save Before & After…") { s.exportPair(item, save: true) }
-            Button("Copy Before & After") { s.exportPair(item) }.buttonStyle(PrimaryAction())
           }
         }.padding(20)
       } else {
@@ -426,7 +434,7 @@ struct Workspace: View {
                 )
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).keyboardShortcut(KeyEquivalent(tool.key), modifiers: [])
-              .help("Spotlight (F) · Drag around what should stay bright")
+              .help("Spotlight (F) — Drag around what should stay bright")
               .accessibilityLabel("Spotlight (F)")
               .accessibilityAddTraits(s.tool == tool ? .isSelected : [])
           } else {
@@ -486,15 +494,18 @@ struct Workspace: View {
         } else if s.tool == .spotlight && !s.comparing {
           Text("Drag around what should stay bright")
         } else if item.art.marks.contains(where: { $0.kind.hides }) {
-          Text("Export flattened · Editable original kept on Mac")
+          Text("Exports flatten annotations; original stays editable")
         } else if s.comparing {
-          Text("Copy and Save include both versions")
+          Text("Copy, Save, and Share include both versions")
         } else if item.region != nil && s.previous == nil {
           Text("Recapture adds a new version")
         } else if s.indexingJobs[item.id] != nil && s.indexing {
           Text("Reading text…")
         } else {
-          Text("\(img.width) × \(img.height)  ·  Saved locally")
+          HStack(spacing: 12) {
+            Text("\(img.width) × \(img.height)").monospacedDigit()
+            Text("Saved locally")
+          }
         }
         Spacer()
         if !s.comparing {
@@ -508,6 +519,55 @@ struct Workspace: View {
         Text(s.notice.isEmpty ? "Saved locally" : s.notice)
       }
     }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).frame(height: 38)
+  }
+}
+private struct LibraryRow: View {
+  @ObservedObject var studio: Studio
+  let item: Capture
+  let selected: Bool
+  let onSelect: () -> Void
+  let onDelete: () -> Void
+  @State private var hovering = false
+  var body: some View {
+    Button(action: onSelect) {
+      HStack(spacing: 9) {
+        Group {
+          if let thumbnail = NSImage(contentsOf: studio.library.thumb(item)) {
+            Image(nsImage: thumbnail).resizable().scaledToFill()
+          } else {
+            Image(systemName: item.movie ? "film" : item.image ? "photo" : "doc").foregroundStyle(
+              .secondary)
+          }
+        }.frame(width: 49, height: 39).background(Color.primary.opacity(0.06)).clipShape(
+          RoundedRectangle(cornerRadius: 5))
+        VStack(alignment: .leading, spacing: 4) {
+          Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(2).truncationMode(
+            .tail)
+          HStack(spacing: 8) {
+            Text(item.created, format: .dateTime.month(.abbreviated).day())
+            Text("v\(item.version)")
+            if item.shared != nil { Image(systemName: "link") }
+          }.font(.caption).foregroundStyle(.secondary)
+        }
+        Spacer(minLength: 0)
+      }.padding(8).background(
+        selected
+          ? Color.glintAccent.opacity(0.16)
+          : (hovering ? Color.glintAccent.opacity(0.08) : Color.clear),
+        in: RoundedRectangle(cornerRadius: 9)
+      ).contentShape(Rectangle())
+    }.buttonStyle(.plain).help(item.display)
+      .accessibilityAddTraits(selected ? .isSelected : [])
+      .onHover { hovering = $0 }
+      .contextMenu {
+        Button("Open", action: onSelect)
+        Button("Copy") { studio.copy(item) }
+        Button("Save as…") { studio.save(item) }
+        if item.image { Button("Add image revision…") { studio.importRevision(of: item) } }
+        Button("Share") { studio.presentDelivery(item) }
+        Divider()
+        Button("Delete this version…", role: .destructive, action: onDelete)
+      }
   }
 }
 struct MoviePlayer: NSViewRepresentable {

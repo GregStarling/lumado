@@ -109,7 +109,7 @@ try {
   await scan('Settings with a temporary token and invitation')
   await activate(link('Library'))
   await shown('Your library is ready')
-  const upload = button('＋ Upload')
+  const upload = button('Upload capture')
   const file = page.getByLabel('File', { exact: true })
   await activate(upload)
   await page.getByRole('dialog').waitFor()

@@ -53,9 +53,11 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     var displays: [(id: CGDirectDisplayID, name: String)] {
-        NSScreen.screens.enumerated().compactMap { index, screen in
+        let screens = NSScreen.screens
+        return screens.enumerated().compactMap { index, screen in
             guard let id = id(for: screen) else { return nil }
-            return (id, "\(index + 1) · \(screen.localizedName)")
+            let label = screens.count > 1 ? "\(screen.localizedName) (\(index + 1))" : screen.localizedName
+            return (id, label)
         }
     }
 

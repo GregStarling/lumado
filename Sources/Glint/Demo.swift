@@ -117,7 +117,7 @@ enum Fixture {
     s.add(card(palette: 1), title: "Cover study", showPreview: false)
     let region = Region(display: 1, rect: unitSquare)
     s.add(
-      card(palette: 1), title: "Homepage · Revised headline for mobile", region: region,
+      card(palette: 1), title: "Homepage — Revised headline for mobile", region: region,
       showPreview: false)
     s.add(card(), region: region, prior: s.current, showPreview: false)
     s.edit(
