@@ -242,11 +242,14 @@ struct ScrollJoin {
       while !Task.isCancelled {
         do {
           try await Task.sleep(for: .milliseconds(350))
+          // A read already in flight when Finish was pressed can predate
+          // the final scroll. Require a fresh read before committing.
+          let finalRead = self?.finishing == true
           let frame = try await read()
           try Task.checkCancellation()
           guard let self, active else { return }
           let more = accept(frame)
-          if finishing {
+          if finishing && (finalRead || warning) {
             finishing = false
             if !warning {
               finish(true)
@@ -254,7 +257,9 @@ struct ScrollJoin {
             }
           }
           if !more { return }
-        } catch is CancellationError { return } catch {
+        } catch {
+          // Explicit cancellation deactivates the session. An interrupted
+          // capture while still active must offer the same recovery as any error.
           guard let self, active else { return }
           self.finishing = false
           self.warning = true

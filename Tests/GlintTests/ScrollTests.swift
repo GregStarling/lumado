@@ -220,4 +220,55 @@ final class ScrollTests: XCTestCase {
     failed.finish(false)
     XCTAssertEqual(results, [560, nil])
   }
+
+  @MainActor func testFinishNeedsAReadStartedAfterTheClick() async throws {
+    let source = page()
+    let first = frame(source, 0)
+    let last = frame(source, 160)
+    var results = [Int?]()
+    var reads = 0
+    let session = try ScrollSession(first: first) { results.append($0?.height) }
+    defer { session.finish(false) }
+    session.start {
+      reads += 1
+      if reads == 1 {
+        // The page moved while the old sample was still in flight.
+        session.requestFinish()
+        return first
+      }
+      return last
+    }
+    for _ in 0..<80 where results.isEmpty { try await Task.sleep(for: .milliseconds(30)) }
+    XCTAssertEqual(reads, 2)
+    XCTAssertEqual(results, [560])
+    XCTAssertFalse(session.warning)
+  }
+
+  @MainActor func testInterruptedReaderOffersExplicitRecovery() async throws {
+    let first = frame(page(), 0)
+    var results = [Int?]()
+    let session = try ScrollSession(first: first) { results.append($0?.height) }
+    session.start { throw CancellationError() }
+    session.requestFinish()
+    for _ in 0..<50 where !session.warning { try await Task.sleep(for: .milliseconds(30)) }
+    XCTAssertTrue(session.warning)
+    XCTAssertFalse(session.finishing)
+    XCTAssertTrue(results.isEmpty)
+    session.requestFinish()
+    XCTAssertEqual(results, [400])
+  }
+
+  @MainActor func testCancelWhileWaitingForFinalReadDiscardsResult() async throws {
+    let source = page()
+    var results = [Int?]()
+    let session = try ScrollSession(first: frame(source, 0)) { results.append($0?.height) }
+    session.start {
+      session.finish(false)
+      return self.frame(source, 160)
+    }
+    session.requestFinish()
+    for _ in 0..<50 where results.isEmpty { try await Task.sleep(for: .milliseconds(30)) }
+    XCTAssertEqual(results, [nil])
+    XCTAssertFalse(session.warning)
+  }
 }

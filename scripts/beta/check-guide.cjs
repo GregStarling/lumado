@@ -7,6 +7,8 @@ const assert = require('node:assert/strict')
 const { pathToFileURL } = require('node:url')
 
 async function main() {
+  const plist = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../Resources/Info.plist'), 'utf8')
+  const build = plist.match(/<key>CFBundleVersion<\/key>\s*<string>(\d+)<\/string>/)[1]
   const browser = await chromium.launch({ executablePath: process.env.GLINT_CHROMIUM })
   try {
     for (const width of [320, 960, 1140]) {
@@ -44,12 +46,14 @@ async function main() {
       await page.click('#finish')
       await page.click('#copy')
       assert.deepEqual(await page.evaluate(() => window.copies), [])
+      assert.ok((await page.innerText('header')).includes('Build ' + build))
       await page.fill('#usual', 'My Mac')
       await page.selectOption('#setup', 'Needed help')
       await page.fill('#friction', 'Synthetic feedback')
       await page.click('#copy')
       assert.equal(await page.inputValue('#preview'), await page.evaluate(() => window.copies[0]))
       assert.match(await page.inputValue('#preview'), /Needed help/)
+      assert.ok((await page.inputValue('#preview')).includes('build ' + build + ' feedback'))
       await page.evaluate(() => { window.denyCopy = true })
       await page.fill('#friction', 'My revised note')
       await page.click('#copy')

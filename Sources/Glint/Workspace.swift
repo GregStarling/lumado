@@ -298,7 +298,7 @@ struct Workspace: View {
       }
       if s.previous != nil {
         Button(s.comparing ? "Edit" : "Compare") { s.comparing.toggle() }
-          .accessibilityLabel("Compare with previous version")
+          .accessibilityLabel(s.comparing ? "Edit current version" : "Compare with previous version")
       }
       if let image = s.preview, !s.comparing {
         Glyph("pin", "Pin above other windows") { s.onPin(image) }

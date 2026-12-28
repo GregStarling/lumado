@@ -92,7 +92,7 @@
           position += 200
           guard position <= 800 else { throw Problem("Expected to finish at the last frame.") }
           let frame = try await sample(position)
-          if position == 800 { session.requestFinish() }
+          if position == 600 { session.requestFinish() }
           return frame
         }
         for _ in 0..<200 where result == nil && !session.warning {

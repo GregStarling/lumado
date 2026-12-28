@@ -97,8 +97,8 @@ do {
     press: "Compare with previous version")
   try check(["Copy image", "Open Sample · Studio · v2"])
   try check(
-    ["Version 1", "Version 2", "Copy Before & After", "Save Before & After…"],
-    press: "Compare with previous version")
+    ["Version 1", "Version 2", "Copy Before & After", "Save Before & After…", "Edit current version"],
+    press: "Edit current version")
   try check(["Image markup canvas", "Share", "Spotlight (F)"], press: "Spotlight (F)")
   try check(
     ["Drag around what should stay bright", "Scrolling screenshot", "Share"], press: "Share")
