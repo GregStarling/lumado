@@ -2,9 +2,13 @@
 
 ## What to give a tester
 
-The current private candidate is Glint-1.0-RC5-build10.dmg for macOS 15 or later. Keep it local until both Apple tickets are verified and the owner approves distribution. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
+The current private candidate is Glint-1.0-RC5-build11.dmg for macOS 15 or later. Keep it local until both Apple tickets are verified and the owner approves distribution. The image contains the signed universal app, an Applications shortcut and a Beta Guide folder. Keep the entire image together. The app’s source, FFmpeg and x264 source, pkgconf, notices and rebuild instructions are included. The guide’s Start Here.html works offline. Answers stay on the page until the tester deliberately copies them to a reply. It sends no analytics or reports.
 
 Quit any other Glint first. Drag Glint to Applications and open it there. Use **Set up screen access** if prompted. Mic and camera are optional. No account is required. Use Copy or Save for the local trial. Creating web links requires a configured destination. For this build, deliver upgrades manually, with Glint closed, using a newer signed app from the same team. If Gatekeeper blocks installation, record the message and stop.
+
+## RC5 build 11 · private testing
+
+On a laptop with a camera cutout, Glint suggests a position on the right for its viewfinder and respects saved positions. In Quick Capture, use **More (…) → Find Glint in Menu Bar**. When available, the menu panel opens just beneath the icon. Drop a small test PNG on the viewfinder and look for the editor to open with one new capture. If there is no room in the menu bar, use the drop area inside Quick Capture.
 
 ## RC5 build 10 · private testing
 

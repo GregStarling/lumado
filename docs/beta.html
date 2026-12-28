@@ -30,7 +30,7 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 @media(max-height:420px){dialog[open]{overflow:auto}#tasks{overflow:visible}}
 </style>
 <main>
-<header><strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#076960"/><path d="M8 13V8H13 M23 8H28V13 M28 23V28H23 M13 28H8V23" stroke="#91f1da" stroke-width="2.2" fill="none"/><path d="M18 7 Q19 17 29 18 Q19 19 18 29 Q17 19 7 18 Q17 17 18 7" fill="white"/></svg> Glint</strong><span class="tag">Private beta · RC5 · Build 10 · macOS 15 or later</span></header>
+<header><strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#076960"/><path d="M8 13V8H13 M23 8H28V13 M28 23V28H23 M13 28H8V23" stroke="#91f1da" stroke-width="2.2" fill="none"/><path d="M18 7 Q19 17 29 18 Q19 19 18 29 Q17 19 7 18 Q17 17 18 7" fill="white"/></svg> Glint</strong><span class="tag">Private beta · RC5 · Build 11 · macOS 15 or later</span></header>
 <h1>Show me what changed.</h1>
 <p>Try Glint on a real task or use the sample below. I’m curious where you hesitate. If you get stuck, that’s useful feedback too.</p>
 <p>Open the disk image, drag Glint to Applications, then open it from there. You don’t need an account. Captures start on your Mac.</p>
@@ -93,7 +93,7 @@ el('swap').onclick=()=>{
 }
 const fields=['usual','setup','speed','friction','versions','switch']
 function reply(){
- return ['Glint RC5 build 10 feedback',...fields.map(id=>{
+ return ['Glint RC5 build 11 feedback',...fields.map(id=>{
  const field=el(id)
  return field.value.trim()?field.parentElement.firstChild.textContent+'\n'+field.value.trim():''
  })].filter(Boolean).join('\n\n')

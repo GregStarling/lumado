@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct QuickCapture: View {
   enum Action: Equatable {
     case screenshot, annotate, scroll, window, display, video, gif, stop
-    case launcher, library, settings, setup, uploads, sharing, paste, importFile, quit
+    case launcher, locate, library, settings, setup, uploads, sharing, paste, importFile, quit
     case open(Capture)
     case save(Capture)
     case share(Capture)
@@ -31,6 +31,7 @@ struct QuickCapture: View {
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
         Glyph("gearshape", "Settings") { perform(.settings) }
         Menu {
+          Button("Find Glint in Menu Bar") { perform(.locate) }
           Button("Import file…") { perform(.importFile) }
           Button("Sharing destinations…") { perform(.sharing) }
           Button("Open library") { perform(.library) }

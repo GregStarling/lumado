@@ -84,16 +84,6 @@ import SwiftUI
   }
 }
 
-@MainActor final class DropTarget: NSView {
-  var handle: (NSPasteboard) -> Void = { _ in }
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
-  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
-  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    handle(sender.draggingPasteboard)
-    return true
-  }
-}
-
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
   var studio: Studio!
@@ -266,6 +256,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       statusMenu?.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
       return
     }
+    presentQuickPopover(sender)
+  }
+  @objc func locateMenuBarItem() {
+    guard let button = status?.button, let window = button.window, let screen = window.screen,
+      window.occlusionState.contains(.visible),
+      MenuBar.clearsCamera(
+        button.accessibilityFrame(), left: screen.auxiliaryTopLeftArea,
+        right: screen.auxiliaryTopRightArea)
+    else {
+      showLauncher()
+      studio.notify("Menu bar full? Drop files here instead.")
+      return
+    }
+    presentQuickPopover(button)
+  }
+  private func presentQuickPopover(_ sender: NSStatusBarButton) {
     launcher?.orderOut(nil)
     access.refresh()
     quickPopover.behavior = .transient
@@ -290,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       record()
     case .stop: recorder.stop()
     case .launcher: showLauncher()
+    case .locate: locateMenuBarItem()
     case .library: open()
     case .settings: settings()
     case .setup: showAccessGuide()
@@ -437,8 +444,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   func dropTarget(frame: CGRect) -> DropTarget {
     let drop = DropTarget(frame: frame)
     drop.autoresizingMask = [.width, .height]
-    drop.registerForDraggedTypes([.fileURL, .png, .tiff])
-    drop.handle = { [weak self] pb in self?.studio.paste(pb) }
+    drop.registerForDraggedTypes(DropTarget.types)
+    drop.handle = { [weak self] pb in
+      guard let studio = self?.studio else { return false }
+      let before = studio.items.count
+      studio.paste(pb)
+      return studio.items.count > before
+    }
     return drop
   }
   // Dock shortcuts and the Capture menu use the same actions as the launcher.
@@ -470,10 +482,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { quickMenu() }
   func menus() {
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    MenuBar.configure(status, rightArea: NSScreen.screens.first?.auxiliaryTopRightArea)
     if let button = status.button {
-      button.image = NSImage(
-        systemSymbolName: "viewfinder.circle.fill", accessibilityDescription: "Glint")
-      button.toolTip = "Glint · Quick Capture"
+      let icon = NSImage(systemSymbolName: "viewfinder.circle.fill", accessibilityDescription: "Glint")
+      button.image = icon?.withSymbolConfiguration(.init(pointSize: 17, weight: .medium)) ?? icon
+      button.setAccessibilityLabel("Glint")
+      button.toolTip = "Glint · Quick Capture · Drop files to import"
       button.target = self
       button.action = #selector(showQuickPopover(_:))
       button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -505,6 +519,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     main.addItem(withTitle: "Capture", action: nil, keyEquivalent: "").submenu = quickMenu()
     app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target =
       self
+    app.addItem(
+      withTitle: "Find Glint in Menu Bar", action: #selector(locateMenuBarItem), keyEquivalent: ""
+    ).target = self
     app.addItem(withTitle: "Import…", action: #selector(choose), keyEquivalent: "o").target = self
     app.addItem(
       withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

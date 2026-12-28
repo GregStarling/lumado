@@ -6,7 +6,7 @@ Capture a region, mark it up and come back to it after a fix. Glint keeps previo
 
 ## Quick Capture
 
-Open **Glint** from Applications or the Dock. While Glint is running, click the viewfinder in the menu bar to get the same controls beside your work. To keep Glint on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
+Open **Glint** from Applications or the Dock. While Glint is running, click the viewfinder in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Glint in Menu Bar**. The panel opens beneath the icon. Drop a file on the viewfinder to import it, or drop it directly into Quick Capture. To keep Glint on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
 
 - **Screenshot** freezes the screen. Drag over part of it or click once to take that whole display. Right-click or press Escape to cancel. The floating preview lets you edit, copy, save, pin or share.
 - **Annotate** uses the same selection and opens the editor with the arrow ready. This skips the usual after-capture action.
