@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<title>Lumado · Windows 11 check</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: light; }
+  body { margin: 0; font: 16px/1.5 'Segoe UI', system-ui, sans-serif; background: #f8fafc; color: #15203a; }
+  main { max-width: 860px; margin: auto; padding: 28px 20px 60px; }
+  h1 { font-size: 32px; line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 19px; margin: 0; }
+  p { margin: 6px 0 12px; }
+  .muted { color: #4b5b73; }
+  #target { background: #12263f; color: #fff; border-radius: 14px; padding: 18px 22px; margin: 20px 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  #clock { font-size: 64px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  #lamp { width: 58px; height: 58px; border-radius: 50%; border: 3px solid #cfe3ff; }
+  #lamp.lit { background: #cfe3ff; }
+  #track { height: 26px; background: #1f3b5e; border-radius: 6px; position: relative; overflow: hidden; margin: 12px 0; }
+  #bar { position: absolute; top: 0; left: 0; width: 26px; height: 26px; background: #ffd84d; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 9px 15px; background: #1d4aee; color: #fff; cursor: pointer; }
+  button:hover { background: #123ccc; }
+  :focus-visible { outline: 3px solid #d9602b; outline-offset: 2px; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { border-top: 1px solid #cbd5e1; padding: 16px 0; }
+  li ul { margin: 6px 0 10px; padding-left: 20px; }
+  .pass { background: #eef4ff; border-left: 4px solid #1d4aee; padding: 7px 12px; margin: 8px 0 10px; }
+  .answer { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .answer input[type='text'] { flex: 1; min-width: 200px; }
+  input[type='text'], textarea { font: inherit; border: 1px solid #94a3b8; border-radius: 7px; padding: 7px 10px; width: 100%; background: #fff; color: inherit; }
+  input[type='radio'] { width: 18px; height: 18px; vertical-align: -3px; }
+  kbd, code { font: 14px Consolas, monospace; background: #e2e8f0; border-radius: 4px; padding: 1px 5px; overflow-wrap: anywhere; }
+  textarea { height: 230px; font: 13px/1.45 Consolas, monospace; }
+</style>
+<main>
+  <h1>Lumado on Windows 11</h1>
+  <p>
+    Twelve checks, about an hour. Go in order. If one fails, write what you saw and carry on. Answers stay in this
+    browser until you copy them at the end.
+  </p>
+  <p>
+    <b>You need</b> a Windows 11 PC, a mic, a camera and a second monitor. Close anything private and turn on Do not
+    disturb. Skip any device you don't want to use.
+  </p>
+  <label>PC model, processor, screen sizes and scaling<input type="text" id="pc" placeholder="Example: ThinkPad, Core i7, 2560 × 1600 at 150% and 1920 × 1080 at 100%" /></label>
+
+  <section id="target" aria-label="Capture target">
+    <div class="row"><b id="label">FRAME A</b><button id="swap">Change sample</button></div>
+    <div class="row"><div id="clock">00.0</div><div id="lamp"></div></div>
+    <div id="track"><div id="bar"></div></div>
+    <div class="row"><span id="status" role="status">Yellow bar for smoothness. Flash and click for sync.</span><button id="run">Start 60-second test</button></div>
+  </section>
+
+  <ol id="steps"></ol>
+
+  <h2>Send back</h2>
+  <p>Copy the results into the chat, and send the three recordings: <b>effects</b>, <b>plain</b> and <b>sound</b>.</p>
+  <p><button id="copy">Copy results</button> <span id="copied" role="status"></span></p>
+  <textarea id="out" readonly aria-label="Results"></textarea>
+  <p class="muted">
+    Not covered here: the signed installer and its SmartScreen test, updating from an older version, sharing links and
+    company-managed PCs.
+  </p>
+</main>
+<script>
+  const steps = [
+    ['Install and open', [
+      'In PowerShell, run <code>Get-FileHash</code>, a space, then drag the installer in and press Enter. The hash must be <code>BF7FF656DD8398DA95BA28E51F7030779542DEF6CECF0E010F6BE1022816D6D3</code>. Stop if it differs.',
+      'Run the installer. A SmartScreen warning is expected because this build is unsigned. Write down its exact words. If the hash matched, choose More info → Run anyway. If the PC blocks it completely, stop there.',
+      'Open Settings (the gear) in Lumado, then press <kbd>Ctrl+Alt+Shift+G</kbd>.',
+    ], 'Settings shows 1.0.1.6 with no “Shortcut unavailable”. The shortcut opens the library. A Lumado icon sits near the clock.'],
+    ['Copy with private details hidden', [
+      'Choose More (…) → Try a sample, then Review privacy → Redact selected.',
+      'Choose Copy and paste into Paint.',
+    ], 'The email address and phone number are solid black in Paint.'],
+    ['Capture a window', [
+      'In Quick Capture choose Window and pick this browser. Open the capture and zoom in on all four edges.',
+      'Maximize this browser and do it again.',
+    ], 'No black strip or missing pixels at any edge.'],
+    ['Drag out of the preview', [
+      'Choose Screenshot and drag over the dark panel above.',
+      'Drag the picture from the floating preview into a folder. Then drag it into a chat app or browser upload, without sending.',
+    ], 'You get a normal PNG named Screenshot. The preview stays open and does not jump to the editor.'],
+    ['Scroll a long page', [
+      'Choose More → Offline guide and open the six-section sample.',
+      'Choose Scroll, drag around the content column, then scroll down in small steps to the end. Choose Finish.',
+    ], 'Sections 01 to 06 and the footer each appear once, with clean joins and no mouse pointer.'],
+    ['Dark mode', [
+      'Leave Lumado open. In Windows Settings → Personalization → Colors, switch to Dark.',
+      'Look at the main window, its title bar, a new floating preview and the tray right-click menu.',
+    ], 'Everything turns dark and stays readable. Tell me which parts stay light.'],
+    ['Two monitors', [
+      'Set the monitors to different scaling, such as 100% and 150%. If you can, put the second one on the left.',
+      'Take a Screenshot of a small area on each. Open one and choose Recapture.',
+      'Unplug the second monitor and choose Recapture on the capture from it.',
+    ], 'Each capture matches the area you drew. After unplugging, Lumado says the display changed and captures nothing.'],
+    ['Recorder speed: the big one', [
+      'Choose Record. Turn on Zoom on clicks and Cursor halo. Turn sound, mic and camera off. Choose Record display.',
+      'Start the 60-second test above, click around the dark panel for 30 seconds, then Stop. Save the Presentation video as <b>effects</b>.',
+      'Repeat with both effects off. Save it as <b>plain</b>.',
+    ], 'Both play back, and the yellow bar moves smoothly. Note any stutter, freeze or loud fan. I will measure the real frame rate from the files.'],
+    ['Sound, camera and pauses', [
+      'Choose Record with System sound, Microphone and Camera bubble on, then Select area around the dark panel.',
+      'Start the test above. Look at the camera and say “Lumado is recording on Windows eleven”. Pause for a few seconds, resume, clap once. Pause and resume again, say one more sentence, then Stop.',
+      'Play it back and save it as <b>sound</b>.',
+    ], 'Clicks match flashes, voice matches lips, and both joins are clean. Lumado’s controls are not in the picture.'],
+    ['Automatic captions', [
+      'Open that recording and choose Captions → Transcribe on this PC.',
+    ], 'Timed text appears. Write down what it heard, or the exact message if it fails.'],
+    ['When things go wrong', [
+      'In Windows Settings → Privacy &amp; security → Camera, turn camera access off. Try to record with the Camera bubble. Then turn access back on.',
+      'Start a new recording, pause and resume once, wait 10 seconds, then end Lumado in Task Manager. Reopen it and choose Recover recordings → Recover.',
+    ], 'Without the camera, Lumado explains the problem and still works. After the crash, you get back at least the part before the pause.'],
+    ['Restart and uninstall', [
+      'In Lumado Settings, turn on Open at sign-in and save. Restart the PC and sign in.',
+      'Right-click the tray icon → Quit Lumado. Uninstall it in Windows Settings → Apps → Installed apps.',
+      'Paste <code>%APPDATA%\\Lumado</code> into File Explorer’s address bar.',
+    ], 'Lumado was in the tray after signing in. It uninstalls cleanly, and your captures are still in that folder. Delete the folder yourself if you no longer want them.'],
+  ]
+  const $ = (id) => document.getElementById(id)
+  const key = 'lumado-pc-check'
+  let saved = {}
+  try { saved = JSON.parse(localStorage.getItem(key)) || {} } catch {}
+  $('steps').innerHTML = steps.map(([name, todo, pass], i) =>
+    `<li><h2>${i + 1}. ${name}</h2><ul>${todo.map((t) => `<li style="border:0;padding:3px 0">${t}</li>`).join('')}</ul>
+    <div class="pass"><b>Pass:</b> ${pass}</div>
+    <div class="answer" role="group" aria-label="Result for step ${i + 1}">${['Pass', 'Fail', 'Skip'].map((r) =>
+      `<label><input type="radio" name="r${i}" value="${r}"> ${r}</label>`).join('')}
+    <input type="text" id="n${i}" aria-label="Notes for step ${i + 1}" placeholder="What you saw"></div></li>`).join('')
+  for (const [id, value] of Object.entries(saved)) {
+    for (const radio of document.getElementsByName(id)) radio.checked = radio.value === value
+    if ($(id)?.type === 'text') $(id).value = value
+  }
+  function update() {
+    const pick = (i) => document.querySelector(`input[name="r${i}"]:checked`)?.value || 'Not done'
+    $('out').value = ['Lumado 1.0.1.6 on Windows 11', 'PC: ' + ($('pc').value || 'not given'), navigator.userAgent, '',
+      ...steps.map(([name], i) => `${i + 1}. ${name}: ${pick(i)}${$('n' + i).value ? ' - ' + $('n' + i).value : ''}`)].join('\n')
+    const state = { pc: $('pc').value }
+    steps.forEach((_, i) => { state['r' + i] = pick(i); state['n' + i] = $('n' + i).value })
+    try { localStorage.setItem(key, JSON.stringify(state)) } catch {}
+  }
+  document.addEventListener('input', update)
+  update()
+  $('copy').onclick = async () => {
+    $('out').select()
+    try { await navigator.clipboard.writeText($('out').value) } catch { document.execCommand('copy') }
+    $('copied').textContent = 'Copied. If pasting gives nothing, copy the text below.'
+  }
+  let variant = false, audio, frame, start, last
+  $('swap').onclick = () => {
+    variant = !variant
+    $('label').textContent = variant ? 'FRAME B' : 'FRAME A'
+    $('target').style.background = variant ? '#432a4f' : '#12263f'
+  }
+  function stop() {
+    cancelAnimationFrame(frame)
+    frame = null
+    $('lamp').classList.remove('lit')
+    $('run').textContent = 'Start 60-second test'
+  }
+  function tick() {
+    const t = audio.currentTime - start, second = Math.floor(t)
+    if (t >= 60) return stop()
+    $('clock').textContent = (Math.floor(t * 10) / 10).toFixed(1).padStart(4, '0')
+    // Crosses every two seconds, so each displayed frame differs from the one before.
+    $('bar').style.transform = `translateX(${((performance.now() / 2000) % 1) * ($('track').clientWidth - 26)}px)`
+    $('lamp').classList.toggle('lit', second > 0 && t - second < 0.16)
+    if (second > 0 && second !== last) {
+      last = second
+      const tone = audio.createOscillator(), gain = audio.createGain(), now = audio.currentTime
+      tone.frequency.value = 880
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.linearRampToValueAtTime(0.15, now + 0.003)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06)
+      tone.connect(gain).connect(audio.destination)
+      tone.start(now)
+      tone.stop(now + 0.07)
+    }
+    frame = requestAnimationFrame(tick)
+  }
+  $('run').onclick = async () => {
+    if (frame) return stop()
+    audio ??= new AudioContext()
+    await audio.resume()
+    start = audio.currentTime
+    last = 0
+    $('run').textContent = 'Stop test'
+    tick()
+  }
+</script>
+</html>
