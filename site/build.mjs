@@ -1,50 +1,73 @@
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brand, apple, git, ic } from './icons.mjs'
 import { people, frame } from './examples.mjs'
+import { siteMeta, apps, competitors, compareFaqs, bestToolFaqs } from './data.mjs'
+import { comparison, headToHead } from './compare.mjs'
+import { bestToolPage } from './best.mjs'
+import {
+  softwareAppSchema,
+  orgSchema,
+  breadcrumbSchema,
+  faqSchema,
+  graph,
+  buildLlmsTxt,
+  buildLlmsFullTxt,
+} from './seo.mjs'
+
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
-const version = '1.0.1'
-const repo = 'https://github.com/GregStarling/lumado'
-const release = repo + '/releases/tag/v' + version
-const dmg = repo + '/releases/download/v' + version + '/Lumado-' + version + '.dmg'
-const site = 'https://lumado.app'
-const save = (name, data) => writeFileSync('dist/' + name, data)
+const { version, repo, release, dmg, site, checkedISO } = siteMeta
+
+const save = (name, data) => {
+  const target = 'dist/' + name
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, data)
+}
+
 mkdirSync('dist', { recursive: true })
 cpSync('assets', 'dist/assets', { recursive: true })
 cpSync('../server/public/mark.svg', 'dist/assets/mark.svg')
-const nav = `<a href="/#features">Features</a><a href="/compare">Compare prices</a><a href="/#help">Help</a><a href="${repo}">${git}GitHub</a>`
+
+const nav = `<a href="/#features">Features</a><a href="/best-screen-capture-tool">Why Lumado</a><a href="/compare">Compare</a><a href="/#help">Help</a><a href="${repo}">${git}GitHub</a>`
 const header = `<header><a class="brand-link" href="/" aria-label="Lumado home">${brand}</a>
 <nav aria-label="Main">${nav}</nav>
 <details class="menu"><summary aria-label="Menu">${ic('menu')}</summary><nav aria-label="Mobile">${nav}</nav></details></header>`
+
 const download = `<div class="actions"><a class="download" href="${dmg}">${apple}Download free for Mac</a><small>For Apple silicon Macs with macOS 15 or later.</small></div>`
-const footer = `<footer><div class="wrap"><a class="footer-logo" href="/">${brand}</a><div><a href="${release}">Version ${version}</a><a href="${dmg}.sha256">SHA-256 checksum</a><a href="${repo}/issues">Report an issue</a><a href="/#privacy">Privacy</a></div></div></footer>`
-const meta = {
-  '@context': 'https://schema.org',
-  '@type': 'SoftwareApplication',
-  name: 'Lumado',
-  url: site,
-  operatingSystem: 'macOS 15 or later',
-  processorRequirements: 'Apple silicon',
-  applicationCategory: 'MultimediaApplication',
-  softwareVersion: version,
-  downloadUrl: dmg,
-  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+
+const footer = `<footer><div class="wrap"><a class="footer-logo" href="/">${brand}</a><div><a href="/best-screen-capture-tool">Why Lumado</a><a href="/compare">Compare</a><a href="${release}">Version ${version}</a><a href="${dmg}.sha256">SHA-256 checksum</a><a href="${repo}/issues">Report an issue</a><a href="/#privacy">Privacy</a></div></div></footer>`
+
+function escapeAttr(str) {
+  return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
 }
-function page(path, title, desc, content) {
+
+function page(path, title, desc, content, opts = {}) {
   const url = site + path
+  const ogType = opts.ogType || 'website'
+  const ogAlt = opts.ogAlt || 'Lumado marks up a screenshot for a coding agent.'
+  const ldJson = opts.schema
+    ? `<script type="application/ld+json">${JSON.stringify(opts.schema)}</script>`
+    : ''
+  const preload = path === '/' ? '<link rel="preload" href="/assets/lake.webp" as="image">' : ''
+  const safeTitle = escapeAttr(title)
+  const safeDesc = escapeAttr(desc)
+
   return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title><meta name="description" content="${desc}">
+<title>${title}</title><meta name="description" content="${safeDesc}">
 ${path === '/404' ? '<meta name="robots" content="noindex">' : '<link rel="canonical" href="' + url + '">'}
 <meta name="theme-color" content="#f8fbff"><link rel="icon" type="image/svg+xml" href="/assets/mark.svg"><link rel="apple-touch-icon" href="/assets/icon.png">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Lumado"><meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${url}">
-<meta property="og:image" content="${site}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Lumado marks up a screenshot for a coding agent.">
-<meta name="twitter:card" content="summary_large_image">
-${path === '/' ? '<link rel="preload" href="/assets/lake.webp" as="image"><script type="application/ld+json">' + JSON.stringify(meta) + '</script>' : ''}
+<meta property="og:type" content="${ogType}"><meta property="og:site_name" content="Lumado"><meta property="og:title" content="${safeTitle}"><meta property="og:description" content="${safeDesc}"><meta property="og:url" content="${url}">
+<meta property="og:image" content="${site}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${escapeAttr(ogAlt)}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safeTitle}"><meta name="twitter:description" content="${safeDesc}"><meta name="twitter:image" content="${site}/assets/social.jpg">
+${preload}${ldJson}
 <link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script></head>
 <body><a class="skip" href="#main">Skip to content</a>${content}${footer}</body></html>`
 }
+
 const headline = `<div class="lead"><h1>Show your <span class="rotate"><span class="inner">${people.map((s, i) => `<span class="${i ? '' : 'active'}" aria-hidden="${!!i}">${s}</span>`).join('')}</span></span> what you mean.</h1><p>Take a screenshot on your Mac, point out what matters, and paste it into Codex, Claude, or any chat.</p>${download}</div>`
+
 const features = [
   [
     'quickcapture',
@@ -82,11 +105,13 @@ const features = [
     'Lumado recorder with area, sound, camera and pointer options',
   ],
 ]
+
 const featureSection = `<section class="wrap showcase" id="features" aria-labelledby="feature-title">
 <h2 id="feature-title">A closer look at Lumado</h2>
 <div class="choices" aria-label="Capture tools" role="group">${features.map(([id, name], i) => `<a href="#tool-${id}" ${i === 0 ? 'aria-current="true"' : ''}>${name}</a>`).join('')}</div>
 ${features.map(([id, name, title, copy, alt]) => `<article id="tool-${id}" class="feature"><div><h3>${title}</h3><p>${copy}</p></div><figure><img src="/assets/${id}.webp" alt="${alt}" loading="lazy"></figure></article>`).join('')}
 </section>`
+
 const questions = [
   [
     'install',
@@ -114,30 +139,141 @@ const questions = [
     `Quit Lumado and replace the copy in Applications with the <a href="${repo}/releases/latest">latest signed release</a>. Your local library is stored separately. If a download fails, try the disk image listed on the release page.`,
   ],
 ]
+
 const help = `<section class="wrap help" id="help"><div><h2>Getting started</h2><a href="${repo}#quick-capture">Read the guide ${ic('next')}</a></div><div>${questions.map(([id, q, a]) => `<details id="${id}"><summary>${q}</summary><p>${a}</p></details>`).join('')}</div></section>`
+
 const home = `<main id="main"><div class="masthead">${header}<section class="hero">${headline}${frame}</section></div>${featureSection}
-<section class="price-band"><div class="wrap"><div><h2>The full Mac app is free.</h2><p>No account or subscription required. Optional link hosting can cost extra.</p></div><a class="secondary" href="/compare">Compare prices ${ic('next')}</a></div></section>
+<section class="price-band"><div class="wrap"><div><h2>The full Mac app is free.</h2><p>No account or subscription required. See <a href="/best-screen-capture-tool">why Lumado stands out</a> or inspect all 33 features side by side.</p></div><a class="secondary" href="/compare">Compare tools ${ic('next')}</a></div></section>
 ${help}</main>`
+
+const homeSchema = graph(
+  orgSchema(),
+  {
+    '@type': 'WebSite',
+    '@id': site + '/#website',
+    url: site + '/',
+    name: 'Lumado',
+    publisher: { '@id': site + '/#organization' },
+  },
+  softwareAppSchema(),
+  faqSchema(questions.map(([, q, a]) => ({ q, a }))),
+)
+
 save(
   'index.html',
   page(
     '/',
-    'Lumado — Free screenshot tool for Mac',
-    'Capture, annotate and redact screenshots on your Mac. Paste into Codex or Claude, then compare the fix side by side. Free for Apple silicon Macs.',
+    'Lumado — Free screenshot and screen recording tool for Mac',
+    'Capture, annotate, and automatically redact screenshots on your Mac. Paste into Codex or Claude, then compare the fix side by side. Free for Apple silicon Macs.',
     home,
+    { schema: homeSchema },
   ),
 )
 
-import { comparison } from './compare.mjs'
+const compareSchema = graph(
+  orgSchema(),
+  softwareAppSchema(),
+  {
+    '@type': 'WebPage',
+    '@id': site + '/compare#webpage',
+    url: site + '/compare',
+    name: 'Compare Mac Screen Capture Tools: Lumado vs. CleanShot X, Shottr, Snagit, Zight and Loom',
+    dateModified: checkedISO,
+    mainEntity: {
+      '@type': 'ItemList',
+      name: 'Mac Screen Capture and Recording Tools Compared',
+      itemListElement: apps.map((a, idx) => ({
+        '@type': 'ListItem',
+        position: idx + 1,
+        name: a.name,
+        url: a.slug ? site + '/compare/' + a.slug : site + '/best-screen-capture-tool',
+      })),
+    },
+  },
+  breadcrumbSchema([
+    ['Home', '/'],
+    ['Compare', '/compare'],
+  ]),
+  faqSchema(compareFaqs),
+)
+
 save(
   'compare.html',
   page(
     '/compare',
-    'Lumado vs. CleanShot X, Shottr, Snagit, Zight and Loom',
-    'Compare Mac screenshot apps side by side. Check first-year prices, free plans, screenshot redaction, recording, and sharing.',
+    'Compare Mac Screen Capture Tools — Lumado vs. CleanShot X, Shottr, Snagit, Zight & Loom',
+    'Honest 33-feature and pricing comparison of Lumado vs. CleanShot X, Shottr, Snagit, Zight, and Loom, including checkmarks and what Lumado does not do.',
     comparison(header, download),
+    { schema: compareSchema },
   ),
 )
+
+for (const comp of competitors) {
+  const path = '/compare/' + comp.slug
+  const h2hSchema = graph(
+    orgSchema(),
+    softwareAppSchema(),
+    {
+      '@type': 'WebPage',
+      '@id': site + path + '#webpage',
+      url: site + path,
+      name: comp.title,
+      description: comp.metaDesc,
+      dateModified: checkedISO,
+      about: [{ '@id': site + '/#software' }, { '@type': 'SoftwareApplication', name: comp.name }],
+    },
+    breadcrumbSchema([
+      ['Home', '/'],
+      ['Compare', '/compare'],
+      ['Lumado vs. ' + comp.name, path],
+    ]),
+    faqSchema(comp.faqs),
+  )
+
+  save(
+    'compare/' + comp.slug + '.html',
+    page(path, comp.title, comp.metaDesc, headToHead(comp, header, download), {
+      schema: h2hSchema,
+    }),
+  )
+}
+
+const bestPath = '/best-screen-capture-tool'
+const bestSchema = graph(
+  orgSchema(),
+  softwareAppSchema(),
+  {
+    '@type': 'Article',
+    '@id': site + bestPath + '#article',
+    headline: 'Why Lumado is the best screen capture tool for Mac',
+    description:
+      'Why Lumado is the best free screen capture, annotation, automatic PII redaction, and screen recording tool for Apple silicon Macs—and when another tool fits better.',
+    datePublished: checkedISO,
+    dateModified: checkedISO,
+    author: { '@id': site + '/#organization' },
+    publisher: { '@id': site + '/#organization' },
+    mainEntityOfPage: site + bestPath,
+    image: site + '/assets/social.jpg',
+    about: { '@id': site + '/#software' },
+  },
+  breadcrumbSchema([
+    ['Home', '/'],
+    ['Why Lumado', bestPath],
+  ]),
+  faqSchema(bestToolFaqs),
+)
+
+save(
+  'best-screen-capture-tool.html',
+  page(
+    bestPath,
+    'Why Lumado Is the Best Screen Capture Tool for Mac (2026)',
+    'Discover why Lumado is the best free screen capture and recording app for Apple silicon Macs: before-and-after comparison, automatic PII redaction, OCR, and local-first privacy.',
+    bestToolPage(header, download),
+    { ogType: 'article', schema: bestSchema },
+  ),
+)
+
 save(
   '404.html',
   page(
@@ -145,13 +281,34 @@ save(
     'Page not found — Lumado',
     'Find Lumado for Mac.',
     header +
-      '<main id="main" class="wrap missing"><h1>Page not found</h1><p class="copy">The page may have moved. <a href="/">Go to Lumado for Mac</a> or <a href="/compare">compare prices</a>.</p></main>',
+      '<main id="main" class="wrap missing"><h1>Page not found</h1><p class="copy">The page may have moved. <a href="/">Go to Lumado for Mac</a>, <a href="/compare">compare screen capture tools</a>, or read <a href="/best-screen-capture-tool">why Lumado</a>.</p></main>',
   ),
 )
-save('robots.txt', 'User-agent: *\nAllow: /\nSitemap: ' + site + '/sitemap.xml\n')
+
+const sitemapPaths = [
+  '/',
+  '/best-screen-capture-tool',
+  '/compare',
+  ...competitors.map((c) => '/compare/' + c.slug),
+]
+
+save(
+  'robots.txt',
+  'User-agent: *\nAllow: /\n\nSitemap: ' +
+    site +
+    '/sitemap.xml\n# LLM-friendly documentation: ' +
+    site +
+    '/llms.txt\n',
+)
+
 save(
   'sitemap.xml',
   '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-    ['/', '/compare'].map((path) => '<url><loc>' + site + path + '</loc></url>').join('') +
+    sitemapPaths
+      .map((path) => `<url><loc>${site}${path}</loc><lastmod>${checkedISO}</lastmod></url>`)
+      .join('') +
     '</urlset>',
 )
+
+save('llms.txt', buildLlmsTxt())
+save('llms-full.txt', buildLlmsFullTxt())

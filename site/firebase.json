@@ -31,7 +31,13 @@
         "destination": "https://github.com/GregStarling/lumado/releases/download/v1.0.1/Lumado-1.0.1.dmg",
         "type": 302
       },
-      { "source": "/comparison", "destination": "/compare", "type": 301 }
+      { "source": "/comparison", "destination": "/compare", "type": 301 },
+      { "source": "/why-lumado", "destination": "/best-screen-capture-tool", "type": 301 },
+      { "source": "/vs/cleanshot-x", "destination": "/compare/cleanshot-x", "type": 301 },
+      { "source": "/vs/shottr", "destination": "/compare/shottr", "type": 301 },
+      { "source": "/vs/snagit", "destination": "/compare/snagit", "type": 301 },
+      { "source": "/vs/zight", "destination": "/compare/zight", "type": 301 },
+      { "source": "/vs/loom", "destination": "/compare/loom", "type": 301 }
     ]
   }
 }
