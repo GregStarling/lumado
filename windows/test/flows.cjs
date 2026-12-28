@@ -1,0 +1,120 @@
+const { _electron } = require('playwright'),
+  assert = require('node:assert/strict'),
+  path = require('path'),
+  fs = require('fs'),
+  os = require('os')
+;(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lumado-flow-'))
+  const app = await _electron.launch({
+    args: [process.cwd()],
+    executablePath: process.env.ELECTRON_EXECUTABLE || require('electron'),
+    env: { ...process.env, LUMADO_TEST_HOME: dir, LUMADO_FRAMES: 'synthetic' },
+  })
+  const errors = []
+  try {
+    const p = await app.firstWindow()
+    p.setDefaultTimeout(15000)
+    p.on('pageerror', (e) => {
+      errors.push(e.message)
+      console.error(e.message)
+    })
+    p.on('console', (m) => {
+      if (m.type() === 'error') {
+        console.error(m.text())
+        errors.push(m.text())
+      }
+    })
+    const btn = (a, w = p) => w.locator('[data-act="' + a + '"]').first()
+    const closes = async (w, task) => {
+      try {
+        await task
+      } catch (e) {
+        if (!w.isClosed() && !/has been closed/.test(e.message)) throw e
+      }
+      await p.waitForTimeout(120)
+      assert.ok(w.isClosed())
+    }
+    const click = async (a, w = p) => (w === p ? btn(a, w).click() : closes(w, btn(a, w).click()))
+    const press = async (a) => {
+      const [w] = await Promise.all([app.waitForEvent('window', { timeout: 10000 }), click(a)])
+      await w.locator('canvas').waitFor()
+      await w.waitForFunction(() => document.querySelector('canvas').width > 300)
+      await w.waitForTimeout(100)
+      return w
+    }
+    const area = async (a) => {
+      const w = await press(a)
+      await w.mouse.move(30, 60)
+      await w.mouse.down()
+      await w.mouse.move(430, 340)
+      await closes(w, w.mouse.up())
+    }
+    await btn('screenshot').waitFor()
+    const cancel = await press('screenshot')
+    await closes(cancel, cancel.keyboard.press('Escape'))
+    await p.waitForTimeout(200)
+    await btn('sample').waitFor()
+    await area('annotate')
+    await btn('recapture').waitFor()
+    assert.equal(await btn('arrow').getAttribute('aria-pressed'), 'true')
+    const size = await p.locator('#surface canvas').evaluate((c) => [c.width, c.height])
+    assert.deepEqual(size, [600, 420])
+    await click('recapture')
+    await btn('compare').waitFor()
+    await click('quick')
+    console.log('150% simulated display: cancel, region, annotate, recapture into v2')
+    const [preview] = await Promise.all([app.waitForEvent('window', { timeout: 11000 }), click('display')])
+    await click('edit', preview)
+    await btn('recapture').waitFor()
+    await click('quick')
+    await click('window')
+    const [w] = await Promise.all([
+      app.waitForEvent('window', { timeout: 7000 }),
+      p.getByText('Test booking').click(),
+    ])
+    assert.ok(w)
+    await click('edit', w)
+    await btn('more').waitFor()
+    await click('quick')
+    console.log('Display and window chooser with floating previews')
+    await area('scroll')
+    await btn('finish').waitFor()
+    const offset = (n) => fs.writeFileSync(path.join(dir, 'offset'), String(n))
+    offset(160)
+    await p.getByText(/2 joined/).waitFor()
+    offset(320)
+    await click('finish')
+    await p.locator('#surface canvas').waitFor()
+    const out = await p.locator('#surface canvas').evaluate((c) => [c.width, c.height])
+    assert.deepEqual(out, [600, 740])
+    console.log('Scroll + immediate Finish captured final frame')
+    offset(0)
+    await click('quick')
+    await click('record')
+    await p.locator('#zoom').check()
+    await p.locator('#halo').check()
+    await p.locator('dialog [data-act="display"]').click()
+    await btn('pause').waitFor()
+    await p.waitForTimeout(850)
+    await click('pause')
+    await p.waitForTimeout(470)
+    await p.getByText('Resume', { exact: true }).click()
+    await p.waitForTimeout(870)
+    await click('stop')
+    await p.locator('#surface video').waitFor()
+    await p.waitForFunction(() => document.querySelector('#surface video')?.duration > 1)
+    await click('library')
+    await p.locator('#find').fill('Presentation')
+    assert.equal(await p.locator('.item').count(), 1)
+    await p.locator('#find').fill('Screen recording')
+    assert.equal(await p.locator('.item').count(), 1)
+    console.log('Silent screen recorder: pause/resume, separate presentation, MP4 playback')
+    assert.deepEqual(errors, [])
+  } finally {
+    await app.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})
