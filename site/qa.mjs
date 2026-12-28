@@ -65,7 +65,7 @@ async function createPage(width, reduce = true) {
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().includes('404')) errors.push(m.text().slice(0, 180))
   })
-  page.setDefaultTimeout(6000)
+  page.setDefaultTimeout(prod ? 20000 : 6000)
   await page.addInitScript({ content: axe.source })
   return page
 }
