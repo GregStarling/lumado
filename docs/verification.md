@@ -1,6 +1,14 @@
-# Glint for Mac verification
+# Lumado for Mac verification
 
-## 1.0.0 · build 14
+## Lumado 1.0.1, build 15
+
+The first Lumado candidate is for Apple silicon and macOS 15 or later. The existing bundle ID, library path, menu position, Keychain service and saved destination identifiers stay unchanged. The Mac icon, application, web viewer and offline guide use the same mark. Build 14 and earlier evidence below belongs to Glint.
+
+The local build passed 84 Swift tests with disposable services, 18 server tests, the web viewer workflow, 60 accessibility scans, browser failure recovery and the separate two-test Mac invitation workflow. The isolated Mac accessibility walkthrough and offline guide checks passed. All seven packaged executables were arm64 only. A disposable Sparkle test preserved its test library, edited pixels and preferences. It used a test bundle identity and did not upgrade an installed Glint copy.
+
+The original installation, live screen access, microphone and camera permissions, login after restart, transfers from real accounts, another Mac, multiple displays and live audio synchronization have not been reverified on this build. The Mac application uses manual downloads.
+
+## Glint 1.0.0 · build 14
 
 The stable build uses build 13’s app code. After removing signatures from temporary copies, both universal Glint executables matched byte for byte. The FFmpeg helpers in the two pre-distribution packages also matched. Build 14 passed the isolated Mac accessibility walkthrough before signing.
 
@@ -189,19 +197,19 @@ Follow the build and server setup in README.md. Run the first command below for 
 
 ```sh
 ./scripts/check.sh
-(cd server && GLINT_RUSTFS=/absolute/path/to/rustfs GLINT_TEST_MAC=1 npm run integrated)
+(cd server && LUMADO_RUSTFS=/absolute/path/to/rustfs LUMADO_TEST_MAC=1 npm run integrated)
 swift scripts/check-accessibility.swift
 python3 scripts/check-updater.py --install
-codesign --verify --deep --strict .build/Glint.app
+codesign --verify --deep --strict .build/Lumado.app
 dir=$(mktemp -d)
-.build/Glint.app/Contents/MacOS/Glint --render-fixtures "$dir"
-.build/Glint.app/Contents/MacOS/Glint --measure-idle &
+.build/Lumado.app/Contents/MacOS/Lumado --render-fixtures "$dir"
+.build/Lumado.app/Contents/MacOS/Lumado --measure-idle &
 pid=$!
 for seconds in 3 3 3 3 2; do sleep "$seconds"; ps -p "$pid" -o rss=,etime=; done
 wait "$pid"
 ```
 
-The unresolved allowlist experiment is a separate diagnostic. Run `swift test -Xswiftc -DGLINT_LIVE_WINDOW -Xswiftc -DGLINT_DISPLAY_DIAGNOSTIC --filter LiveWindowTests.testIsolatedDisplayMarker` to reproduce it. It draws a small synthetic marker briefly. No full desktop or ambient sound is included.
+The unresolved allowlist experiment is a separate diagnostic. Run `swift test -Xswiftc -DLUMADO_LIVE_WINDOW -Xswiftc -DLUMADO_DISPLAY_DIAGNOSTIC --filter LiveWindowTests.testIsolatedDisplayMarker` to reproduce it. It draws a small synthetic marker briefly. No full desktop or ambient sound is included.
 
 ## Distribution and other limits
 
@@ -224,7 +232,7 @@ Run from the repository with the development dependencies installed. The isolate
 ./scripts/build-app.sh
 swift scripts/check-accessibility.swift
 (cd server && npm run build && node test/team-mac.mjs)
-swift test -j 4 -Xswiftc -DGLINT_LIVE_WINDOW --filter LiveScrollTests
+swift test -j 4 -Xswiftc -DLUMADO_LIVE_WINDOW --filter LiveScrollTests
 ./scripts/check.sh
 python3 scripts/check-updater.py --install
 ~~~

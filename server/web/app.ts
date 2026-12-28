@@ -105,14 +105,14 @@ async function copy(value) {
 }
 function failed(err) {
   main.innerHTML =
-    '<section class="auth stack"><h1>Unable to open</h1><p></p><a href="/">Go to Glint</a></section>'
+    '<section class="auth stack"><h1>Unable to open</h1><p></p><a href="/">Go to Lumado</a></section>'
   $('.auth p').textContent = err.message
 }
 function login() {
   const setup = state.setup_required,
     register = code === 'register',
     newUser = setup || register
-  const title = setup ? 'Set up Glint' : register ? 'Join Glint' : 'Welcome back'
+  const title = setup ? 'Set up Lumado' : register ? 'Join Lumado' : 'Welcome back'
   const destination = /^[a-zA-Z0-9]{10}$/.test(params.get('return') || '') ? '/' + params.get('return') : '/'
   main.innerHTML = `<section class="auth stack"><h1>${title}</h1>${setup ? '<p>Create the administrator account for this server. You can invite people later.</p>' : ''}
  <form id="signin">
@@ -134,7 +134,7 @@ async function settings() {
   main.innerHTML = `<section class="page stack"><div class="title"><div><h1>Settings</h1><div class="meta"><span>${esc(state.user.display_name)}</span><span>${esc(state.user.email)}</span></div></div><button id="signout">Sign out</button></div>
  <div class="settings-grid${state.user.is_admin ? '' : ' single'}">
  <section class="box stack"><h2>Connect your Mac</h2>
- <p>In Glint on your Mac, choose your own Glint server. Enter this address and a new access token.</p>
+ <p>In Lumado on your Mac, choose your own Lumado server. Enter this address and a new access token.</p>
  <div class="row"><code>${esc(location.origin)}</code><button class="ghost" id="copy">Copy address</button></div>
  <form id="token"><label>Device name<input name="name" placeholder="Studio Mac" required maxlength="120"></label>
  <button class="primary">Create access token</button></form>
@@ -567,7 +567,7 @@ async function viewer() {
       .map((part) => '<small>' + esc(part) + '</small>')
       .join('')
   const expired = i.expires_at && Date.parse(i.expires_at) < Date.now()
-  document.title = (i.title || 'Capture') + ' — Glint'
+  document.title = (i.title || 'Capture') + ' — Lumado'
   const versions = i.versions || []
   const prior = versions.find(
     (v) => v.version_no < i.version_no && v.processing_state === 'ready',

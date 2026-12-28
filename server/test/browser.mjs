@@ -6,12 +6,12 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import assert from 'node:assert/strict'
-const demo = await fixture({ s3: !!process.env.GLINT_TEST_S3 })
+const demo = await fixture({ s3: !!process.env.LUMADO_TEST_S3 })
 let browser
 const errors = []
 try {
   browser = await chromium.launch({
-    executablePath: process.env.GLINT_CHROMIUM,
+    executablePath: process.env.LUMADO_CHROMIUM,
     headless: true,
   })
   const desktop = { width: 1290, height: 890 },
@@ -32,10 +32,10 @@ try {
   const fill = (label, v) => page.getByLabel(label).fill(v)
   const text = (t) => page.getByText(t, { exact: true }).first().waitFor()
   async function inspect(name) {
-    if (process.env.GLINT_RENDER) {
-      await mkdir(process.env.GLINT_RENDER, { recursive: true })
+    if (process.env.LUMADO_RENDER) {
+      await mkdir(process.env.LUMADO_RENDER, { recursive: true })
       await page.screenshot({
-        path: join(process.env.GLINT_RENDER, name + '.png'),
+        path: join(process.env.LUMADO_RENDER, name + '.png'),
         fullPage: true,
       })
     }
@@ -47,7 +47,7 @@ try {
     console.log('Verified ' + name)
   }
   await page.goto(demo.origin)
-  await text('Set up Glint')
+  await text('Set up Lumado')
   await inspect('setup')
   const pass = randomUUID()
   await fill('Display name', 'Harper Mills')
@@ -138,7 +138,7 @@ try {
   // Exercise the non-crawler branch in this disposable test deployment.
   const guest = await browser.newPage({
     viewport: phone,
-    userAgent: 'GlintViewerTest/1.0',
+    userAgent: 'LumadoViewerTest/1.0',
   })
   await guest.goto(url)
   await guest.getByText('Protected capture').waitFor({ timeout: 5000 })

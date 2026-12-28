@@ -2,17 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
- <key>CFBundleExecutable</key><string>Glint</string>
- <key>CFBundleName</key><string>Glint</string>
+ <key>CFBundleExecutable</key><string>Lumado</string>
+ <key>CFBundleName</key><string>Lumado</string>
  <key>CFBundleIdentifier</key><string>app.glint.desktop</string>
- <key>CFBundleIconFile</key><string>Glint.icns</string>
+ <key>CFBundleIconFile</key><string>Lumado.icns</string>
  <key>CFBundlePackageType</key><string>APPL</string>
- <key>CFBundleShortVersionString</key><string>1.0.0</string>
- <key>CFBundleVersion</key><string>14</string>
+ <key>CFBundleShortVersionString</key><string>1.0.1</string>
+ <key>CFBundleVersion</key><string>15</string>
  <key>CFBundleDocumentTypes</key>
  <array>
   <dict>
-   <key>CFBundleTypeName</key><string>Image or video for Glint</string>
+   <key>CFBundleTypeName</key><string>Image or video for Lumado</string>
    <key>CFBundleTypeRole</key><string>Viewer</string>
    <key>LSHandlerRank</key><string>Alternate</string>
    <key>LSItemContentTypes</key>
@@ -29,7 +29,7 @@
   </dict>
  </array>
  <key>LSMinimumSystemVersion</key><string>15.0</string>
- <key>GlintIsolatedFixtures</key><true/>
+ <key>LumadoIsolatedFixtures</key><true/>
  <key>NSHighResolutionCapable</key><true/>
  <key>NSCameraUsageDescription</key><string>Include your camera in a screen recording when you choose Camera.</string>
  <key>NSMicrophoneUsageDescription</key><string>Add narration when you choose Microphone.</string>

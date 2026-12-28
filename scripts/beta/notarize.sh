@@ -5,12 +5,12 @@ set -euo pipefail
 cd "${1:?Pass the beta staging directory}"
 case "${2:-}" in
   app)
-    file=Glint.zip
-    target=Glint.app
+    file=Lumado.zip
+    target=Lumado.app
     ;;
   dmg)
-    file=Glint.dmg
-    target=Glint.dmg
+    file=Lumado.dmg
+    target=Lumado.dmg
     ;;
   *) echo 'Choose app or dmg.' >&2; exit 2 ;;
 esac
@@ -31,7 +31,7 @@ import os, sys, hashlib
 def entries(root):
     return {f.relative_to(root):os.readlink(f) if f.is_symlink() else hashlib.sha256(f.read_bytes()).digest()
             for f in root.rglob('*') if f.is_symlink() or f.is_file()}
-expected = Path('Glint.app')
+expected = Path('Lumado.app')
 tmp = Path(sys.argv[1])
 if list(tmp.iterdir()) != [tmp / expected] or entries(tmp / expected) != entries(expected):
     sys.exit("Signed zip and candidate do not match")

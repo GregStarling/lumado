@@ -12,7 +12,7 @@ const checksum = (b) => createHash('sha256').update(b).digest('hex')
 const png = await sharp({ create: { width: 108, height: 72, channels: 4, background: '#ffc419' } })
   .png()
   .toBuffer()
-for (const s3 of process.env.GLINT_TEST_S3 ? [false, true] : [false]) {
+for (const s3 of process.env.LUMADO_TEST_S3 ? [false, true] : [false]) {
   test('PostgreSQL + ' + (s3 ? 'S3' : 'disk'), async (t) => {
     const { origin, root, close } = await fixture({ s3 })
     t.after(close)

@@ -3,13 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>Glint · Mac check</title>
+<title>Lumado · Mac check</title>
 <style>
 * {box-sizing:border-box}
-body {margin:0; font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif; background:#f6f7f4; color:#172c2e}
+body {margin:0; font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif; background:#f8fafc; color:#172c2e}
 main {max-width:1080px; margin:auto; padding:32px clamp(14px,4vw,58px) 52px}
 header,.row {display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
-header {border-bottom:1px solid #c7d3d1; padding-bottom:20px; margin-bottom:30px}
+header {border-bottom:1px solid #cbd5e1; padding-bottom:20px; margin-bottom:30px}
 .word {display:flex;align-items:center;gap:10px;font-weight:700;font-size:22px;letter-spacing:-.6px}
 svg {width:32px;height:32px}
 .eyebrow {font-size:12px; letter-spacing:1.5px; font-weight:650; text-transform:uppercase}
@@ -26,26 +26,42 @@ p {margin:8px 0 14px}
 #lamp:before {content:"";width:18%;aspect-ratio:1;border-radius:50%;background:#c5f3db}
 #lamp.lit {background:#c5f3db}
 #lamp.lit:before {background:#12393e}
-button {background:#106860;border:0;color:white;font:inherit;font-weight:600;border-radius:9px;padding:11px 17px;cursor:pointer}
-button:hover {background:#094e49}
+button {background:#1d4ed8;border:0;color:white;font:inherit;font-weight:600;border-radius:9px;padding:11px 17px;cursor:pointer}
+button:hover {background:#1e40af}
 button:focus-visible,input:focus-visible {outline:3px solid #c0582c;outline-offset:3px}
 #target button {border:1px solid #83afa6;background:#153738;padding:7px 12px;font-size:14px}
 #target button:hover {background:#286459}
 #code {font:600 17px ui-monospace,monospace;letter-spacing:1px}
 #status {color:#42595b;font-size:14px}
-.steps {margin:26px 0 20px; border-top:1px solid #c7d3d1}
-label {display:flex;align-items:flex-start;gap:16px;padding:19px 0;border-bottom:1px solid #c7d3d1;cursor:pointer}
+.steps {margin:26px 0 20px; border-top:1px solid #cbd5e1}
+label {display:flex;align-items:flex-start;gap:16px;padding:19px 0;border-bottom:1px solid #cbd5e1;cursor:pointer}
 strong {display:block;font-size:18px; margin:0 0 4px;color:#143234}
 label span {color:#354e51;flex:1;min-width:0}
-input {margin:4px 0 0;width:22px;height:22px;accent-color:#106860}
+input {margin:4px 0 0;width:22px;height:22px;accent-color:#1d4ed8}
 kbd {white-space:nowrap; font:600 15px -apple-system,system-ui,sans-serif; padding:1px 5px; background:#e1ebe6; border-radius:5px;color:#173f40}
 footer {font-size:14px;color:#42595b}
 @media(max-width:520px){.row.run {align-items:stretch;flex-direction:column}main{padding-top:18px}label{gap:10px}}
 </style>
 <main>
-<header><div class="word"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#116860"/><path d="M7 13V8H12M20 8H25V13M7 19V24H12M20 24H25V19" stroke="white" stroke-linejoin="round" stroke-width="2"/><circle cx="16" cy="16" r="4" fill="#c5f3db"/></svg>Glint</div><div class="eyebrow">Mac check &nbsp; / &nbsp; 1.0 RC 5</div></header>
+<header><div class="word"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" aria-hidden="true" viewBox="0 0 48 48">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+<stop offset="0%" stop-color="#141e36"/>
+<stop offset="100%" stop-color="#0b1222"/>
+</linearGradient>
+<linearGradient id="lens" x1="23" y1="11" x2="37" y2="25" gradientUnits="userSpaceOnUse">
+<stop offset="0%" stop-color="#60a5fa"/>
+<stop offset="100%" stop-color="#2563eb"/>
+</linearGradient>
+</defs>
+<rect width="32" height="32" aria-hidden="true" rx="13" fill="url(#bg)"/>
+<rect x="0.75" y="0.75" width="46.5" height="46.5" rx="12.25" fill="none" stroke="#93c5fd" stroke-opacity="0.18" stroke-width="1.5"/>
+<path d="M13 11V31C13 33.76 15.24 36 18 36H37" fill="none" stroke="#f8fafc" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="30" cy="18" r="6.8" fill="url(#lens)"/>
+<circle cx="30" cy="18" r="2.2" fill="#f0f7ff"/>
+</svg>Lumado</div><div class="eyebrow">Mac check &nbsp; / &nbsp; 1.0 RC 5</div></header>
 <h1>One window for the live checks</h1>
-<p class="intro">Open Glint on a desktop with only harmless content. Hide notifications and put unrelated audio on hold. This page works offline. It never uses the microphone, camera or screen. Only Glint needs those permissions.</p>
+<p class="intro">Open Lumado on a desktop with only harmless content. Hide notifications and put unrelated audio on hold. This page works offline. It never uses the microphone, camera or screen. Only Lumado needs those permissions.</p>
 <section id="target" aria-label="Sample capture target">
 <div class="row"><span class="eyebrow">Sync test &nbsp; / &nbsp; Seconds</span><span id="code">FRAME A</span></div>
 <div class="row"><div id="clock" aria-hidden="true">00.0</div><div id="lamp" aria-hidden="true"></div></div>
@@ -53,10 +69,10 @@ footer {font-size:14px;color:#42595b}
 </section>
 <div class="row run"><button id="run">Start 45-second sound check</button><span id="status" role="status">A soft click accompanies each pulse. Headphones help isolate your voice.</span></div>
 <div class="steps">
-<label><input type="checkbox"><span><strong>Check capture and permission recovery</strong>Click Glint in the Dock. If access is missing, choose Set up screen access. Turn on Glint in the top list or drag its tile there if missing. You can also use +. Choose Screenshot. If macOS offers a choice, try declining once. Glint should point to Settings. Allow Screen &amp; System Audio Recording for Glint when ready and reopen it if asked. Drag over the sample. A floating preview should appear. Edit it, then change the sample above and click Recapture beside the title. Compare A and B. On this sample, redact one detail on v2. In Compare, check Copy v2 only and Copy both in Preview. The pair should still show that detail in v1.</span></label>
-<label><input type="checkbox"><span><strong>Check the menu, window and display</strong>Click the Glint viewfinder in the menu bar. Use Window to select this browser window. Reopen Glint and choose Screenshot, then click once for the full display. Try Annotate and drag over the sample. Choose Spotlight beneath the image, drag a box around the heading and another around the button. Both areas should stay bright. Undo once and check that the heading stays bright. Choose Select, click the box, change its color and width and check Undo and Redo. Look for missing or shifted pixels. Try Escape during a region selection. If a second display is connected, try it there too. Save a PNG and drag it onto the Glint menu bar icon. When ready to replace your clipboard, copy an edit and choose File → New from Clipboard in Preview.</span></label>
-<label><input type="checkbox"><span><strong>Record 15 seconds with two pauses</strong>In the gear menu, use Request for any optional devices you plan to test. Choose Record in Glint, select Video, System and Microphone, then Camera bubble if you want to test it. Start the sound check above. Restart the timer if permission prompts interrupt the test. Record the timer panel. Say a number or clap on camera during each five-second stretch. Pause and resume twice. Stop at 15 seconds on Glint’s timer. Play it back. Check clicks against pulses, voice against lips, and both joins. The web timer keeps running while Glint is paused.</span></label>
-<label><input type="checkbox"><span><strong>Check macOS login once</strong>Open the gear in Quick Capture and turn on Open at login. If prompted, approve Glint in Login Items. Quit Glint before your next normal restart to rule out macOS reopening your windows. After signing in, look for Glint in the menu bar before launching it. Turn the setting back off if you prefer.</span></label>
+<label><input type="checkbox"><span><strong>Check capture and permission recovery</strong>Click Lumado in the Dock. If access is missing, choose Set up screen access. Turn on Lumado in the top list or drag its tile there if missing. You can also use +. Choose Screenshot. If macOS offers a choice, try declining once. Lumado should point to Settings. Allow Screen &amp; System Audio Recording for Lumado when ready and reopen it if asked. Drag over the sample. A floating preview should appear. Edit it, then change the sample above and click Recapture beside the title. Compare A and B. On this sample, redact one detail on v2. In Compare, check Copy v2 only and Copy both in Preview. The pair should still show that detail in v1.</span></label>
+<label><input type="checkbox"><span><strong>Check the menu, window and display</strong>Click the Lumado viewfinder in the menu bar. Use Window to select this browser window. Reopen Lumado and choose Screenshot, then click once for the full display. Try Annotate and drag over the sample. Choose Spotlight beneath the image, drag a box around the heading and another around the button. Both areas should stay bright. Undo once and check that the heading stays bright. Choose Select, click the box, change its color and width and check Undo and Redo. Look for missing or shifted pixels. Try Escape during a region selection. If a second display is connected, try it there too. Save a PNG and drag it onto the Lumado menu bar icon. When ready to replace your clipboard, copy an edit and choose File → New from Clipboard in Preview.</span></label>
+<label><input type="checkbox"><span><strong>Record 15 seconds with two pauses</strong>In the gear menu, use Request for any optional devices you plan to test. Choose Record in Lumado, select Video, System and Microphone, then Camera bubble if you want to test it. Start the sound check above. Restart the timer if permission prompts interrupt the test. Record the timer panel. Say a number or clap on camera during each five-second stretch. Pause and resume twice. Stop at 15 seconds on Lumado’s timer. Play it back. Check clicks against pulses, voice against lips, and both joins. The web timer keeps running while Lumado is paused.</span></label>
+<label><input type="checkbox"><span><strong>Check macOS login once</strong>Open the gear in Quick Capture and turn on Open at login. If prompted, approve Lumado in Login Items. Quit Lumado before your next normal restart to rule out macOS reopening your windows. After signing in, look for Lumado in the menu bar before launching it. Turn the setting back off if you prefer.</span></label>
 </div>
 <footer><div class="row"><h2 id="count">0 of 4 checked</h2><span>Checks reset on reload.</span></div>
 <p>Note which steps worked and where anything went wrong. Keep your recordings on your Mac. You can skip any permission you don’t want to grant.</p></footer>
@@ -75,7 +91,7 @@ function stop() {
   timer = null
   $('lamp').classList.remove('lit')
   $('run').textContent = 'Restart sound check'
-  $('status').textContent = 'Stopped. Replay the recording in Glint to compare the pulses and clicks.'
+  $('status').textContent = 'Stopped. Replay the recording in Lumado to compare the pulses and clicks.'
 }
 function tick() {
   const t = audio.currentTime - start
@@ -104,7 +120,7 @@ $('run').onclick = async () => {
     last = -1
     start = audio.currentTime
     $('run').textContent = 'Stop sound check'
-    $('status').textContent = 'Keep this page visible. Start your Glint recording now.'
+    $('status').textContent = 'Keep this page visible. Start your Lumado recording now.'
     tick()
   } catch { $('status').textContent = 'Sound unavailable. Open this file in a browser that supports Web Audio.' }
 }

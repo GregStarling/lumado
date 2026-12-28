@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuild the Apple silicon, self-contained Glint helper using Xcode.
+# Rebuild the Apple silicon, self-contained Lumado helper using Xcode.
 set -euo pipefail
 [[ $(uname -m) == arm64 ]] || { echo "Build on Apple silicon in a native terminal." >&2; exit 1; }
 export LC_ALL=C MACOSX_DEPLOYMENT_TARGET=15.0
@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 work="$PWD/.build/record-tools"
 mkdir -p "$work"
 cd "$work"
-jobs="${GLINT_JOBS:-4}"
+jobs="${LUMADO_JOBS:-4}"
 x264=b35605ace3ddf7c1a5d67a2eb553f034aef41d55
 fetch() {
   if [[ ! -f "$1" ]]; then
@@ -51,7 +51,7 @@ unpack pkg pkgconf-2.4.3.tar.xz
     cd ff
     # Avoid embedding the developer's local checkout name in -version.
     export PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PATH="$build/host/bin:$PATH"
-    ./configure --prefix=/opt/glint --enable-cross-compile --target-os=darwin --arch="$arch" \
+    ./configure --prefix=/opt/lumado --enable-cross-compile --target-os=darwin --arch="$arch" \
       --cc="clang -arch $arch" --pkg-config=pkgconf --pkg-config-flags=--static \
       --enable-static --disable-shared --disable-autodetect --disable-x86asm --disable-debug \
       --disable-doc --disable-ffprobe --disable-ffplay --disable-network --disable-everything \
@@ -69,4 +69,4 @@ mv "$build/arm64/ffmpeg" "$build/ffmpeg"
 codesign -s - --force "$build/ffmpeg"
 "$build/ffmpeg" -version
 mv "$build/ffmpeg" "$work/ffmpeg"
-echo "Install $work/ffmpeg at Glint.app/Contents/Helpers/ffmpeg"
+echo "Install $work/ffmpeg at Lumado.app/Contents/Helpers/ffmpeg"

@@ -2,7 +2,7 @@ import AppKit
 import Sparkle
 
 // Test-only executable. It runs in the disposable copy, never in the shipped
-// app. It links Glint's real library and artwork code, without the capture,
+// app. It links Lumado's real library and artwork code, without the capture,
 // hotkey, device, sharing, or login services.
 @main
 final class Install: NSObject, NSApplicationDelegate, SPUUserDriver {
@@ -27,10 +27,10 @@ final class Install: NSObject, NSApplicationDelegate, SPUUserDriver {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    guard let identifier = host.bundleIdentifier, identifier.hasPrefix("app.glint.qa."),
+    guard let identifier = host.bundleIdentifier, identifier.hasPrefix("app.lumado.qa."),
       let build = host.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
       ["1", "2"].contains(build),
-      let path = host.object(forInfoDictionaryKey: "GlintProbeDirectory") as? String,
+      let path = host.object(forInfoDictionaryKey: "LumadoProbeDirectory") as? String,
       let feed = host.object(forInfoDictionaryKey: "SUFeedURL") as? String,
       let url = URL(string: feed), url.host == "127.0.0.1", url.scheme == "http"
     else { exit(2) }
@@ -39,7 +39,7 @@ final class Install: NSObject, NSApplicationDelegate, SPUUserDriver {
     root = URL(fileURLWithPath: path, isDirectory: true)
     guard
       host.bundleURL.standardizedFileURL.path
-        == root.appendingPathComponent("old/Glint.app").standardizedFileURL.path,
+        == root.appendingPathComponent("old/Lumado.app").standardizedFileURL.path,
       (try? String(contentsOf: root.appendingPathComponent("identity"), encoding: .utf8))
         == identifier
     else { exit(2) }

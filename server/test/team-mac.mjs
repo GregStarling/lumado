@@ -21,10 +21,10 @@ try {
     cookie: setup.headers.get('set-cookie').split(';')[0], 'X-CSRF-Token': (await setup.json()).csrf,
   })
   assert.equal(invite.status, 201)
-  const child = spawn('swift', ['test', '-j', '4', '-Xswiftc', '-DGLINT_TEAM_FIXTURE',
+  const child = spawn('swift', ['test', '-j', '4', '-Xswiftc', '-DLUMADO_TEAM_FIXTURE',
     '--filter', 'TeamConnectionTests'], {
     cwd: '..', stdio: 'inherit',
-    env: { ...process.env, GLINT_TEAM_FIXTURE: (await invite.json()).invite_url },
+    env: { ...process.env, LUMADO_TEAM_FIXTURE: (await invite.json()).invite_url },
   })
   const [code] = await once(child, 'exit')
   assert.equal(code, 0)

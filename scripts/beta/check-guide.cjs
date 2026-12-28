@@ -9,7 +9,7 @@ const { pathToFileURL } = require('node:url')
 async function main() {
   const plist = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../Resources/Info.plist'), 'utf8')
   const build = plist.match(/<key>CFBundleVersion<\/key>\s*<string>(\d+)<\/string>/)[1]
-  const browser = await chromium.launch({ executablePath: process.env.GLINT_CHROMIUM })
+  const browser = await chromium.launch({ executablePath: process.env.LUMADO_CHROMIUM })
   try {
     for (const width of [320, 960, 1140]) {
       const page = await browser.newPage({ viewport: { width, height: 810 } })

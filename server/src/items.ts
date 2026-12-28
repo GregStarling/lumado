@@ -84,7 +84,7 @@ files.get('/media/:id/:version/:role', async (req, res) => {
   res.set({
     'Content-Type': asset.mime,
     'Content-Disposition':
-      (attachment ? 'attachment' : 'inline') + '; filename="glint-' + i.short_code + '.' + extension + '"',
+      (attachment ? 'attachment' : 'inline') + '; filename="lumado-' + i.short_code + '.' + extension + '"',
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'private, no-store',

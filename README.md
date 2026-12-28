@@ -1,16 +1,18 @@
-# Glint for Mac
+# Lumado for Mac
 
-Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
+Capture a region, mark it up and come back to it after a fix. Lumado keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**[Download Glint 1.0.0 for Mac](https://github.com/GregStarling/glint/releases/download/v1.0.0/Glint-1.0.0.dmg)** · macOS 15 or later · Apple silicon · [Release notes and checksum](https://github.com/GregStarling/glint/releases/tag/v1.0.0)
+**Lumado 1.0.1** runs on Apple silicon Macs with macOS 15 or later. The full Mac app is free. Optional sharing through your own server or storage provider may incur hosting costs.
 
-Quit any running copy of Glint. Open the disk image, drag **Glint** into **Applications** and open it from there. Choose **Set up screen access** to capture your screen, or try the sample in an empty library without granting permission. The **Glint Guide** folder on the disk image includes an offline walkthrough, sample pages and source code.
+[Releases and checksums](https://github.com/GregStarling/lumado/releases) include the original [Glint 1.0.0 disk image](https://github.com/GregStarling/lumado/releases/download/v1.0.0/Glint-1.0.0.dmg). If upgrading, quit Glint before opening Lumado. They share a library and preferences. Keep only one running at a time.
 
-Updates are manual. Download the latest signed disk image and replace the app in Applications while Glint is closed. Your local library is stored separately. See the [verification report](docs/verification.md) for test coverage and open checks.
+Quit any running copy of Lumado. Open the disk image, drag **Lumado** into **Applications** and open it from there. Choose **Set up screen access** to capture your screen, or try the sample in an empty library without granting permission. The **Lumado Guide** folder on the disk image includes an offline walkthrough, sample pages and source code.
+
+Updates are manual. Download the latest signed disk image and replace the app in Applications while Lumado is closed. Your local library is stored separately. See the [verification report](docs/verification.md) for test coverage and open checks.
 
 ## Quick Capture
 
-Open **Glint** from Applications or the Dock. While Glint is running, click the viewfinder in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Glint in Menu Bar**. The panel opens beneath the icon. To import a file, release it when the viewfinder highlights or drop it into Quick Capture. To keep Glint on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
+Open **Lumado** from Applications or the Dock. While Lumado is running, click the viewfinder in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Lumado in Menu Bar**. The panel opens beneath the icon. To import a file, release it when the viewfinder highlights or drop it into Quick Capture. To keep Lumado on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
 
 - **Screenshot** freezes the screen. Drag over part of it or click once to take that whole display. Right-click or press Escape to cancel. The floating preview lets you edit, copy, save, pin or share.
 - **Annotate** uses the same selection and opens the editor with the arrow ready. This skips the usual after-capture action.
@@ -18,28 +20,28 @@ Open **Glint** from Applications or the Dock. While Glint is running, click the 
 - **Window** offers a window chooser. **Full Screen** captures the display under the pointer immediately. **Paste** imports an image or file.
 - Search or open a recent capture, copy it, or share it. The link icon copies an existing shared link. Choose **Open library** for the full history and editor. Drop files on the panel or use **Import file**.
 
-For a larger target, drop images or videos on Glint’s Dock icon, even when the app is closed. Finder’s **Open With → Glint** also works for PNG, JPEG, HEIC, TIFF, WebP, GIF, MP4 and MOV files. Glint imports a local copy and leaves the original in place.
+For a larger target, drop images or videos on Lumado’s Dock icon, even when the app is closed. Finder’s **Open With → Lumado** also works for PNG, JPEG, HEIC, TIFF, WebP, GIF, MP4 and MOV files. Lumado imports a local copy and leaves the original in place.
 
 ### Scrolling screenshots
 
 1. Open **Scroll** in Quick Capture or **Scrolling screenshot** in the library. **Scrolling Screenshot** is also in the Capture and Dock menus.
 2. Drag around the visible scrolling content on one display, leaving out the browser toolbar, sticky headers, video and animated sidebars. Wait until the small progress panel appears.
-3. Scroll down manually by less than half a window at a time. Pause for the height to grow. Glint checks the overlap and ignores repeats. If the panel warns you, slowly scroll back up until it finds a match. Identical rows and changing content can prevent a reliable join.
+3. Scroll down manually by less than half a window at a time. Pause for the height to grow. Lumado checks the overlap and ignores repeats. If the panel warns you, slowly scroll back up until it finds a match. Identical rows and changing content can prevent a reliable join.
 4. Choose **Finish** to open one editable PNG, **Keep last match** to save the part matched so far, or **Cancel** to discard it. Each result is limited to 24,000 pixels in height or 36 megapixels, whichever comes first. The recorder and scroll panel are separate tools.
 
 Open [the offline sample page](docs/scroll-check.html) in a browser to check all six section numbers. All contact details on it are fictional.
 
 ### Set up access
 
-1. Click **Set up screen access** at the bottom of Quick Capture. You can also use **Settings → Screen Recording → Set up…**. Glint opens the [Screen & System Audio Recording pane](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac) and keeps a small guide in front.
-2. If Glint is listed in the top section, turn it on. Otherwise drag the Glint tile from the guide into that list. You can also use **+** and choose the installed Glint app. Approve the change and choose **Quit & Reopen** if macOS asks. A local ad hoc rebuild or move can require approval again. If Glint is already switched on and still reports missing access after reopening, remove the old Glint entry with **−** and drag this copy back into the list.
+1. Click **Set up screen access** at the bottom of Quick Capture. You can also use **Settings → Screen Recording → Set up…**. Lumado opens the [Screen & System Audio Recording pane](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac) and keeps a small guide in front.
+2. If Lumado is listed in the top section, turn it on. Otherwise drag the Lumado tile from the guide into that list. You can also use **+** and choose the installed Lumado app. Approve the change and choose **Quit & Reopen** if macOS asks. A local ad hoc rebuild or move can require approval again. If Lumado is already switched on and still reports missing access after reopening, remove the old Lumado entry with **−** and drag this copy back into the list.
 3. **Microphone** and **Camera** are optional. Select **Request** beside either device to bring up its own macOS prompt without starting a recording. After a decision, use **Settings…** to review it. Close the guide with **Done**. The Quick Capture gear also contains **Open at login**.
 
 ### Spotlight
 
 Open an image or choose **Annotate**. Select **Spotlight** in the toolbar under the image. Drag around what you want people to see. The selected area stays bright, with a pink outline, and the rest darkens. Draw more boxes to keep several areas bright. Choose a different border color or stroke width before drawing. The separate highlighter still adds a translucent color over a selection.
 
-Use **Select** to move a box or resize it from its top-right handle. While the box is selected, change the color or pixel width in the toolbar to restyle just that box. Drawing defaults stay the same. Undo and redo work like other annotations. Glint keeps the boxes editable locally and includes the effect when you copy, save or share. The dimmed area remains readable. Use **Redact** for sensitive information.
+Use **Select** to move a box or resize it from its top-right handle. While the box is selected, change the color or pixel width in the toolbar to restyle just that box. Drawing defaults stay the same. Undo and redo work like other annotations. Lumado keeps the boxes editable locally and includes the effect when you copy, save or share. The dimmed area remains readable. Use **Redact** for sensitive information.
 
 ## Build and open
 
@@ -47,12 +49,12 @@ Use an Apple silicon Mac with full Xcode selected, the macOS 26 or later SDK, de
 
 ```sh
 ./scripts/build-app.sh
-open -R .build/Glint.app
+open -R .build/Lumado.app
 ```
 
 The second command reveals the app in Finder. Move it to Applications before opening it for everyday use. Quit any earlier copy first.
 
-The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources or binaries as appropriate. It compiles the media helper, builds the app for Apple silicon only, applies an ad hoc signature, verifies the bundle, renders synthetic sample windows and creates `.build/Glint.zip`. Keep the checkout in a directory without spaces for the native dependency build. For a quick development build use `swift build`. Run the packaged app for permissions, recording and login item checks. A development build without a prepared Sparkle framework omits the updater.
+The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources or binaries as appropriate. It compiles the media helper, builds the app for Apple silicon only, applies an ad hoc signature, verifies the bundle, renders synthetic sample windows and creates `.build/Lumado.zip`. Keep the checkout in a directory without spaces for the native dependency build. For a quick development build use `swift build`. Run the packaged app for permissions, recording and login item checks. A development build without a prepared Sparkle framework omits the updater.
 
 ### Editing a capture
 
@@ -63,13 +65,13 @@ The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources o
 
 ### Review details before sharing
 
-Glint scans each image locally for possible email addresses, phone numbers, card numbers and IPv4 addresses. Open **Review privacy** or the suggestion count below the canvas. Each numbered box can be toggled. **Redact selected** adds solid blocks as one undoable edit. Use manual **Redact** for anything missed. Check the before and after versions separately.
+Lumado scans each image locally for possible email addresses, phone numbers, card numbers and IPv4 addresses. Open **Review privacy** or the suggestion count below the canvas. Each numbered box can be toggled. **Redact selected** adds solid blocks as one undoable edit. Use manual **Redact** for anything missed. Check the before and after versions separately.
 
 OCR can miss details or suggest the wrong area. Spotlight, blur and pixelation are visual effects. The original, including its sensitive content, remains in your local library until you delete the version. Earlier exports and links are independent.
 
 ### Optional shortcuts
 
-Closing the windows leaves Glint running in the Dock and menu bar. Right-click the Dock icon for capture actions or choose **Quit Glint** from the app menu to exit.
+Closing the windows leaves Lumado running in the Dock and menu bar. Right-click the Dock icon for capture actions or choose **Quit Lumado** from the app menu to exit.
 
 | Default shortcut | Action |
 | --- | --- |
@@ -78,7 +80,7 @@ Closing the windows leaves Glint running in the Dock and menu bar. Right-click t
 | ⌥⇧⌘3 | Capture the display under the pointer |
 | ⌥⇧⌘R | Recording controls |
 | ⌥⇧⌘G | Library |
-| ⌘O / ⌘V / ⌘F | Import, paste or search in Glint |
+| ⌘O / ⌘V / ⌘F | Import, paste or search in Lumado |
 
 With the screenshot or recording area picker open, press an arrow key to start with a centered region. Arrows move the region, Shift and arrows resize it, and Option changes the step to ten points. Return confirms and Escape cancels. On the markup canvas use the left and right bracket keys to select annotations. Move them with arrows, or Option and arrows for ten pixels.
 
@@ -101,7 +103,7 @@ Run `swift test` for desktop tests. A full Homebrew FFmpeg is used to generate s
 ./scripts/check.sh
 ```
 
-On a Mac, run <code>(cd server && npm run build && node test/team-mac.mjs)</code> for an isolated invitation-to-viewer test. The default run uses local disk and disposable PostgreSQL. With a local RustFS executable you can also run `(cd server && GLINT_RUSTFS=/absolute/path/to/rustfs npm run integrated)` to create disposable S3 and API fixtures automatically. Run `python3 scripts/check-updater.py --install` after packaging to exercise the Sparkle installer on a disposable test host. To exercise S3 and the desktop loopback client, follow the fixture setup in [server verification](server/README.md#verification) and [desktop verification](docs/sharing.md#verification). Supply all four GLINT_TEST variables together when using the combined script. Use only local test credentials. Set GLINT_CHROMIUM to a compatible local headless Chromium executable to reuse an existing browser.
+On a Mac, run <code>(cd server && npm run build && node test/team-mac.mjs)</code> for an isolated invitation-to-viewer test. The default run uses local disk and disposable PostgreSQL. With a local RustFS executable you can also run `(cd server && LUMADO_RUSTFS=/absolute/path/to/rustfs npm run integrated)` to create disposable S3 and API fixtures automatically. Run `python3 scripts/check-updater.py --install` after packaging to exercise the Sparkle installer on a disposable test host. To exercise S3 and the desktop loopback client, follow the fixture setup in [server verification](server/README.md#verification) and [desktop verification](docs/sharing.md#verification). Supply all four LUMADO_TEST variables together when using the combined script. Use only local test credentials. Set LUMADO_CHROMIUM to a compatible local headless Chromium executable to reuse an existing browser.
 
 See [verification and release checks](docs/verification.md), [signed update testing](docs/update-verification.md) and the [original system specification](SPEC.md).
 

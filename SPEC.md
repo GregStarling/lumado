@@ -1,12 +1,12 @@
-# Glint — System Specification (`v0.1`)
+# Lumado — System Specification (`v0.1`)
 
-**Document type:** Implementation specification for a from-scratch, open-source build of Glint — a local-first screen capture, annotation, recording, and optional self-hosted sharing product.  
+**Document type:** Implementation specification for a from-scratch, open-source build of Lumado — a local-first screen capture, annotation, recording, and optional self-hosted sharing product.
 **Target release:** `v0.1`  
 **Status:** Original design baseline. The local beta implements this plan with the amendments below. See [verification](docs/verification.md) for open acceptance checks.
 
 ### Implementation amendments
 
-- The Mac target uses SwiftPM and AppKit with SwiftUI windows. The source lives in `Sources/Glint`. A small Carbon wrapper isolates system shortcut registration. Editable artwork uses normalized, bottom-left coordinates. The library keeps editable versions and on-device OCR results. The independent sharing queue uses its own WAL database so retries can continue after local edits.
+- The Mac target uses SwiftPM and AppKit with SwiftUI windows. The source lives in `Sources/Lumado`. A small Carbon wrapper isolates system shortcut registration. Editable artwork uses normalized, bottom-left coordinates. The library keeps editable versions and on-device OCR results. The independent sharing queue uses its own WAL database so retries can continue after local edits.
 - A region belongs to one display. Full-display capture follows the pointer. Recapture creates a new version. Uploading it requires an explicit share action. A temporary export carries only the flattened image. Opaque redaction is a separate tool from blur and pixelation.
 - Segmented SCRecordingOutput files support pause and recovery. A camera panel is composed by the window server. Trimming re-encodes to a separate local version. See [recording notes](docs/recording.md).
 - The Node, Express, PostgreSQL and TypeScript viewer live together under `server`. See [server API notes](server/README.md#data-and-api-notes) for additive fields, revision polling and isolation. Failed replacements keep the preceding version live. The server row for each comment identifies the media version. Client and browser default to private links.
@@ -21,7 +21,7 @@
 
 ## 1. Product Overview & Principles
 
-Glint is an **open-source, local-first screen capture, annotation, and recording tool** designed to cost the project maintainer **\$0 in ongoing cloud hosting** (only optional website/GitHub hosting and \$99/year Apple Developer Program for signed/notarized macOS downloads; building from GitHub source is \$0).
+Lumado is an **open-source, local-first screen capture, annotation, and recording tool** designed to cost the project maintainer **\$0 in ongoing cloud hosting** (only optional website/GitHub hosting and \$99/year Apple Developer Program for signed/notarized macOS downloads; building from GitHub source is \$0).
 
 ### 1.1 Three Operating Modes
 1. **Mode 1 — Local-Only (Default, 100% Offline):**
@@ -29,9 +29,9 @@ Glint is an **open-source, local-first screen capture, annotation, and recording
    - Requires no account, no server, and no internet connection.
 2. **Mode 2 — BYO Object Storage (Serverless Sharing):**
    - `Capture → Annotate → Direct S3/R2/MinIO Upload → Copy Public URL`
-   - User configures their own S3-compatible bucket and optional public CDN URL. No Glint server required.
-3. **Mode 3 — Self-Hosted Glint Server (Full Sharing):**
-   - `Capture → Annotate → Upload to User's Docker Glint Server → Copy Short Link → View / Comment / Track`
+   - User configures their own S3-compatible bucket and optional public CDN URL. No Lumado server required.
+3. **Mode 3 — Self-Hosted Lumado Server (Full Sharing):**
+   - `Capture → Annotate → Upload to User's Docker Lumado Server → Copy Short Link → View / Comment / Track`
    - Adds short links, web viewer, password/expiration controls, threaded comments, and basic bot-filtered view analytics.
 
 ### 1.2 License & Distribution **[SETTLED]**
@@ -53,8 +53,8 @@ Glint is an **open-source, local-first screen capture, annotation, and recording
   - Annotation editor: select/move/resize, arrow, line, rectangle, ellipse, freehand pen, highlighter, text, **destructive blur/pixelate**, crop, step numbering (`1, 2, 3`), color/stroke pickers, undo/redo.
   - Local SQLite (WAL) capture history, thumbnails, search, re-open in editor, and durable offline upload/retry queue.
   - Menu-bar app, customizable global hotkeys, launch-at-login (`SMAppService`), macOS permission onboarding (Screen Recording, Mic, Camera), Sparkle auto-updates, and Keychain credential storage.
-  - Export targets: Local-Only (Mode 1), BYO S3/R2 (Mode 2), and Self-Hosted Glint Server (Mode 3).
-- **Self-Hosted Glint Server (`TypeScript`, Docker):**
+  - Export targets: Local-Only (Mode 1), BYO S3/R2 (Mode 2), and Self-Hosted Lumado Server (Mode 3).
+- **Self-Hosted Lumado Server (`TypeScript`, Docker):**
   - Modular monolith HTTP API (`/api/v1`) + async background worker tier + Web UI in one TypeScript codebase.
   - PostgreSQL for relational state + durable job queue (`SELECT ... FOR UPDATE SKIP LOCKED`) — zero Redis/Kafka/Elasticsearch required.
   - Pluggable storage driver: **Local Filesystem** (single-container solo self-hosting) OR **S3-Compatible Object Storage** (MinIO, AWS S3, Cloudflare R2, Backblaze B2).
@@ -94,7 +94,7 @@ Glint is an **open-source, local-first screen capture, annotation, and recording
   macOS Clipboard           Multipart Upload                  │
                                                               ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│          SELF-HOSTED GLINT SERVER (TypeScript, AGPLv3, Docker)          │
+│          SELF-HOSTED LUMADO SERVER (TypeScript, AGPLv3, Docker)          │
 │                                                                         │
 │  ┌───────────────────────────────────────────────────────────────────┐  │
 │  │               MODULAR MONOLITH (REST API + Web UI)                │  │
@@ -117,8 +117,8 @@ Glint is an **open-source, local-first screen capture, annotation, and recording
 
 ### Runtime & Deployment **[SETTLED / PROPOSAL]**
 - **Stack:** TypeScript across API server, background worker, and web frontend. **[OPEN]** Specific runtime (Node.js 22 LTS vs. Bun) and HTTP/UI frameworks (e.g., Fastify/Hono + React/Vite + Drizzle/Prisma).
-- **Solo Docker Compose:** `glint-app` (API + Web + optional in-process worker) + `postgres` + local disk volume (`STORAGE_DRIVER=local`).
-- **Scalable Docker Compose:** `glint-web`, `glint-worker` (horizontally scalable), `postgres`, and external S3/R2 or `minio` (`STORAGE_DRIVER=s3`).
+- **Solo Docker Compose:** `lumado-app` (API + Web + optional in-process worker) + `postgres` + local disk volume (`STORAGE_DRIVER=local`).
+- **Scalable Docker Compose:** `lumado-web`, `lumado-worker` (horizontally scalable), `postgres`, and external S3/R2 or `minio` (`STORAGE_DRIVER=s3`).
 
 ---
 
@@ -147,7 +147,7 @@ Glint is an **open-source, local-first screen capture, annotation, and recording
      `fps=15,scale=<maxWidth>:-2:flags=lanczos,split[s0][s1];[s0]palettegen=reserve_transparent=1[p];[s1][p]paletteuse=dither=bayer`
   3. **[PROPOSAL]** Default duration cap: `60s`; user-configurable FPS (`10`/`15`/`20`) and max width (`800`/`1280`/`original`).
 - **Bundled GPL FFmpeg:**
-  - Apple silicon (`arm64`) static binary built with `--enable-gpl --enable-libx264`, placed at `Glint.app/Contents/Helpers/ffmpeg`.
+  - Apple silicon (`arm64`) static binary built with `--enable-gpl --enable-libx264`, placed at `Lumado.app/Contents/Helpers/ffmpeg`.
   - Repository includes exact reproducible FFmpeg build script, configure flags, and `COPYING.GPLv3`.
   - Track spawned subprocess PIDs directly and terminate cleanly on cancel/quit (never `killall`).
 
@@ -169,7 +169,7 @@ Glint is an **open-source, local-first screen capture, annotation, and recording
 
 ## 5. Mode 2 — BYO Object Storage (Serverless Sharing)
 
-- **Configuration:** Endpoint URL, Region, Bucket Name, Access Key ID, Secret Access Key (macOS Keychain), Key Prefix (default `glint/{yyyy}/{mm}/`), Public Base URL (e.g., `https://cdn.example.com`), optional `public-read` ACL toggle.
+- **Configuration:** Endpoint URL, Region, Bucket Name, Access Key ID, Secret Access Key (macOS Keychain), Key Prefix (default `lumado/{yyyy}/{mm}/`), Public Base URL (e.g., `https://cdn.example.com`), optional `public-read` ACL toggle.
 - **Upload Flow:**
   1. Generate a 10-character base62 key (`<prefix><code10>.<ext>`).
   2. Upload directly via S3 SigV4 `PutObject` (`< 5 MiB`) or S3 Multipart Upload (`>= 5 MiB`, `5 MiB` parts).
@@ -178,13 +178,13 @@ Glint is an **open-source, local-first screen capture, annotation, and recording
 
 ---
 
-## 6. Mode 3 — Self-Hosted Glint Server Specification
+## 6. Mode 3 — Self-Hosted Lumado Server Specification
 
 ### 6.1 Configuration Environment Variables
 - **Required on boot (refuse to start if missing):**
   - `DATABASE_URL` — PostgreSQL connection string.
   - `APP_SECRET` — ≥32-byte random secret for cookie/token signing and IP-hash salting.
-  - `APP_ORIGIN` — Public web/API origin (e.g., `https://glint.example.com`).
+  - `APP_ORIGIN` — Public web/API origin (e.g., `https://lumado.example.com`).
   - `CONTENT_ORIGIN` — Isolated origin for serving raw user uploads/media (e.g., `https://files.example.com`).
 - **Storage & Limits:**
   - `STORAGE_DRIVER` — `local` or `s3` (default `local`).
@@ -425,7 +425,7 @@ CREATE INDEX idx_jobs_poll ON jobs(run_after) WHERE state = 'queued';
 - `POST /api/v1/auth/logout` → clears session cookie (`204`)
 - `POST /api/v1/auth/invites` *(admin only)* `{ "email_hint": "teammate@example.com", "expires_in_hours": 168 }` → `201`:
   ```json
-  { "invite_id": "01J...", "invite_url": "https://glint.example.com/register?invite=inv_...", "expires_at": "2026-12-24T19:00:00Z" }
+  { "invite_id": "01J...", "invite_url": "https://lumado.example.com/register?invite=inv_...", "expires_at": "2026-12-24T19:00:00Z" }
   ```
 - `POST /api/v1/auth/register` `{ "email", "display_name", "password", "invite_token": "inv_..." }` → `201 Created` (`invite_token` required whenever `ALLOW_SIGNUP=false`)
 - `POST /api/v1/auth/tokens` `{ "name": "Greg MacBook Pro" }` → `201` `{ "id", "token": "glt_...", "prefix": "glt_9a2f" }` *(raw token shown once)*
@@ -462,7 +462,7 @@ CREATE INDEX idx_jobs_poll ON jobs(run_after) WHERE state = 'queued';
     "item": {
       "id": "01J...",
       "short_code": "aB3x9Kq2Lm",
-      "share_url": "https://glint.example.com/aB3x9Kq2Lm",
+      "share_url": "https://lumado.example.com/aB3x9Kq2Lm",
       "type": "video",
       "title": "Onboarding bug",
       "status": "processing",
@@ -512,7 +512,7 @@ CREATE INDEX idx_jobs_poll ON jobs(run_after) WHERE state = 'queued';
 2. **Destructive Blur Proof:** Inspecting the exported PNG bytes after blurring sensitive text confirms original pixel values are permanently replaced.
 3. **Screen & GIF Recording:** Recording a 15s clip with system audio + mic (and optional webcam PiP + pause/resume) via `SCRecordingOutput` produces an in-sync H.264/AAC MP4; recording a 5s GIF via bundled static GPL `ffmpeg` produces a valid animated GIF with zero orphaned `ffmpeg` processes on finish or cancel.
 4. **Permissions & Offline Durability:** Revoking Screen Recording permission shows an actionable macOS System Settings prompt; launch-at-login persists across reboot; an upload initiated offline survives app quit/relaunch via SQLite WAL and completes once online without duplicating the server item.
-5. **BYO S3/R2 Mode:** Configuring an S3/R2/MinIO bucket uploads a screenshot directly via SigV4 and copies the working public URL to clipboard with zero Glint server running.
+5. **BYO S3/R2 Mode:** Configuring an S3/R2/MinIO bucket uploads a screenshot directly via SigV4 and copies the working public URL to clipboard with zero Lumado server running.
 6. **Self-Hosted Setup & Invite Flow:** `docker compose up` starts cleanly with `STORAGE_DRIVER=local` or `s3`; visiting `/` prompts first-run admin setup, locks `/setup` afterward, blocks uninvited public signups by default, and allows registering via an admin-generated single-use invite link.
 7. **Resumable Upload & Integrity:** Uploading a `> 15 MiB` video survives an interrupted transfer, resumes missing parts via `GET /api/v1/uploads/{id}`, rejects a bad SHA-256 with `422`, and finishes processing with a valid poster and playable MP4.
 8. **Security Isolation:** Uploading an `.svg` or `.html` with `<script>alert(1)</script>` cannot execute script in `APP_ORIGIN`; password links block unauthenticated media and omit OG previews; expired links return `410`; deleted items return `404` and tombstone `short_code`; uploading `v2` preserves `short_code`.
@@ -526,4 +526,4 @@ CREATE INDEX idx_jobs_poll ON jobs(run_after) WHERE state = 'queued';
 These don't block the spec and can be chosen at project-scaffold time:
 1. **TypeScript runtime & frameworks:** Node.js 22 LTS vs. Bun; Fastify vs. Hono; Drizzle vs. Prisma; React + Vite vs. Next.js for the Web UI.
 2. **macOS global hotkey library:** Lightweight Swift `CGEventTap` / modern hotkey wrapper (no legacy `Carbon` dependency if avoidable, or isolated minimal wrapper if needed for sandbox-free global registration).
-3. **Repository layout:** Single monorepo (`apps/macos`, `apps/server`, `apps/web`, `packages/shared`, `scripts/build-ffmpeg.sh`) vs. split desktop/server repos. *(Proposal: single monorepo so anyone can inspect, build, and issue-track Glint in one place.)*
+3. **Repository layout:** Single monorepo (`apps/macos`, `apps/server`, `apps/web`, `packages/shared`, `scripts/build-ffmpeg.sh`) vs. split desktop/server repos. *(Proposal: single monorepo so anyone can inspect, build, and issue-track Lumado in one place.)*

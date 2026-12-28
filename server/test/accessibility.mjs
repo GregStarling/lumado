@@ -8,8 +8,8 @@ import { fixture } from './fixture.mjs'
 const demo = await fixture()
 let browser
 try {
-  browser = await chromium.launch({ executablePath: process.env.GLINT_CHROMIUM })
-  const page = await browser.newPage({ userAgent: 'GlintAccessibilityTest/1.0' })
+  browser = await chromium.launch({ executablePath: process.env.LUMADO_CHROMIUM })
+  const page = await browser.newPage({ userAgent: 'LumadoAccessibilityTest/1.0' })
   page.setDefaultTimeout(5000)
   await page.addInitScript({ content: axe.source })
   const desktop = { width: 1290, height: 890 },
@@ -88,7 +88,7 @@ try {
     }
   }
   await page.goto(demo.origin)
-  await shown('Set up Glint')
+  await shown('Set up Lumado')
   await scan('First run')
   await type(label('Display name'), 'Fixture User')
   await type(label('Email'), 'keyboard@example.com')

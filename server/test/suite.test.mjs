@@ -11,7 +11,7 @@ test('cancelled setup cannot start the suite', async () => {
 })
 
 test('cancellation stops nested test workers before returning', { timeout: 10000 }, async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'glint-worker-'))
+  const root = await mkdtemp(join(tmpdir(), 'lumado-worker-'))
   const controller = new AbortController()
   const { signal } = controller
   const marker = join(root, 'worker')

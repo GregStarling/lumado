@@ -2,7 +2,7 @@
 # Enforce the support policy on the packaged app, including embedded tools and XPC services.
 set -euo pipefail
 root="${1:?Pass the path to the packaged .app}/Contents"
-for file in "$root/MacOS/Glint" "$root/Helpers/ffmpeg" "$root/Frameworks/Sparkle.framework/Sparkle"; do
+for file in "$root/MacOS/Lumado" "$root/Helpers/ffmpeg" "$root/Frameworks/Sparkle.framework/Sparkle"; do
   [[ -f "$file" && -x "$file" ]] || { echo "Missing executable: $file" >&2; exit 1; }
   [[ $(lipo "$file" -archs) == arm64 ]] || { echo "Expected arm64 only in $file" >&2; exit 1; }
 done

@@ -7,10 +7,10 @@ guard AXIsProcessTrusted() else {
   fputs("Run from a host that already has Accessibility access.\n", stderr)
   exit(1)
 }
-let path = CommandLine.arguments.dropFirst().first ?? ".build/Glint.app"
+let path = CommandLine.arguments.dropFirst().first ?? ".build/Lumado.app"
 guard let bundle = Bundle(path: path), let executable = bundle.executableURL,
   bundle.bundleIdentifier == "app.glint.desktop",
-  bundle.object(forInfoDictionaryKey: "GlintIsolatedFixtures") as? Bool == true
+  bundle.object(forInfoDictionaryKey: "LumadoIsolatedFixtures") as? Bool == true
 else {
   fputs("Rebuild the app first. This bundle lacks isolated fixtures.\n", stderr)
   exit(1)
@@ -72,7 +72,7 @@ func check(_ required: [String], absent: [String] = [], press label: String? = n
     }
     if !child.isRunning || Date().timeIntervalSince(start) > 4 {
       print("Missing", missing, "unexpected", unexpected, "in", current.keys.sorted())
-      throw NSError(domain: "Unexpected Glint accessibility tree", code: 2)
+      throw NSError(domain: "Unexpected Lumado accessibility tree", code: 2)
     }
     Thread.sleep(forTimeInterval: 0.1)
   }
@@ -80,7 +80,7 @@ func check(_ required: [String], absent: [String] = [], press label: String? = n
 do {
   try check([
     "Set up screen access", "Open System Settings", "Request Microphone", "Request Camera",
-    "Drag Glint into Screen & System Audio Recording",
+    "Drag Lumado into Screen & System Audio Recording",
   ])
   try check([
     "Screenshot", "Annotate", "Record", "GIF", "Window", "Full Screen", "Scroll", "More",

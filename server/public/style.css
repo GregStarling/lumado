@@ -5,33 +5,33 @@
     'Segoe UI',
     system-ui,
     sans-serif;
-  --bg: #f7f8f7;
+  --bg: #f6f7fa;
   --paper: #fff;
-  --ink: #192b30;
-  --sub: #566568;
-  --line: #dce3e1;
-  --control-line: #81918f;
-  --accent: #006c61;
-  --soft: #dff4ee;
-  --wash: #ebefed;
-  --danger: #a32936;
+  --ink: #141923;
+  --sub: #505b6d;
+  --line: #dde2ec;
+  --control-line: #818da1;
+  --accent: #1d4ed8;
+  --soft: #e8effe;
+  --wash: #edf0f7;
+  --danger: #a61f2c;
   --danger-soft: #fdecee;
   scrollbar-color: var(--line) transparent;
   scrollbar-width: thin;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #141b20;
-    --paper: #1b252c;
-    --ink: #edf5f4;
-    --sub: #b3c2c4;
-    --line: #344349;
-    --control-line: #70858a;
-    --accent: #80dfcb;
-    --soft: #143f39;
-    --wash: #26343b;
-    --danger: #ff9fa2;
-    --danger-soft: #3f1d22;
+    --bg: #11141b;
+    --paper: #181d27;
+    --ink: #eef2f9;
+    --sub: #aeb8ca;
+    --line: #2c3547;
+    --control-line: #6d7a91;
+    --accent: #7aa7ff;
+    --soft: #192948;
+    --wash: #222938;
+    --danger: #ff9aa2;
+    --danger-soft: #401c22;
   }
 }
 * {
@@ -229,12 +229,12 @@ button[aria-disabled='true'] {
   cursor: wait;
 }
 .primary {
-  background: #006c61;
+  background: #1d4ed8;
   color: white;
   border-color: transparent;
 }
 .primary:hover {
-  background: #005047;
+  background: #173fb0;
 }
 .danger {
   color: var(--danger);

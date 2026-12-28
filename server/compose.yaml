@@ -1,3 +1,4 @@
+# Preserve the project, service and database names for existing volumes and deployments.
 name: glint
 services:
   postgres:
@@ -31,7 +32,7 @@ services:
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
       ALLOW_ANONYMOUS_COMMENTS: ${ALLOW_ANONYMOUS_COMMENTS:-false}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-524288000}
-      ROLE: ${GLINT_APP_ROLE:-all}
+      ROLE: ${LUMADO_APP_ROLE:-${GLINT_APP_ROLE:-all}}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-}
     depends_on:
       postgres:

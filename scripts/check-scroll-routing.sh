@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp Package.swift "$tmp/"
 ditto Sources "$tmp/Sources"
-mkdir -p "$tmp/Tests/GlintTests"
-cp scripts/scroll-test/Catalog.swift "$tmp/Sources/Glint/"
-cp scripts/scroll-test/RouteTests.swift "$tmp/Tests/GlintTests/"
+mkdir -p "$tmp/Tests/LumadoTests"
+cp scripts/scroll-test/Catalog.swift "$tmp/Sources/Lumado/"
+cp scripts/scroll-test/RouteTests.swift "$tmp/Tests/LumadoTests/"
 swift test --package-path "$tmp" -j 4 --filter RouteTests

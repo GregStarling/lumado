@@ -1,4 +1,4 @@
-// Start and discard a local object store and Glint service for scripts/check.sh.
+// Start and discard a local object store and Lumado service for scripts/check.sh.
 // Run from server. No external accounts or existing buckets are used.
 import { CreateBucketCommand, PutBucketPolicyCommand, S3Client } from '@aws-sdk/client-s3'
 import { spawn } from 'node:child_process'
@@ -50,15 +50,15 @@ async function localAccount(origin) {
   return token.data.token
 }
 
-if (!process.env.GLINT_RUSTFS) throw Error('Set GLINT_RUSTFS to a local RustFS executable')
-const binary = resolve(process.env.GLINT_RUSTFS)
+if (!process.env.LUMADO_RUSTFS) throw Error('Set LUMADO_RUSTFS to a local RustFS executable')
+const binary = resolve(process.env.LUMADO_RUSTFS)
 await access(binary)
 const address = '127.0.0.1:' + (await port())
 const accessKeyId = randomBytes(10).toString('hex')
 const secretAccessKey = randomBytes(18).toString('hex')
 const endpoint = 'http://' + address
 const bucket = (name) => 'http://' + accessKeyId + ':' + secretAccessKey + '@' + address + '/' + name
-const scratch = await mkdtemp(join(tmpdir(), 'glint-disposable-'))
+const scratch = await mkdtemp(join(tmpdir(), 'lumado-disposable-'))
 const data = join(scratch, 'objects')
 await mkdir(data)
 const storage = spawn(binary, ['server', '--address', address, data], {
@@ -126,7 +126,7 @@ try {
     }),
   )
   client.destroy()
-  process.env.GLINT_TEST_S3 = bucket('server-test')
+  process.env.LUMADO_TEST_S3 = bucket('server-test')
   signal.throwIfAborted()
   instance = await fixture({ s3: true })
   signal.throwIfAborted()
@@ -136,10 +136,10 @@ try {
     [],
     {
       ...process.env,
-      GLINT_TEST_PUBLIC_S3: bucket('public-test'),
-      GLINT_TEST_S3: bucket('api-test'),
-      GLINT_TEST_SERVER_PORT: new URL(instance.origin).port,
-      GLINT_TEST_FIXTURE_TOKEN: token,
+      LUMADO_TEST_PUBLIC_S3: bucket('public-test'),
+      LUMADO_TEST_S3: bucket('api-test'),
+      LUMADO_TEST_SERVER_PORT: new URL(instance.origin).port,
+      LUMADO_TEST_FIXTURE_TOKEN: token,
     },
     signal,
   )

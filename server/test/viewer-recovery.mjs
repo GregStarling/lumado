@@ -1,7 +1,7 @@
 import { chromium } from 'playwright'
 import sharp from 'sharp'
 import assert from 'node:assert/strict'
-const browser = await chromium.launch({ headless: true, executablePath: process.env.GLINT_CHROMIUM })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.LUMADO_CHROMIUM })
 const page = await browser.newPage()
 page.setDefaultTimeout(4000)
 let notes = [],
@@ -22,7 +22,7 @@ const item = (v) => ({
   id: 'synthetic',
   current_version: newVersion ? 3 : 2,
   version_no: v,
-  title: 'Glint fixture',
+  title: 'Lumado fixture',
   visibility: 'private',
   created_at: '2026-10-25',
   download_enabled: true,

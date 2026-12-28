@@ -1,0 +1,220 @@
+import SwiftUI
+import Vision
+
+struct Suggestion: Identifiable, Equatable {
+  let id = UUID()
+  let category: String
+  // Relative to the visible, already cropped raster, bottom-left.
+  let rect: CGRect
+  func mark(crop: CGRect, base: CGImage) -> Mark {
+    let pixels = crop.imagePixels(in: base)
+    let viewport = CGRect(
+      x: pixels.minX / CGFloat(base.width), y: 1 - pixels.maxY / CGFloat(base.height),
+      width: pixels.width / CGFloat(base.width), height: pixels.height / CGFloat(base.height))
+    return Mark(
+      kind: .redact,
+      points: [viewport.point(rect.origin), viewport.point(CGPoint(x: rect.maxX, y: rect.maxY))])
+  }
+}
+
+struct PrivacyScan {
+  var text = ""
+  var suggestions = [Suggestion]()
+  private static let patterns = [
+    ("Email", #"(?i)[\w.%+\-]+@\s*[\w.\-]+\.[a-z]{2,}"#),
+    (
+      "Phone",
+      #"(?<!\d[ -])(?<!\d)(?:\+?\d{1,3}[\s.\-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.\-]?\d{3,4}[\s.\-]?\d{4}(?![ -]?\d)"#
+    ),
+    ("Card number", #"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)"#),
+    ("IP address", #"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)"#),
+  ].map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
+
+  static func matches(_ text: String) -> [(String, Range<String.Index>)] {
+    patterns.flatMap { category, pattern in
+      pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+        match -> (String, Range<String.Index>)? in
+        guard let range = Range(match.range, in: text) else { return nil }
+        if category == "Card number" {
+          let digits = text[range].compactMap(\.wholeNumberValue)
+          let sum = digits.reversed().enumerated().reduce(0) { partial, pair in
+            let n = pair.element * (pair.offset % 2 == 0 ? 1 : 2)
+            return partial + (n > 9 ? n - 9 : n)
+          }
+          guard sum % 10 == 0, Set(digits).count > 1 else { return nil }
+        }
+        return (category, range)
+      }
+    }
+  }
+
+  static func read(_ image: CGImage) throws -> PrivacyScan {
+    // Vision downsizes large inputs. Keep scrolling pages legible. Each
+    // core band owns the lines whose centers land inside it. The overlap
+    // gives the recognizer context without indexing boundary text twice.
+    if image.height <= 1500 && image.width <= 2000 {
+      return try tile(image, view: unitSquare, core: unitSquare)
+    }
+    var result = PrivacyScan()
+    let h = CGFloat(image.height)
+    let w = CGFloat(image.width)
+    let bands = image.height > 1500 ? 1200 : image.height
+    let columns = image.width > 2000 ? 1300 : image.width
+    for first in stride(from: 0, to: image.height, by: bands) {
+      let last = min(first + bands, image.height)
+      let top = max(0, first - 140)
+      let bottom = min(last + 140, image.height)
+      for x in stride(from: 0, to: image.width, by: columns) {
+        try Task.checkCancellation()
+        let end = min(image.width, x + columns)
+        let left = max(0, x - 320)
+        let right = min(image.width, end + 320)
+        let rect = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+        guard let section = image.cropping(to: rect) else {
+          throw Problem("Couldn’t read the full page.")
+        }
+        let view = CGRect(
+          x: rect.minX / w, y: 1 - CGFloat(bottom) / h, width: rect.width / w,
+          height: rect.height / h)
+        let core = CGRect(
+          x: CGFloat(x - left) / rect.width, y: CGFloat(bottom - last) / rect.height,
+          width: CGFloat(end - x) / rect.width, height: CGFloat(last - first) / rect.height)
+        let band = try autoreleasepool { try tile(section, view: view, core: core) }
+        if !band.text.isEmpty {
+          if !result.text.isEmpty { result.text += "\n" }
+          result.text += band.text
+        }
+        result.suggestions += band.suggestions
+      }
+    }
+    return result
+  }
+  private static func tile(_ image: CGImage, view: CGRect, core: CGRect) throws -> PrivacyScan {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = true
+    try VNImageRequestHandler(cgImage: image).perform([request])
+    var scan = PrivacyScan()
+    for line in request.results ?? [] {
+      guard core.contains(CGPoint(x: line.boundingBox.midX, y: line.boundingBox.midY)),
+        let candidate = line.topCandidates(1).first
+      else { continue }
+      if !scan.text.isEmpty { scan.text += "\n" }
+      scan.text += candidate.string
+      for (category, range) in matches(candidate.string) {
+        let bounds = (try? candidate.boundingBox(for: range))?.boundingBox ?? line.boundingBox
+        let padding = max(3 / CGFloat(image.height), line.boundingBox.height * 0.26)
+        let rect = bounds.insetBy(
+          dx: -padding * CGFloat(image.height) / CGFloat(image.width), dy: -padding
+        )
+        .intersection(unitSquare)
+        if !rect.isEmpty {
+          let mapped = CGRect(
+            origin: view.point(rect.origin),
+            size: CGSize(width: view.width * rect.width, height: view.height * rect.height))
+          scan.suggestions.append(Suggestion(category: category, rect: mapped))
+        }
+      }
+    }
+    return scan
+  }
+}
+
+extension Studio {
+  var findings: [Suggestion] { selected.flatMap { scans[$0] } ?? [] }
+  var reviewLabel: String {
+    guard let id = selected else { return "Review privacy" }
+    if scans[id] == nil {
+      return indexingJobs[id] == nil ? "Retry privacy scan" : "Scanning locally…"
+    }
+    return findings.isEmpty
+      ? "Review privacy"
+      : "Review \(findings.count) possible private detail\(findings.count == 1 ? "" : "s")"
+  }
+  func review() {
+    guard let item = current, item.image, let preview else { return }
+    if scans[item.id] == nil && indexingJobs[item.id] == nil { index(item, preview) }
+    reviewing = true
+  }
+  func accept(_ selectedIDs: Set<UUID>) {
+    guard let item = current, let base else { return }
+    let chosen = findings.filter { selectedIDs.contains($0.id) }
+    guard !chosen.isEmpty else { return }
+    var art = item.art
+    art.marks += chosen.map { $0.mark(crop: item.art.crop, base: base) }
+    edit(art)
+    if current?.art == art {
+      reviewing = false
+      notify("Redacted \(chosen.count) — undo to restore")
+    }
+  }
+}
+
+struct PrivacyReview: View {
+  @ObservedObject var s: Studio
+  @State private var omitted = Set<UUID>()
+  var chosen: Set<UUID> { Set(s.findings.map(\.id)).subtracting(omitted) }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Check private details").font(.title2.bold())
+      Text("Scanned on this Mac. Check for missed details. Spotlight only dims the background. Use Redact to cover sensitive details with solid blocks.")
+        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      if let image = s.preview {
+        GeometryReader { g in
+          let frame = CGRect(origin: .zero, size: g.size).fit(
+            CGSize(width: image.width, height: image.height))
+          Image(decorative: image, scale: 1).resizable().scaledToFit().frame(
+            width: g.size.width, height: g.size.height)
+          ForEach(Array(s.findings.enumerated()), id: \.element.id) { i, hit in
+            let active = !omitted.contains(hit.id)
+            let rect = hit.rect
+            Button {
+              toggle(hit.id)
+            } label: {
+              Rectangle().fill(active ? Color.orange.opacity(0.36) : Color.clear)
+                .border(active ? Color.orange : .gray, width: 2)
+                .overlay(alignment: .topLeading) {
+                  Text("\(i+1)").font(.caption.bold()).padding(3).background(.black)
+                    .foregroundStyle(.white)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Toggle \(hit.category) \(i+1)")
+              .frame(width: rect.width * frame.width, height: rect.height * frame.height)
+              .position(
+                x: frame.minX + rect.midX * frame.width,
+                y: frame.minY + (1 - rect.midY) * frame.height)
+          }
+        }.frame(minHeight: 200, idealHeight: 290, maxHeight: 290)
+      }
+      if s.findings.isEmpty {
+        if let id = s.selected, s.scans[id] != nil {
+          Text("No matches found. Use Redact for anything you spot.")
+        } else if s.indexing {
+          Text("Scanning…")
+        } else {
+          Text("Scan unavailable. You can still use Redact manually.")
+        }
+      } else {
+        ScrollView {
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: 140))], alignment: .leading) {
+            ForEach(Array(s.findings.enumerated()), id: \.element.id) { i, hit in
+              Toggle(
+                "\(i+1)   \(hit.category)",
+                isOn: Binding(get: { !omitted.contains(hit.id) }, set: { _ in toggle(hit.id) }))
+            }
+          }
+        }.frame(height: 60)
+      }
+      HStack {
+        Button("Cancel") { s.reviewing = false }.keyboardShortcut(.cancelAction)
+        Button("Manual redaction") {
+          s.tool = .redact
+          s.reviewing = false
+        }
+        Spacer()
+        Button("Redact \(chosen.count) selected") { s.accept(chosen) }.disabled(chosen.isEmpty)
+          .buttonStyle(PrimaryAction())
+      }
+    }.padding(22).frame(width: 660).tint(.lumadoAccent)
+  }
+  func toggle(_ id: UUID) { if !omitted.insert(id).inserted { omitted.remove(id) } }
+}

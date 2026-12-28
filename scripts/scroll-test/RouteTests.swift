@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import Glint
+@testable import Lumado
 
 final class RouteTests: XCTestCase {
   @MainActor func testHiddenRingAtSelectionTimerAndFinish() async throws {

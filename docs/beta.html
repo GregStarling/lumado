@@ -3,25 +3,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Glint for Mac · Getting started</title>
+<title>Lumado for Mac · Getting started</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f6f8f7;color:#182f30;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#f8fafc;color:#0f172a;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 main{max-width:724px;padding:36px 24px 60px;margin:auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{padding-bottom:20px;border-bottom:1px solid #cddbd8}header strong{font-size:20px;display:flex;align-items:center;gap:9px}
-.tag,small,footer{font-size:13px;color:#465e60}h1,h2{letter-spacing:-.035em;line-height:1.14}h1{font-size:clamp(32px,5vw,43px);margin:34px 0 14px}h2{font-size:25px;margin:32px 0 8px}
+header{padding-bottom:20px;border-bottom:1px solid #cbd5e1}header strong{font-size:20px;display:flex;align-items:center;gap:9px}
+.tag,small,footer{font-size:13px;color:#475569}h1,h2{letter-spacing:-.035em;line-height:1.14}h1{font-size:clamp(32px,5vw,43px);margin:34px 0 14px}h2{font-size:25px;margin:32px 0 8px}
 p{margin:8px 0 14px}button,input,textarea,select{font:inherit;color:inherit;border:1px solid #b5cac6;background:white;padding:10px 13px;border-radius:10px;min-width:0}
-button{cursor:pointer;color:#075e59;font-weight:600}button.primary{color:#fff;background:#076960;border-color:#076960}button:hover{box-shadow:0 2px 6px #10372e26}
-:focus-visible{outline:3px solid #188079;outline-offset:3px}
+button{cursor:pointer;color:#1e40af;font-weight:600}button.primary{color:#fff;background:#1d4ed8;border-color:#1d4ed8}button:hover{box-shadow:0 2px 6px #10372e26}
+:focus-visible{outline:3px solid #1d4ed8;outline-offset:3px}
 label{display:block;margin-top:17px;font-weight:600}textarea,input,select{display:block;width:100%;margin:5px 0 0;font-weight:400;font-size:15px}textarea{resize:vertical}
-#card{margin:20px 0 12px;background:#073e42;color:white;padding:28px;border-radius:16px;position:relative;overflow:hidden}
+#card{margin:20px 0 12px;background:#10213a;color:white;padding:28px;border-radius:16px;position:relative;overflow:hidden}
 #card:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 96% 115%, transparent 0 97px,#6cdfbf55 98px 99px,transparent 100px 140px,#6cdfbf44 141px 142px,transparent 143px 185px,#6cdfbf33 186px 187px,transparent 188px)}
 #card>*{position:relative}#card strong{display:block;font:38px/1.2 Georgia,serif;letter-spacing:-.03em;margin:22px 0 8px}#card span{letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:600;color:#aaf6df}
 #card b{color:#fff;display:inline-block;margin-top:14px;font-weight:500;border-bottom:2px solid #78dabe}#card.changed{background:#3e3059}
-summary{font-weight:600;color:#075e59;cursor:pointer}details{padding:13px 0;border-bottom:1px solid #d0dcd9}li+li{margin-top:8px}
+summary{font-weight:600;color:#1e40af;cursor:pointer}details{padding:13px 0;border-bottom:1px solid #d0dcd9}li+li{margin-top:8px}
 section{margin-top:26px}.actions{justify-content:flex-start;margin-top:16px}.actions span{font-size:14px}
-footer{border-top:1px solid #cddbd8;margin-top:30px;padding-top:15px}#preview{background:#fff}
+footer{border-top:1px solid #cbd5e1;margin-top:30px;padding-top:15px}#preview{background:#fff}
 @media(max-width:420px){main{padding:22px 16px}#card{padding:20px}#card strong{font-size:32px}}
-dialog{color:inherit;border:0;border-radius:20px;padding:18px;width:min(650px,96vw);height:min(740px,96dvh);max-width:96vw;max-height:96dvh;background:#f6f8f7}
+dialog{color:inherit;border:0;border-radius:20px;padding:18px;width:min(650px,96vw);height:min(740px,96dvh);max-width:96vw;max-height:96dvh;background:#f8fafc}
 dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2027b0}dialog h2{font-size:20px;margin:0}
 #card{flex:none;margin:10px 0;padding:22px}#tasks{overflow:auto;overscroll-behavior:contain;margin-top:8px;padding:5px}
 #tasks:focus-visible{outline-offset:0}#tasks h2{margin:10px 0 4px}
@@ -30,14 +30,30 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 @media(max-height:420px){dialog[open]{overflow:auto}#tasks{overflow:visible}}
 </style>
 <main>
-<header><strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#076960"/><path d="M8 13V8H13 M23 8H28V13 M28 23V28H23 M13 28H8V23" stroke="#91f1da" stroke-width="2.2" fill="none"/><path d="M18 7 Q19 17 29 18 Q19 19 18 29 Q17 19 7 18 Q17 17 18 7" fill="white"/></svg> Glint</strong><span class="tag">1.0.0 · Build 14 · macOS 15 or later</span></header>
+<header><strong><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="33" height="33" viewBox="0 0 48 48">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+<stop offset="0%" stop-color="#141e36"/>
+<stop offset="100%" stop-color="#0b1222"/>
+</linearGradient>
+<linearGradient id="lens" x1="23" y1="11" x2="37" y2="25" gradientUnits="userSpaceOnUse">
+<stop offset="0%" stop-color="#60a5fa"/>
+<stop offset="100%" stop-color="#2563eb"/>
+</linearGradient>
+</defs>
+<rect aria-hidden="true" width="33" height="33" rx="13" fill="url(#bg)"/>
+<rect x="0.75" y="0.75" width="46.5" height="46.5" rx="12.25" fill="none" stroke="#93c5fd" stroke-opacity="0.18" stroke-width="1.5"/>
+<path d="M13 11V31C13 33.76 15.24 36 18 36H37" fill="none" stroke="#f8fafc" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="30" cy="18" r="6.8" fill="url(#lens)"/>
+<circle cx="30" cy="18" r="2.2" fill="#f0f7ff"/>
+</svg> Lumado</strong><span class="tag">1.0.1 · Build 15 · macOS 15 or later</span></header>
 <h1>Show me what changed.</h1>
 <p>Try the sample below to capture a change, compare two versions and share the result.</p>
-<p>Open the disk image, drag Glint to Applications, then open it from there. You don’t need an account. Captures start on your Mac.</p>
-<details><summary>Need help opening Glint or granting access?</summary>
+<p>Open the disk image, drag Lumado to Applications, then open it from there. You don’t need an account. Captures start on your Mac.</p>
+<details><summary>Need help opening Lumado or granting access?</summary>
 <p>If your Mac blocks the app, stop and note the exact message. Keep your security settings on.</p>
-<p>For screen capture, choose <strong>Set up screen access</strong>. In System Settings, go to Privacy &amp; Security → Screen &amp; System Audio Recording. Enable Glint in the top list. If missing, drag Glint’s tile into that list or use + to choose it from Applications. Reopen Glint if macOS asks. Microphone and camera are optional.</p>
-<p>To import an existing PNG, drag it onto the Glint icon in your Dock or choose Open With → Glint in Finder. You can also try the sample in Glint’s empty library without granting screen access.</p></details>
+<p>For screen capture, choose <strong>Set up screen access</strong>. In System Settings, go to Privacy &amp; Security → Screen &amp; System Audio Recording. Enable Lumado in the top list. If missing, drag Lumado’s tile into that list or use + to choose it from Applications. Reopen Lumado if macOS asks. Microphone and camera are optional.</p>
+<p>To import an existing PNG, drag it onto the Lumado icon in your Dock or choose Open With → Lumado in Finder. You can also try the sample in Lumado’s empty library without granting screen access.</p></details>
 <section>
 <h2>Make the time stand out</h2>
 <p>Capture this card, draw attention to the time and paste the result into a blank note. Avoid personal material. Notice how long it takes to get something you would send.</p>
@@ -51,9 +67,9 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 <h2>Show the change</h2>
 <p>Change the time above. Can you capture the same area again and compare the two versions? Try finding the original a minute later. If you normally record videos, try a short one too.</p>
 <details><summary>Show me the steps</summary>
-<ol><li>Click Glint in the Dock or menu bar to see Quick Capture. Choose <strong>Annotate</strong> and drag over the card.</li><li>Choose <strong>Spotlight</strong> and drag around the time. Use <strong>Select</strong> to move or restyle the box. Click <strong>Copy</strong> and paste into a note. Dimming keeps the background readable. Use Redact to cover sensitive content.</li><li>After changing the time, keep the browser in the same position. In Glint’s recent captures, use the … menu on the original → <strong>Recapture region</strong>. Open the new version in the library. Choose <strong>Compare</strong> beside the title, then <strong>Copy both</strong> for the labeled pair. To leave the earlier image out, choose <strong>Copy v2 only</strong>.</li><li>For video, choose <strong>Record</strong> and a small area. Hide private windows and notifications first. Keep sound and camera off unless you want them.</li></ol>
+<ol><li>Click Lumado in the Dock or menu bar to see Quick Capture. Choose <strong>Annotate</strong> and drag over the card.</li><li>Choose <strong>Spotlight</strong> and drag around the time. Use <strong>Select</strong> to move or restyle the box. Click <strong>Copy</strong> and paste into a note. Dimming keeps the background readable. Use Redact to cover sensitive content.</li><li>After changing the time, keep the browser in the same position. In Lumado’s recent captures, use the … menu on the original → <strong>Recapture region</strong>. Open the new version in the library. Choose <strong>Compare</strong> beside the title, then <strong>Copy both</strong> for the labeled pair. To leave the earlier image out, choose <strong>Copy v2 only</strong>.</li><li>For video, choose <strong>Record</strong> and a small area. Hide private windows and notifications first. Keep sound and camera off unless you want them.</li></ol>
 <p>Use Copy or Save for this test. A shareable web link requires a configured server or storage account. You don’t need either to give feedback.</p></details>
-<p>Try the <a href="scroll-check.html" target="_blank" rel="noopener">scrolling screenshot test</a>. Choose <strong>Scroll</strong> in Glint and follow the steps on the page.</p>
+<p>Try the <a href="scroll-check.html" target="_blank" rel="noopener">scrolling screenshot test</a>. Choose <strong>Scroll</strong> in Lumado and follow the steps on the page.</p>
 <p>Click <strong>Done</strong> when you’re ready to give feedback.</p>
 </div>
 </dialog>
@@ -62,21 +78,21 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 <h2>Prepare feedback</h2>
 <p>This form sends nothing. Copy your answers before closing the page. Leave private information and recordings out of public reports.</p>
 <label>What would you normally use?<input id="usual" placeholder="An app, a shortcut, or something else"></label>
-<label>What happened when you installed Glint?<select id="setup"><option value="">Choose one</option><option>Opened without help</option><option>Needed help</option><option>Couldn’t open it</option><option>Haven’t tried</option></select></label>
-<label>How long from opening Glint to your first paste?<select id="speed"><option value="">Choose one</option><option>Under 30 seconds</option><option>30–60 seconds</option><option>Over a minute</option><option>Didn’t get there</option></select></label>
+<label>What happened when you installed Lumado?<select id="setup"><option value="">Choose one</option><option>Opened without help</option><option>Needed help</option><option>Couldn’t open it</option><option>Haven’t tried</option></select></label>
+<label>How long from opening Lumado to your first paste?<select id="speed"><option value="">Choose one</option><option>Under 30 seconds</option><option>30–60 seconds</option><option>Over a minute</option><option>Didn’t get there</option></select></label>
 <label>Where did you hesitate or get stuck?<textarea id="friction" rows="3" placeholder="What did you expect? What happened instead?"></textarea></label>
 <label>Which version would you send, and why?<textarea id="versions" rows="2" placeholder="Could you find the change?"></textarea></label>
-<label>Would you reach for Glint next time? Why?<textarea id="switch" rows="2"></textarea></label>
+<label>Would you reach for Lumado next time? Why?<textarea id="switch" rows="2"></textarea></label>
 <div class="row actions"><button id="copy" class="primary">Copy feedback</button><button id="show">Preview feedback</button></div>
 <p id="status" role="status"></p>
 <textarea hidden id="preview" rows="10" readonly aria-label="Feedback to copy"></textarea>
 </section>
 <details><summary>Updating, uninstalling and source code</summary>
-<p>Updates are manual. Quit Glint before replacing it in Applications with a later signed copy. Eject the disk image when you’ve finished with this guide.</p>
-<p>To remove Glint, turn off Open at login in Glint if enabled, quit the app and move it from Applications to the Trash. Your local library remains in <code>~/Library/Application Support/Glint</code>. Export anything important before deleting a version. Shared links, if you configured them, are managed separately.</p>
-<p>The Glint Guide folder includes source, dependency archives and licenses. The client is GPLv3 and the optional server is AGPLv3.</p>
+<p>Updates are manual. Quit Lumado before replacing it in Applications with a later signed copy. Eject the disk image when you’ve finished with this guide.</p>
+<p>To remove Lumado, turn off Open at login in Lumado if enabled, quit the app and move it from Applications to the Trash. Your local library remains in <code>~/Library/Application Support/Glint</code>. Export anything important before deleting a version. Shared links, if you configured them, are managed separately.</p>
+<p>The Lumado Guide folder includes source, dependency archives and licenses. The client is GPLv3 and the optional server is AGPLv3.</p>
 </details>
-<footer>Glint for Mac · No analytics or automatic feedback uploads</footer>
+<footer>Lumado for Mac · No analytics or automatic feedback uploads</footer>
 </main>
 <script>
 const el=id=>document.getElementById(id)
@@ -93,7 +109,7 @@ el('swap').onclick=()=>{
 }
 const fields=['usual','setup','speed','friction','versions','switch']
 function reply(){
- return ['Glint 1.0.0 build 14 feedback',...fields.map(id=>{
+ return ['Lumado 1.0.1 build 15 feedback',...fields.map(id=>{
  const field=el(id)
  return field.value.trim()?field.parentElement.firstChild.textContent+'\n'+field.value.trim():''
  })].filter(Boolean).join('\n\n')

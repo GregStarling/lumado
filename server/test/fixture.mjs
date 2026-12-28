@@ -15,7 +15,7 @@ async function port() {
   return n
 }
 export async function fixture({ s3 = false, portOverride } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'glint-test-'))
+  const root = await mkdtemp(join(tmpdir(), 'lumado-test-'))
   const p = await port(),
     web = portOverride || (await port())
   const password = randomBytes(16).toString('hex')
@@ -53,12 +53,12 @@ export async function fixture({ s3 = false, portOverride } = {}) {
       CONTENT_ORIGIN: 'http://localhost:' + web,
       PORT: String(web),
       APP_SECRET: randomBytes(32).toString('hex'),
-      GLINT_TMP: join(root, 'tmp'),
+      LUMADO_TMP: join(root, 'tmp'),
       LOCAL_STORAGE_PATH: join(root, 'files'),
       DATABASE_URL: 'postgres://postgres:' + password + '@127.0.0.1:' + p + '/postgres',
     }
     if (s3) {
-      const url = new URL(process.env.GLINT_TEST_S3)
+      const url = new URL(process.env.LUMADO_TEST_S3)
       if (url.hostname !== '127.0.0.1' || url.protocol !== 'http:')
         throw Error('Only test with a local disposable S3 bucket')
       Object.assign(env, {
@@ -82,7 +82,7 @@ export async function fixture({ s3 = false, portOverride } = {}) {
         return { close, origin, root }
       await wait(100)
     }
-    throw Error('Timeout starting Glint')
+    throw Error('Timeout starting Lumado')
   } catch (e) {
     await close()
     throw e

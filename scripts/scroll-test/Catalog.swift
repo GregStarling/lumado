@@ -34,7 +34,7 @@ extension Screenshot {
       let helper = Application(processID: -1, bundleIdentifier: "com.openai.sky.dive")
       let browser = Application(processID: -2, bundleIdentifier: "fixture.browser")
       let displays = testDisplays ?? NSScreen.screens.map {
-        SCDisplay(displayID: $0.glintID, frame: CGRect(origin: .zero, size: $0.frame.size))
+        SCDisplay(displayID: $0.lumadoID, frame: CGRect(origin: .zero, size: $0.frame.size))
       }
       let arrow = CGRect(x: 24, y: 20, width: 28, height: 40)
       let bounds = displays.reduce(CGRect.null) { $0.union($1.frame) }

@@ -17,19 +17,19 @@ func run(_ command: String, _ arguments: String...) throws {
 }
 
 let base = "http://127.0.0.1:\(CommandLine.arguments[1])"
-let bundleID = "app.glint.qa.\(UUID().uuidString)"
+let bundleID = "app.lumado.qa.\(UUID().uuidString)"
 let feed = "\(base)/appcast.xml"
 
 func prepare() throws {
   // Use a new signing key per run. Only the public key and signatures leave this function.
   let key = Curve25519.Signing.PrivateKey()
-  try run("/usr/bin/ditto", "old/Glint.app", "new/Glint.app")
+  try run("/usr/bin/ditto", "old/Lumado.app", "new/Lumado.app")
   let install = CommandLine.arguments.dropFirst(2).elementsEqual(["--install"])
   if install {
     try bundleID.write(toFile: "identity", atomically: true, encoding: .utf8)
   }
   for (name, version) in [("old", "1"), ("new", "2")] {
-    let bundle = "\(name)/Glint.app"
+    let bundle = "\(name)/Lumado.app"
     let plist = URL(fileURLWithPath: "\(bundle)/Contents/Info.plist")
     guard
       var info = try PropertyListSerialization.propertyList(
@@ -40,12 +40,12 @@ func prepare() throws {
       let fm = FileManager.default
       // The original main executable is sealed to its real Info.plist. Only
       // the fixture host should be present after switching bundle identity.
-      try fm.removeItem(atPath: bundle + "/Contents/MacOS/Glint")
+      try fm.removeItem(atPath: bundle + "/Contents/MacOS/Lumado")
       try fm.copyItem(atPath: "InstallProbe", toPath: bundle + "/Contents/MacOS/InstallProbe")
       info["CFBundleExecutable"] = "InstallProbe"
-      info["CFBundleName"] = "Glint Upgrade Test"
+      info["CFBundleName"] = "Lumado Upgrade Test"
       info["LSUIElement"] = true
-      info["GlintProbeDirectory"] = fm.currentDirectoryPath
+      info["LumadoProbeDirectory"] = fm.currentDirectoryPath
     }
     info["CFBundleIdentifier"] = bundleID
     info["CFBundleVersion"] = version
@@ -58,20 +58,20 @@ func prepare() throws {
     try data.write(to: plist)
     try run("/usr/bin/codesign", "--force", "--sign", "-", bundle)
   }
-  try run("/usr/bin/ditto", "-c", "-k", "--keepParent", "new/Glint.app", "Glint.zip")
-  let archive = try Data(contentsOf: URL(fileURLWithPath: "Glint.zip"))
+  try run("/usr/bin/ditto", "-c", "-k", "--keepParent", "new/Lumado.app", "Lumado.zip")
+  let archive = try Data(contentsOf: URL(fileURLWithPath: "Lumado.zip"))
   let signature = try key.signature(for: archive).base64EncodedString()
   let xml = """
     <?xml version="1.0" encoding="utf-8"?>
     <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
       <channel>
-        <title>Glint QA</title>
+        <title>Lumado QA</title>
         <sparkle:bundleIdentifier>\(bundleID)</sparkle:bundleIdentifier>
         <item>
-          <title>Glint 1.0.2</title>
+          <title>Lumado 1.0.2</title>
           <sparkle:version>2</sparkle:version>
           <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
-          <enclosure url="\(base)/Glint.zip" length="\(archive.count)" type="application/zip"
+          <enclosure url="\(base)/Lumado.zip" length="\(archive.count)" type="application/zip"
                      sparkle:edSignature="\(signature)" />
         </item>
       </channel>
@@ -85,7 +85,7 @@ func prepare() throws {
     return Data((content + footer).utf8)
   }
   try Data(xml.utf8).write(to: URL(fileURLWithPath: "appcast.xml"))
-  let other = xml.replacingOccurrences(of: bundleID, with: "app.glint.other")
+  let other = xml.replacingOccurrences(of: bundleID, with: "app.lumado.other")
   try signedFeed(other).write(to: URL(fileURLWithPath: "other.xml"))
   try signedFeed(xml).write(to: URL(fileURLWithPath: "signed.xml"))
 }
@@ -118,7 +118,7 @@ final class Probe: NSObject, SPUUpdaterDelegate {
 
   func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
     guard phase == .outdated, feedVerified, item.signingValidationStatus == .succeeded,
-      item.versionString == "2", let url = item.fileURL, url.absoluteString == "\(base)/Glint.zip",
+      item.versionString == "2", let url = item.fileURL, url.absoluteString == "\(base)/Lumado.zip",
       let enclosure = item.propertiesDictionary["enclosure"] as? [String: Any],
       let encoded = enclosure["sparkle:edSignature"] as? String,
       let signature = Data(base64Encoded: encoded),
@@ -137,11 +137,11 @@ final class Probe: NSObject, SPUUpdaterDelegate {
         else { fail("ZIP did not match the signed appcast") }
         try data.write(to: URL(fileURLWithPath: "received.zip"))
         try run("/usr/bin/ditto", "-x", "-k", "received.zip", "received")
-        try run("/usr/bin/codesign", "--verify", "--deep", "--strict", "received/Glint.app")
+        try run("/usr/bin/codesign", "--verify", "--deep", "--strict", "received/Lumado.app")
         print("CryptoKit verified the \(data.count)-byte ZIP. Extracted app passed codesign.")
         phase = .current
         feedVerified = false
-        try check("received/Glint.app")
+        try check("received/Lumado.app")
       } catch { fail(String(describing: error)) }
     }
   }
@@ -190,7 +190,7 @@ final class Probe: NSObject, SPUUpdaterDelegate {
 let probe = Probe()
 do {
   try prepare()
-  try probe.check("old/Glint.app")
+  try probe.check("old/Lumado.app")
   RunLoop.main.run()
   fail("run loop exited unexpectedly")
 } catch { fail(String(describing: error)) }

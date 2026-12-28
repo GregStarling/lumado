@@ -111,7 +111,7 @@ const server =
   role === 'worker'
     ? undefined
     : app.listen(Number(process.env.PORT || 8080), process.env.BIND || '127.0.0.1', () =>
-        console.log('Glint listening at ' + appURL.origin),
+        console.log('Lumado listening at ' + appURL.origin),
       )
 let closing = false
 async function close() {

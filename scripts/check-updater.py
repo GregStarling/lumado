@@ -1,4 +1,4 @@
-"""Run the packaged Sparkle framework against disposable local Glint bundles."""
+"""Run the packaged Sparkle framework against disposable local Lumado bundles."""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -20,7 +20,7 @@ class Feed(BaseHTTPRequestHandler):
     timeout = 10
 
     def do_GET(self):
-        mime = {"/appcast.xml": "application/rss+xml", "/Glint.zip": "application/zip"}
+        mime = {"/appcast.xml": "application/rss+xml", "/Lumado.zip": "application/zip"}
         if self.path not in mime:
             self.send_error(404)
             return
@@ -38,13 +38,13 @@ class Feed(BaseHTTPRequestHandler):
 
 
 def rehearse_install(work, run):
-    app = work / "old/Glint.app"
+    app = work / "old/Lumado.app"
     info = app / "Contents/Info.plist"
     identity = (work / "identity").read_text()
     settings = plistlib.loads(info.read_bytes())
-    if not (identity.startswith("app.glint.qa.") and settings["CFBundleIdentifier"] == identity
+    if not (identity.startswith("app.lumado.qa.") and settings["CFBundleIdentifier"] == identity
             and settings["CFBundleExecutable"] == "InstallProbe" and settings["CFBundleVersion"] == "1"
-            and settings["GlintProbeDirectory"] == str(work)):
+            and settings["LumadoProbeDirectory"] == str(work)):
         raise RuntimeError("Expected an isolated installer host")
     # LaunchServices must own the test app for Sparkle to quit and reopen it.
     run("/usr/bin/open", "-g", "-n", app)
@@ -63,31 +63,31 @@ def rehearse_install(work, run):
     print("PASS Sparkle installed and relaunched build 2. Library, edited pixels, preferences and current-version check passed.")
 
 
-def verify(work, archive=BUILD / "Glint.zip", *, install=False):
+def verify(work, archive=BUILD / "Lumado.zip", *, install=False):
     env = dict(os.environ, HOME=str(work), CFFIXED_USER_HOME=str(work), TMPDIR=str(work))
 
     def run(*cmd):
         subprocess.run(cmd, cwd=work, env=env, check=True, timeout=120)
 
     run("ditto", "-x", "-k", archive, "old")
-    app = work / "old" / "Glint.app"
+    app = work / "old" / "Lumado.app"
     frameworks = app / "Contents" / "Frameworks"
     run("codesign", "--verify", "--deep", "--strict", app)
     # A framework file in the ZIP alone cannot prove the optional updater was compiled in.
     run(ROOT / "scripts/check-architecture.sh", app)
     imports = subprocess.check_output(
-        ["nm", "-arch", "arm64", "-u", app / "Contents/MacOS/Glint"], env=env, timeout=20
+        ["nm", "-arch", "arm64", "-u", app / "Contents/MacOS/Lumado"], env=env, timeout=20
     )
     if b"_OBJC_CLASS_$_SPUStandardUpdaterController" not in imports.splitlines():
         raise RuntimeError("Missing Sparkle controller in arm64 executable")
 
     with (app / "Contents/Info.plist").open("rb") as plist:
         settings = plistlib.load(plist)
-    if settings.get("CFBundleIdentifier") != "app.glint.desktop" or settings.get("CFBundleExecutable") != "Glint":
-        raise RuntimeError("Expected the original Glint application")
+    if settings.get("CFBundleIdentifier") != "app.glint.desktop" or settings.get("CFBundleExecutable") != "Lumado":
+        raise RuntimeError("Expected the original Lumado application")
     for flag in ("SURequireSignedFeed", "SURequireFeedBundleIdentifier", "SUVerifyUpdateBeforeExtraction"):
         if settings.get(flag) is not True:
-            raise RuntimeError(f"Packaged app needs {flag} enabled. Rebuild Glint.zip.")
+            raise RuntimeError(f"Packaged app needs {flag} enabled. Rebuild Lumado.zip.")
     if bool(settings.get("SUFeedURL")) != bool(settings.get("SUPublicEDKey")):
         raise RuntimeError("Packaged app has incomplete update configuration")
     print("The Apple silicon executable includes the updater and the signed feed requirements are enabled.", flush=True)
@@ -100,7 +100,7 @@ def verify(work, archive=BUILD / "Glint.zip", *, install=False):
 
     if install:
         run("xcrun", "swiftc", ROOT / "scripts/updater-test/Install.swift",
-            ROOT / "Sources/Glint/Library.swift", ROOT / "Sources/Glint/Artwork.swift",
+            ROOT / "Sources/Lumado/Library.swift", ROOT / "Sources/Lumado/Artwork.swift",
             "-warnings-as-errors", "-F", frameworks, "-Xlinker", "-rpath",
             "-Xlinker", "@executable_path/../Frameworks", "-o", "InstallProbe")
 
@@ -115,9 +115,9 @@ def verify(work, archive=BUILD / "Glint.zip", *, install=False):
         finally:
             server.shutdown()
             thread.join()
-        expected = ["/appcast.xml"] * 3 + ["/Glint.zip", "/appcast.xml"]
+        expected = ["/appcast.xml"] * 3 + ["/Lumado.zip", "/appcast.xml"]
         if install:
-            expected += ["/appcast.xml", "/Glint.zip", "/appcast.xml"]
+            expected += ["/appcast.xml", "/Lumado.zip", "/appcast.xml"]
         if server.requests != expected:
             raise RuntimeError(f"Unexpected requests: {server.requests}")
 
