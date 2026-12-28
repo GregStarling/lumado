@@ -2,7 +2,7 @@
 
 Capture a region, mark it up and come back to it after a fix. Glint keeps previous versions, finds text in screenshots on your Mac and lets you update a shared link when you're ready. You can work offline without an account.
 
-**[Download Glint 1.0.0 for Mac](https://github.com/GregStarling/glint/releases/download/v1.0.0/Glint-1.0.0.dmg)** · macOS 15 or later · Apple silicon and Intel · [Release notes and checksum](https://github.com/GregStarling/glint/releases/tag/v1.0.0)
+**[Download Glint 1.0.0 for Mac](https://github.com/GregStarling/glint/releases/download/v1.0.0/Glint-1.0.0.dmg)** · macOS 15 or later · Apple silicon · [Release notes and checksum](https://github.com/GregStarling/glint/releases/tag/v1.0.0)
 
 Quit any running copy of Glint. Open the disk image, drag **Glint** into **Applications** and open it from there. Choose **Set up screen access** to capture your screen, or try the sample in an empty library without granting permission. The **Glint Guide** folder on the disk image includes an offline walkthrough, sample pages and source code.
 
@@ -43,7 +43,7 @@ Use **Select** to move a box or resize it from its top-right handle. While the b
 
 ## Build and open
 
-Use a Mac with full Xcode selected, the macOS 26 or later SDK, developer command line tools, Git and internet access for the first build. This branch was built on Apple silicon. From the checkout run
+Use an Apple silicon Mac with full Xcode selected, the macOS 26 or later SDK, developer command line tools, Git and internet access for the first build. The 1.0.0 download was universal. Subsequent builds target Apple silicon only. From the checkout run
 
 ```sh
 ./scripts/build-app.sh
@@ -52,7 +52,7 @@ open -R .build/Glint.app
 
 The second command reveals the app in Finder. Move it to Applications before opening it for everyday use. Quit any earlier copy first.
 
-The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources or binaries as appropriate. It compiles the media helper, builds the app for Apple silicon and Intel, applies an ad hoc signature, verifies the bundle, renders synthetic sample windows and creates `.build/Glint.zip`. Keep the checkout in a directory without spaces for the native dependency build. For a quick development build use `swift build`. Run the packaged app for permissions, recording and login item checks. A development build without a prepared Sparkle framework omits the updater.
+The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources or binaries as appropriate. It compiles the media helper, builds the app for Apple silicon only, applies an ad hoc signature, verifies the bundle, renders synthetic sample windows and creates `.build/Glint.zip`. Keep the checkout in a directory without spaces for the native dependency build. For a quick development build use `swift build`. Run the packaged app for permissions, recording and login item checks. A development build without a prepared Sparkle framework omits the updater.
 
 ### Editing a capture
 

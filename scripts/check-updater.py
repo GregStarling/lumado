@@ -74,12 +74,12 @@ def verify(work, archive=BUILD / "Glint.zip", *, install=False):
     frameworks = app / "Contents" / "Frameworks"
     run("codesign", "--verify", "--deep", "--strict", app)
     # A framework file in the ZIP alone cannot prove the optional updater was compiled in.
-    for arch in ("arm64", "x86_64"):
-        imports = subprocess.check_output(
-            ["nm", "-arch", arch, "-u", app / "Contents/MacOS/Glint"], env=env, timeout=20
-        )
-        if b"_OBJC_CLASS_$_SPUStandardUpdaterController" not in imports.splitlines():
-            raise RuntimeError(f"Missing Sparkle controller in {arch} executable")
+    run(ROOT / "scripts/check-architecture.sh", app)
+    imports = subprocess.check_output(
+        ["nm", "-arch", "arm64", "-u", app / "Contents/MacOS/Glint"], env=env, timeout=20
+    )
+    if b"_OBJC_CLASS_$_SPUStandardUpdaterController" not in imports.splitlines():
+        raise RuntimeError("Missing Sparkle controller in arm64 executable")
 
     with (app / "Contents/Info.plist").open("rb") as plist:
         settings = plistlib.load(plist)
@@ -90,7 +90,7 @@ def verify(work, archive=BUILD / "Glint.zip", *, install=False):
             raise RuntimeError(f"Packaged app needs {flag} enabled. Rebuild Glint.zip.")
     if bool(settings.get("SUFeedURL")) != bool(settings.get("SUPublicEDKey")):
         raise RuntimeError("Packaged app has incomplete update configuration")
-    print("Both architectures include the updater and the signed feed requirements are enabled.", flush=True)
+    print("The Apple silicon executable includes the updater and the signed feed requirements are enabled.", flush=True)
 
     run(
         "xcrun", "swiftc", ROOT / "scripts/updater-test/Probe.swift",

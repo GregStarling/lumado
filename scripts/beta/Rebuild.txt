@@ -2,7 +2,7 @@ Glint for Mac · 1.0.0 build 14 source
 
 Glint-source.zip contains the complete application and optional server source for this release. The application is licensed under GPLv3. The server and web app are licensed under AGPLv3. See the enclosed licenses and the license notices in the dependency archives.
 
-To build on a Mac with Xcode and the prerequisites from the source README, copy this directory to a writable location and run the following commands in that copy.
+To build on an Apple silicon Mac with Xcode and the prerequisites from the source README, copy this directory to a writable location and run the following commands in that copy.
 
     shasum -a 256 -c SHA256SUMS
     ditto -x -k Glint-source.zip .

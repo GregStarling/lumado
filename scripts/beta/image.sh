@@ -11,9 +11,10 @@ commit=${2:?Pass the Git commit used to build the app}
   exit 2
 }
 app="$root/Glint.app"
+./scripts/check-architecture.sh "$app"
 codesign --verify --deep --strict --all-architectures -R '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
 git show "$commit:Resources/Info.plist" | cmp - "$app/Contents/Info.plist"
-git diff --exit-code "$commit" -- Sources Resources Package.swift scripts/{build-app.sh,build-ffmpeg.sh,Icon.swift,prepare-sparkle.sh}
+git diff --exit-code "$commit" -- Sources Resources Package.swift scripts/{build-app.sh,build-ffmpeg.sh,check-architecture.sh,Icon.swift,prepare-sparkle.sh}
 stage=$(mktemp -d "$root/assembly.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 ditto "$app" "$stage/Glint.app"

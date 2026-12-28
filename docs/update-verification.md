@@ -2,7 +2,7 @@
 
 ## Local check
 
-Build the universal app on macOS, then run the test against its ZIP. Leave both update environment variables unset for this check.
+Build the app on an Apple silicon Mac, then run the test against its ZIP. Leave both update environment variables unset for this check.
 
 ```sh
 ./scripts/build-app.sh
@@ -11,7 +11,7 @@ python3 scripts/check-updater.py --install
 
 The last line should read `PASS signed loopback update probe`. Rebuild the ZIP if the test reports missing settings. The script reads the packaged files, so editing the source plist alone cannot fix a stale build.
 
-The test verifies the original bundle signature, checks that the Intel and Apple silicon executables both reference Sparkle's updater controller and checks the three required feed settings. It then makes two temporary copies with a unique bundle identifier and synthetic build numbers 1 and 2. Those numbers are independent of Glint’s actual version.
+The test verifies the original bundle signature, checks every bundled executable for arm64-only packaging, verifies the app references Sparkle's updater controller and checks the three required feed settings. It then makes two temporary copies with a unique bundle identifier and synthetic build numbers 1 and 2. Those numbers are independent of Glint’s actual version.
 
 The test runs Sparkle from the extracted ZIP on the current Mac. The fixture uses a fresh in-memory Ed25519 key and serves only the appcast and update archive on `127.0.0.1`. No production feed, signing account or Keychain item is needed. The script leaves the original ZIP and app unchanged and removes its test files when it exits.
 

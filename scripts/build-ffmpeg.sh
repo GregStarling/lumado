@@ -1,6 +1,7 @@
 #!/bin/bash
-# Rebuild the dual-architecture, self-contained Glint helper using Xcode.
+# Rebuild the Apple silicon, self-contained Glint helper using Xcode.
 set -euo pipefail
+[[ $(uname -m) == arm64 ]] || { echo "Build on Apple silicon in a native terminal." >&2; exit 1; }
 export LC_ALL=C MACOSX_DEPLOYMENT_TARGET=15.0
 cd "$(dirname "$0")/.."
 work="$PWD/.build/record-tools"
@@ -32,7 +33,8 @@ unpack pkg pkgconf-2.4.3.tar.xz
   make -j"$jobs"
   make install
 )
-for arch in arm64 x86_64; do
+(
+  arch=arm64
   prefix="$build/$arch"
   mkdir -p "$prefix"
   cd "$prefix"
@@ -61,9 +63,9 @@ for arch in arm64 x86_64; do
     make -j"$jobs" ffmpeg
     cp ffmpeg "$prefix/ffmpeg"
   )
-done
-lipo -create "$build/arm64/ffmpeg" "$build/x86_64/ffmpeg" -output "$build/ffmpeg"
-lipo "$build/ffmpeg" -verify_arch arm64 x86_64
+)
+mv "$build/arm64/ffmpeg" "$build/ffmpeg"
+[[ $(lipo "$build/ffmpeg" -archs) == arm64 ]]
 codesign -s - --force "$build/ffmpeg"
 "$build/ffmpeg" -version
 mv "$build/ffmpeg" "$work/ffmpeg"

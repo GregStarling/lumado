@@ -147,7 +147,7 @@ Glint is an **open-source, local-first screen capture, annotation, and recording
      `fps=15,scale=<maxWidth>:-2:flags=lanczos,split[s0][s1];[s0]palettegen=reserve_transparent=1[p];[s1][p]paletteuse=dither=bayer`
   3. **[PROPOSAL]** Default duration cap: `60s`; user-configurable FPS (`10`/`15`/`20`) and max width (`800`/`1280`/`original`).
 - **Bundled GPL FFmpeg:**
-  - Universal (`arm64` + `x86_64`) static binary built with `--enable-gpl --enable-libx264`, placed at `Glint.app/Contents/Helpers/ffmpeg`.
+  - Apple silicon (`arm64`) static binary built with `--enable-gpl --enable-libx264`, placed at `Glint.app/Contents/Helpers/ffmpeg`.
   - Repository includes exact reproducible FFmpeg build script, configure flags, and `COPYING.GPLv3`.
   - Track spawned subprocess PIDs directly and terminate cleanly on cancel/quit (never `killall`).
 

@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+[[ $(uname -m) == arm64 ]] || { echo "Build on Apple silicon in a native terminal." >&2; exit 1; }
 cd "$(dirname "$0")/.."
 if [[ -n "${GLINT_UPDATE_FEED:-}" || -n "${GLINT_UPDATE_PUBLIC_KEY:-}" ]]; then
   : "${GLINT_UPDATE_FEED:?Configure both the feed and public key}"
@@ -9,7 +10,9 @@ if [[ -n "${GLINT_UPDATE_FEED:-}" || -n "${GLINT_UPDATE_PUBLIC_KEY:-}" ]]; then
     { echo "Expected a base64 Ed25519 public key" >&2; exit 1; }
 fi
 ./scripts/prepare-sparkle.sh
-if [[ ! -x .build/record-tools/ffmpeg ]]; then ./scripts/build-ffmpeg.sh; fi
+if [[ ! -x .build/record-tools/ffmpeg ]] || [[ $(lipo .build/record-tools/ffmpeg -archs) != arm64 ]]; then
+  ./scripts/build-ffmpeg.sh
+fi
 flags=(-c release -j "${GLINT_JOBS:-4}" -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
 swift build "${flags[@]}"
 bin=$(swift build "${flags[@]}" --show-bin-path)
@@ -18,17 +21,13 @@ app="$dir/Glint.app"
 root="$app/Contents"
 mkdir -p "$root/"{MacOS,Frameworks,Helpers,Resources} "$dir/Glint.iconset"
 cp Resources/Info.plist "$root/"
-if [[ $(uname -m) == arm64 ]]; then other=x86_64; else other=arm64; fi
-cross=(--scratch-path .build/cross --arch "$other")
-swift build "${flags[@]}" "${cross[@]}"
-second=$(swift build "${flags[@]}" "${cross[@]}" --show-bin-path)
-lipo -create "$bin/Glint" "$second/Glint" -output "$root/MacOS/Glint"
-lipo "$root/MacOS/Glint" -verify_arch arm64 x86_64
-lipo .build/record-tools/ffmpeg -verify_arch arm64 x86_64
+cp "$bin/Glint" "$root/MacOS/"
 cp .build/record-tools/ffmpeg "$root/Helpers/"
 cp COPYING.GPLv3 "$root/Resources/"
 cp .build/vendor/LICENSE "$root/Resources/Sparkle-LICENSE"
-ditto "$bin/Sparkle.framework" "$root/Frameworks/Sparkle.framework"
+# Thin the staged copy only. The pinned upstream download stays untouched.
+ditto --arch arm64 "$bin/Sparkle.framework" "$root/Frameworks/Sparkle.framework"
+./scripts/check-architecture.sh "$app"
 swift scripts/Icon.swift "$dir/Glint.iconset"
 iconutil -c icns "$dir/Glint.iconset" -o "$root/Resources/Glint.icns"
 if [[ -n "${GLINT_UPDATE_FEED:-}" && -n "${GLINT_UPDATE_PUBLIC_KEY:-}" ]]; then

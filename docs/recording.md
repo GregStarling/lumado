@@ -37,7 +37,7 @@ otool -L .build/record-tools/ffmpeg
 codesign --verify --strict .build/record-tools/ffmpeg
 ```
 
-The build script verifies pinned source archives for FFmpeg, x264 and pkgconf. It compiles separate arm64 and x86_64 executables, combines them, and applies an ad hoc signature. Only Apple system libraries should appear in the dynamic linkage. Set `GLINT_JOBS` to change parallelism. The script does not install tools globally.
+The build script verifies pinned source archives for FFmpeg, x264 and pkgconf. It builds an arm64 executable and applies an ad hoc signature. Only Apple system libraries should appear in the dynamic linkage. Set `GLINT_JOBS` to change parallelism. The script does not install tools globally.
 
 Bundle the helper as `Glint.app/Contents/Helpers/ffmpeg` and sign nested executables before signing the app for release. The build scripts and corresponding sources are required for distribution. Keep the matching source archives, build flags and license files with each release. The helper is intentionally limited to local files. A command-line development build can also use a full FFmpeg from Homebrew.
 

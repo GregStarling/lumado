@@ -18,9 +18,7 @@ cmp COPYING.GPLv3 "$root/Resources/COPYING.GPLv3"
 cmp .build/vendor/LICENSE "$root/Resources/Sparkle-LICENSE"
 framework="$root/Frameworks/Sparkle.framework"
 v="$framework/Versions/B"
-for file in "$root/MacOS/Glint" "$root/Helpers/ffmpeg" "$v/Sparkle"; do
-  lipo "$file" -verify_arch arm64 x86_64
-done
+./scripts/check-architecture.sh "$app"
 sign() {
   codesign --force --options runtime --timestamp --sign "$CODESIGN_ID" "$@"
 }
