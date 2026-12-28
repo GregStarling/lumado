@@ -344,8 +344,8 @@ async function library() {
 function tracking(video) {
   const endpoint = '/api/v1/share/' + code + '/events'
   if (params.get('preview') === '1') return
-  const session = sessionStorage.glint || crypto.randomUUID()
-  sessionStorage.glint = session
+  const session = sessionStorage.lumado || crypto.randomUUID()
+  sessionStorage.lumado = session
   let watch = 0,
     start = 0,
     pct = 0

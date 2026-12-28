@@ -41,7 +41,7 @@ cp scripts/beta/Rebuild.txt "$sources/"
 (cd "$sources"; shasum -a 256 Lumado-source.zip COPYING.* Sparkle-LICENSE Rebuild.txt inputs/* > SHA256SUMS)
 swift scripts/beta/Layout.swift "$stage"
 dmgbuild -s scripts/beta/layout.py -D "root=$stage" Lumado "$stage/Lumado.dmg"
-codesign --force --timestamp --sign "$CODESIGN_ID" --identifier app.glint.desktop.image "$stage/Lumado.dmg"
+codesign --force --timestamp --sign "$CODESIGN_ID" --identifier app.lumado.desktop.image "$stage/Lumado.dmg"
 codesign --verify --strict "$stage/Lumado.dmg"
 mv -n "$stage/Lumado.dmg" "$root/Lumado.dmg"
 test ! -e "$stage/Lumado.dmg"

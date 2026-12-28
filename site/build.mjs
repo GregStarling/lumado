@@ -109,11 +109,6 @@ const questions = [
     `Your library, editable originals, and recognized text stay on your Mac by default. Redacting a copy leaves its original in the library. Share via Mac sends a copy to the app you select. Hosted links require <a href="${repo}/blob/main/docs/sharing.md">your own server or storage</a>. This site uses no analytics scripts or tracking cookies.`,
   ],
   [
-    'upgrade',
-    'Can I upgrade from Glint?',
-    `Yes. Quit Glint before opening Lumado. They use the same library and preferences, so keep only one running at a time. If you pinned Glint to your Dock, replace its shortcut with Lumado.`,
-  ],
-  [
     'updates',
     'How do I get updates?',
     `Quit Lumado and replace the copy in Applications with the <a href="${repo}/releases/latest">latest signed release</a>. Your local library is stored separately. If a download fails, try the disk image listed on the release page.`,

@@ -20,7 +20,7 @@ final class ScrollPointerTests: XCTestCase {
 
   func testKeepPageWindowsAndOtherOverlays() {
     let mode = Screenshot.SelectionMode.scroll
-    for owner: String? in [nil, "", "com.google.Chrome", "com.openai.sky.dive.other", "app.glint.desktop"] {
+    for owner: String? in [nil, "", "com.google.Chrome", "com.openai.sky.dive.other", "app.lumado.desktop"] {
       XCTAssertFalse(mode.excludesPointer(owner: owner, layer: 105, frame: arrow, display: display))
       XCTAssertFalse(mode.excludesPointer(owner: owner, layer: 106, frame: display, display: display))
     }

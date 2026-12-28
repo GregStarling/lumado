@@ -18,7 +18,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { appURL, check, driver, need } from './core.js'
-export const stage = resolve(process.env.LUMADO_TMP || process.env.GLINT_TMP || join(tmpdir(), 'lumado-processing'))
+export const stage = resolve(process.env.LUMADO_TMP || join(tmpdir(), 'lumado-processing'))
 export const root = resolve(process.env.LOCAL_STORAGE_PATH || 'data/media')
 const s3 =
   driver === 's3'

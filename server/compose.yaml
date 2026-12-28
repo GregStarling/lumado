@@ -1,25 +1,24 @@
-# Preserve the project, service and database names for existing volumes and deployments.
-name: glint
+name: lumado
 services:
   postgres:
     image: postgres:17-bookworm
     environment:
-      POSTGRES_DB: glint
-      POSTGRES_USER: glint
+      POSTGRES_DB: lumado
+      POSTGRES_USER: lumado
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random hexadecimal POSTGRES_PASSWORD}
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD, pg_isready, -U, glint, -d, glint]
+      test: [CMD, pg_isready, -U, lumado, -d, lumado]
       interval: 2s
       timeout: 3s
       retries: 30
     restart: unless-stopped
-  glint-app:
+  lumado-app:
     build: .
     init: true
     environment: &env
-      DATABASE_URL: postgres://glint:${POSTGRES_PASSWORD}@postgres:5432/glint
+      DATABASE_URL: postgres://lumado:${POSTGRES_PASSWORD}@postgres:5432/lumado
       APP_SECRET: ${APP_SECRET:?Generate a random APP_SECRET}
       APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:8787}
       CONTENT_ORIGIN: ${CONTENT_ORIGIN:-http://localhost:8787}
@@ -32,7 +31,7 @@ services:
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
       ALLOW_ANONYMOUS_COMMENTS: ${ALLOW_ANONYMOUS_COMMENTS:-false}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-524288000}
-      ROLE: ${LUMADO_APP_ROLE:-${GLINT_APP_ROLE:-all}}
+      ROLE: ${LUMADO_APP_ROLE:-all}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-}
     depends_on:
       postgres:
@@ -49,7 +48,7 @@ services:
     restart: unless-stopped
     mem_limit: 2g
     cpus: 2
-  glint-worker:
+  lumado-worker:
     profiles: [workers]
     build: .
     init: true

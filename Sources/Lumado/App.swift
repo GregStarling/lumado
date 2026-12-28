@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     do {
       let root = try FileManager.default.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-      ).appendingPathComponent("Glint")  // Keep the installed library and pending jobs in place.
+      ).appendingPathComponent("Lumado")
       try bootstrap(at: root)
       let openingFiles = openPendingFiles()
       if !loginLaunch && !openingFiles { showLauncher() }
@@ -193,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     shortcuts = Shortcuts()
     shortcuts.trigger = { [weak self] index in self?.performCommand(index) }
-    window.setFrameAutosaveName("Glint Library")
+    window.setFrameAutosaveName("Lumado Library")
     #if canImport(Sparkle)
       if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil,
         Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
@@ -247,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     quickPopover.close()
     if launcher == nil {
       launcher = makeLauncher()
-      launcher?.setFrameAutosaveName("Glint Quick Capture")
+      launcher?.setFrameAutosaveName("Lumado Quick Capture")
     }
     NSApp.activate(ignoringOtherApps: true)
     if launcher?.isMiniaturized == true { launcher?.deminiaturize(nil) }
@@ -372,7 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let area = screen.visibleFrame
         panel.setFrameOrigin(NSPoint(x: area.minX + 16, y: area.midY - panel.frame.height / 2))
       }
-      panel.setFrameAutosaveName("Glint Screen Access")
+      panel.setFrameAutosaveName("Lumado Screen Access")
       guide = panel
       accessTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
         Task { @MainActor in

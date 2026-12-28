@@ -35,5 +35,5 @@ Keep this check open until a signed upgrade has succeeded on a test Mac.
 
 1. Configure `LUMADO_UPDATE_FEED` with the approved HTTPS appcast URL and `LUMADO_UPDATE_PUBLIC_KEY` with the corresponding base64 Ed25519 public key. Keep the private key out of the app and repository.
 2. Prepare two Developer ID signed, notarized and stapled builds using the same bundle identifier. Increase `CFBundleVersion` for the second build. Verify the nested code and both bundles before packaging.
-3. Sign the final ZIP and the appcast. Include `<sparkle:bundleIdentifier>app.glint.desktop</sparkle:bundleIdentifier>` in the feed's `<channel>` and the final ZIP’s URL, size and signature in the enclosure. Use a controlled staging feed for the test.
+3. Sign the final ZIP and the appcast. Include `<sparkle:bundleIdentifier>app.lumado.desktop</sparkle:bundleIdentifier>` in the feed's `<channel>` and the final ZIP’s URL, size and signature in the enclosure. Use a controlled staging feed for the test.
 4. Launch the earlier build on the test Mac, create a sample, then check for updates in Settings. Accept the update. Verify the replacement and relaunch, the installed version, code signature, preserved sample and settings, and a second check showing the app is current.

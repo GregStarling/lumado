@@ -12,7 +12,7 @@ ditto -x -k .build/Lumado.zip "$target"
 app="$target/Lumado.app"
 codesign --verify --strict --deep "$app"
 root="$app/Contents"
-[[ $(plutil -extract CFBundleIdentifier raw "$root/Info.plist") == app.glint.desktop ]] || exit 2
+[[ $(plutil -extract CFBundleIdentifier raw "$root/Info.plist") == app.lumado.desktop ]] || exit 2
 cmp Resources/Info.plist "$root/Info.plist" # Friends use manual upgrades, with no live feed.
 cmp COPYING.GPLv3 "$root/Resources/COPYING.GPLv3"
 cmp .build/vendor/LICENSE "$root/Resources/Sparkle-LICENSE"

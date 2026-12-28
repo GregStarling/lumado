@@ -36,7 +36,7 @@ final class Library {
     directory = url
     try fm.createDirectory(
       at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    guard sqlite3_open(url.appendingPathComponent("glint.sqlite").path, &db) == SQLITE_OK else {
+    guard sqlite3_open(url.appendingPathComponent("lumado.sqlite").path, &db) == SQLITE_OK else {
       throw Problem("Cannot open Lumado history. Check your storage permissions.")
     }
     try execute("PRAGMA journal_mode=WAL")

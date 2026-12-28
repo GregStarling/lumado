@@ -131,7 +131,7 @@ extension ShareTransfer {
     }
 
     private func storeObject(_ handle: FileHandle, _ size: Int) async throws {
-        var headers = ["content-type": mime, "x-amz-meta-glint-id": job.id.uuidString]
+        var headers = ["content-type": mime, "x-amz-meta-lumado-id": job.id.uuidString]
         if !["image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/quicktime"].contains(mime) {
             headers["content-disposition"] = "attachment"
         }
@@ -146,7 +146,7 @@ extension ShareTransfer {
                 // A dropped connection after CompleteMultipartUpload can leave a completed object.
                 // Confirm its unique marker instead of guessing that this key's contents are ours.
                 let stored = try? await object("HEAD")
-                if stored?.1.value(forHTTPHeaderField: "x-amz-meta-glint-id") != job.id.uuidString {
+                if stored?.1.value(forHTTPHeaderField: "x-amz-meta-lumado-id") != job.id.uuidString {
                     try await update { $0.uploadID = nil; $0.etags.removeAll() }
                     throw ShareProblem("Multipart session expired. Restarting the upload.", retryable: true)
                 }

@@ -6,10 +6,9 @@ import Security
 enum ShareDestination: String, Codable, CaseIterable {
   case local = "Local only"
   case s3 = "Object storage"
-  // The original raw value is stored in preferences and queued jobs. Keep rollback readable.
-  case server = "Glint server"
+  case server = "Lumado server"
 
-  var displayName: String { self == .server ? "Lumado server" : rawValue }
+  var displayName: String { rawValue }
 }
 
 struct ShareProblem: LocalizedError {
@@ -99,7 +98,7 @@ struct ShareCredentials: Codable {
   private static func query(_ account: String) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "app.glint.sharing",
+      kSecAttrService as String: "app.lumado.sharing",
       kSecAttrAccount as String: account,
     ]
   }

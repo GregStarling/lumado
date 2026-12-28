@@ -140,7 +140,7 @@ Lumado is an **open-source, local-first screen capture, annotation, and recordin
   2. Optional 3-second countdown; pause/resume; graceful handling of display unplug or audio device switch.
   3. Record hardware-encoded H.264 + AAC directly to a local temp MP4 via `ScreenCaptureKit` (`SCRecordingOutput`, backed by VideoToolbox). When webcam PiP is active, composite frames via CoreImage/Metal into the recording pipeline.
   4. Finalize with `-movflags +faststart` (via bundled `ffmpeg` if remux needed).
-  5. **Crash recovery:** Temp files live in `~/Library/Application Support/Glint/recordings/in-progress/` until committed; unfinished recordings are offered for recovery or discard on relaunch.
+  5. **Crash recovery:** Temp files live in `~/Library/Application Support/Lumado/recordings/in-progress/` until committed; unfinished recordings are offered for recovery or discard on relaunch.
 - **GIF Recording:**
   1. Capture region/display to temp clip.
   2. Convert locally with bundled static GPL `ffmpeg` using two-pass palette generation:
@@ -157,7 +157,7 @@ Lumado is an **open-source, local-first screen capture, annotation, and recordin
 - Internal shape model uses normalized image coordinates (`0.0–1.0`) so high-DPI / large (`> 4K`) images preview smoothly and render crisply at full resolution on export while preserving PNG alpha.
 
 ### 4.4 Local History & Durable Offline Queue
-- Stored in `~/Library/Application Support/Glint/glint.sqlite` (WAL mode):
+- Stored in `~/Library/Application Support/Lumado/lumado.sqlite` (WAL mode):
   - `captures`: `capture_id` (UUID), `local_path`, `thumb_path`, `title`, `type`, `size_bytes`, `created_at`, `target_mode` (`local|s3|server`), `remote_item_id`, `share_url`, `upload_status`.
   - `jobs`: `job_id`, `capture_id`, `kind` (`convert_gif|upload_s3|upload_server`), `state`, `attempts`, `next_run_at`, `payload_json`, `last_error`.
 - Failed or offline uploads persist across app restarts, retry with exponential backoff, and appear in a first-class **Failed / Pending Uploads** view with manual Retry and Cancel buttons.
