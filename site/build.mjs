@@ -1,7 +1,8 @@
-import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brand, apple, git, ic } from './icons.mjs'
+import { capture, captureURL } from './screenshots/images.mjs'
 import { people, frame } from './examples.mjs'
 import { siteMeta, apps, competitors, compareFaqs, bestToolFaqs } from './data.mjs'
 import { comparison, headToHead } from './compare.mjs'
@@ -26,6 +27,8 @@ const save = (name, data) => {
 }
 
 mkdirSync('dist', { recursive: true })
+// This folder is generated. Retire old release images when building in place.
+rmSync('dist/assets', { recursive: true, force: true })
 cpSync('assets', 'dist/assets', { recursive: true })
 cpSync('../docs/bird.png', 'dist/assets/bird.png')
 
@@ -49,7 +52,7 @@ function page(path, title, desc, content, opts = {}) {
   const ldJson = opts.schema
     ? `<script type="application/ld+json">${JSON.stringify(opts.schema)}</script>`
     : ''
-  const preload = path === '/' ? '<link rel="preload" href="/assets/booking.webp" as="image">' : ''
+  const preload = path === '/' ? `<link rel="preload" href="${captureURL('booking')}" as="image">` : ''
   const safeTitle = escapeAttr(title)
   const safeDesc = escapeAttr(desc)
 
@@ -73,7 +76,7 @@ const features = [
     'quickcapture',
     'Capture',
     'Capture an open menu',
-    'Click Lumado in the menu bar or Dock. Choose <b>5s Timer</b>, open a menu and drag to capture it when the screen freezes. For a long page, choose <b>Scroll</b>.',
+    'Open Lumado from the menu bar or Dock. Choose <b>5s Timer</b>, then open the menu you want to show. When the screen freezes, drag around the menu. Use <b>Scroll</b> for a long page.',
     'Quick Capture with Screenshot, Annotate, Record, GIF, Window, Full Screen and Scroll controls',
   ],
   [
@@ -109,7 +112,7 @@ const features = [
 const featureSection = `<section class="wrap showcase" id="features" aria-labelledby="feature-title">
 <h2 id="feature-title">How Lumado works</h2>
 <div class="choices" aria-label="Capture tools" role="group">${features.map(([id, name], i) => `<a href="#tool-${id}" ${i === 0 ? 'aria-current="true"' : ''}>${name}</a>`).join('')}</div>
-${features.map(([id, name, title, copy, alt]) => `<article id="tool-${id}" class="feature"><div><h3>${title}</h3><p>${copy}</p></div><figure><img src="/assets/${id === 'comparison' ? 'compare' : id}.webp" alt="${alt}" loading="lazy"></figure></article>`).join('')}
+${features.map(([id, name, title, copy, alt]) => `<article id="tool-${id}" class="feature"><div><h3>${title}</h3><p>${copy}</p></div><figure>${capture(id === 'comparison' ? 'compare' : id, alt)}</figure></article>`).join('')}
 </section>`
 
 const questions = [
@@ -131,7 +134,7 @@ const questions = [
   [
     'privacy',
     'Where does Lumado save my captures?',
-    `Your Mac stores originals, edits and recognized text by default. <b>Redact</b> covers details on a new copy. The original, earlier exports and shared links stay unchanged. <b>Share via Mac</b> sends a copy to the app you choose. Links use <a href="${repo}/blob/v${version}/docs/sharing.md">your server or storage</a>. S3 and R2 links are public. This site uses no analytics scripts or tracking cookies.`,
+    `Your Mac stores originals, edits and recognized text by default. <b>Redact</b> covers details in new exports. The original, earlier exports and shared links stay unchanged. <b>Share via Mac</b> sends a copy to the app you choose. Links use <a href="${repo}/blob/v${version}/docs/sharing.md">your server or storage</a>. S3 and R2 links are public. This site uses no analytics scripts or tracking cookies.`,
   ],
   [
     'updates',

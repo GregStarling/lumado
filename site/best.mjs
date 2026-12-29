@@ -1,4 +1,5 @@
 import { comparisonLinks, faqSection } from './compare.mjs'
+import { capture } from './screenshots/images.mjs'
 import { ic } from './icons.mjs'
 import { honestGaps, bestToolFaqs, siteMeta } from './data.mjs'
 
@@ -8,7 +9,7 @@ const pillars = [
     title: 'Check the fix in the same spot',
     body:
       'Circle the button covering the price. After the fix, choose <b>Recapture</b> on the same display. <b>Compare</b> puts both versions side by side or stacked. Choose <b>Copy both</b> to paste one labeled PNG into a review.',
-    img: '/assets/comparison.webp',
+    img: 'comparison',
     alt: 'Lumado’s PNG export shows a button covering a booking total before the fix and the full price after it',
   },
   {
@@ -16,7 +17,7 @@ const pillars = [
     title: 'Check for private details',
     body:
       'Lumado scans screenshots on your Mac for possible email addresses, phone numbers, card numbers and IPv4 addresses. Open <b>Review privacy</b> to select the matches to redact. Check for anything it missed before you share. Your original stays in the library.',
-    img: '/assets/privacy.webp',
+    img: 'privacy',
     alt: 'Lumado local privacy review flagging an email address and phone number for opaque redaction',
   },
   {
@@ -24,7 +25,7 @@ const pillars = [
     title: 'Point to the detail that matters',
     body:
       'Draw a box with <b>Spotlight</b> to dim everything around a button or line of text. Add an arrow or number the steps in a walkthrough. You can move or undo your marks later. For sensitive text, use solid redaction.',
-    img: '/assets/spotlight.webp',
+    img: 'spotlight',
     alt: 'Lumado annotation editor highlighting a section with Spotlight',
   },
   {
@@ -32,7 +33,7 @@ const pillars = [
     title: 'Show the steps in a recording',
     body:
       'Record an MP4 with optional microphone, system audio and camera. A cursor halo and click zoom help people follow the pointer. Trim a copy or add captions. For a shorter example, record a silent GIF up to 60 seconds.',
-    img: '/assets/recorder.webp',
+    img: 'recorder',
     alt: 'Lumado screen recorder panel with area, audio, camera bubble, and click-zoom options',
   },
   {
@@ -40,7 +41,7 @@ const pillars = [
     title: 'Find a line in a long conversation',
     body:
       'Choose <b>Scroll</b> and scroll by hand, leaving part of the previous view on screen. Lumado stitches the overlapping images together. Later, search the library for a word it recognized in the screenshot. Text recognition runs on your Mac.',
-    img: '/assets/quickcapture.webp',
+    img: 'quickcapture',
     alt: 'Lumado Quick Capture panel with screenshot, annotate, record, GIF, scroll, and search controls',
   },
 ]
@@ -76,7 +77,7 @@ export function bestToolPage(header, download) {
       <h3>${p.title}</h3>
       <p>${p.body}</p>
     </div>
-    <figure><img src="${p.img}" alt="${p.alt}" loading="lazy"></figure>
+    <figure>${capture(p.img, p.alt)}</figure>
   </article>`,
     )
     .join('')}

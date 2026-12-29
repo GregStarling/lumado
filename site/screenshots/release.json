@@ -1,0 +1,79 @@
+{
+  "version": "1.0.2",
+  "build": "16",
+  "commit": "4d995423dd862871170d1409d619d8cb19e03947",
+  "captures": {
+    "quickcapture": {
+      "source": "fixtures/QuickCapture.png",
+      "width": 816,
+      "height": 1020,
+      "sha256": "e45449fc20a74cc6482390f07cbbaa4eaf6858ba9d6129b979d60e7f18611dff"
+    },
+    "spotlight": {
+      "source": "fixtures/Spotlight.png",
+      "width": 2240,
+      "height": 1300,
+      "sha256": "2c6a25f266cdd35b2b297cbe6369f2fb7bf7f5fcb67edb72cb02f2f8f7efd13a"
+    },
+    "privacy": {
+      "source": "fixtures/Privacy.png",
+      "width": 1320,
+      "height": 1024,
+      "sha256": "2ae1bba4bc4a258dbaab89ad0b309deb03d6702b89ae95d1d1a272adb2fecb5b"
+    },
+    "recorder": {
+      "source": "fixtures/Recorder.png",
+      "width": 816,
+      "height": 1020,
+      "sha256": "d2e1dcd23b2ebc832ccf415469213691664be16b7926ceabb9428e13e4e0a79a"
+    },
+    "trail": {
+      "source": "export/trail.png",
+      "width": 2240,
+      "height": 1300,
+      "sha256": "65e4397112c0cb3db771cb6f507dc40b93cf2e502e9bb7a873350cbfeb02a979"
+    },
+    "chart": {
+      "source": "export/chart.png",
+      "width": 2240,
+      "height": 1300,
+      "sha256": "7222b83e339eb934047835e57a98b5c6fc0729821b015293ed8db096d03162dc"
+    },
+    "booking": {
+      "source": "export/booking.png",
+      "width": 2240,
+      "height": 1300,
+      "sha256": "e86fa6826682ea96ef06d0d5afb292898edd5cb181ba6c4c5b089c6d4eb75b6a"
+    },
+    "fixed": {
+      "source": "export/fixed.png",
+      "width": 2240,
+      "height": 1300,
+      "sha256": "d68e4243f7598c245684816deafc04d38eff187de9b882d8f8da028e4b1c2550"
+    },
+    "compare": {
+      "source": "export/compare.png",
+      "width": 2240,
+      "height": 1300,
+      "sha256": "cadfb6f048c40ef9d8258a91d1156676288bffffda2dc63f660d013b5f694a68"
+    },
+    "comparison": {
+      "source": "export/comparison.png",
+      "width": 3072,
+      "height": 905,
+      "sha256": "ef89fa1bfd469171b4d6a0b4b438f92199fd3a1dd596b50b3abcae100cb45809"
+    },
+    "meet": {
+      "source": "export/meet.png",
+      "width": 2240,
+      "height": 1300,
+      "sha256": "9e6e681f6749d6c96cc23ce2c6f37f19e97f39c90b395d9f5da956de875c8be7"
+    },
+    "receipt": {
+      "source": "export/receipt.png",
+      "width": 2240,
+      "height": 1300,
+      "sha256": "68f7c249311e2f9792178c9dcd01b52e6127d8b75a77004f24a43b75b5734791"
+    }
+  }
+}

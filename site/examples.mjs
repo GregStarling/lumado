@@ -1,3 +1,4 @@
+import { capture } from './screenshots/images.mjs'
 import { ic } from './icons.mjs'
 
 // Each fictional page was opened and marked up in the Mac editor for this release.
@@ -21,7 +22,7 @@ export const people = examples.map(([person]) => person)
 const scenes = examples.map(([, image, note, alt], i) => `
   <figure class="example${i === 0 ? ' active' : ''}" aria-hidden="${i !== 0}">
     <div class="sample">
-      <img src="/assets/${image}.webp" alt="${alt}" ${i === 0 ? 'fetchpriority="high"' : 'fetchpriority="low"'}>
+      ${capture(image, alt, i === 0 ? 'fetchpriority="high"' : 'fetchpriority="low"')}
     </div>
     <figcaption>“${note}”</figcaption>
   </figure>`).join('')

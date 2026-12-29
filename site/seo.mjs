@@ -1,3 +1,4 @@
+import { captureURL } from './screenshots/images.mjs'
 import { siteMeta, apps, featureGroups, competitors, honestGaps } from './data.mjs'
 
 const capabilities = [
@@ -29,7 +30,7 @@ export function softwareAppSchema() {
     isAccessibleForFree: true,
     featureList: capabilities,
     screenshot: ['booking', 'spotlight', 'privacy', 'compare', 'recorder'].map(
-      (name) => `${siteMeta.site}/assets/${name}.webp`,
+      (name) => siteMeta.site + captureURL(name),
     ),
     offers: {
       '@type': 'Offer',
