@@ -211,6 +211,26 @@ final class ShareTests: XCTestCase {
     ShareHTTPFixture.verify()
   }
 
+  func testEarlierCompletedMultipartUploadUsesMatchingGlintMarker() async throws {
+    let file = try folder().appendingPathComponent("capture.mp4")
+    try Data(repeating: 0, count: ShareTransfer.threshold).write(to: file)
+    var job = ShareJob(captureID: "video", file: file, title: "test", settings: settings(.s3))
+    job.uploadID = "earlier"
+    job.etags[1] = "finished"
+    let object = "\(storage)/lumado-testing/\(job.key)"
+    let link = "\(cdn)/\(job.key)"
+    let config = ShareHTTPFixture.configuration([
+      .init("POST", object + "?uploadId=earlier", signed, 404),
+      .init("HEAD", object, signed, headers: ["x-amz-meta-glint-id": job.id.uuidString]),
+      .init("HEAD", link)
+    ])
+    let result = try await ShareTransfer(
+      job: job, file: file, credentials: credentials, configuration: config
+    ).run()
+    XCTAssertEqual(result.link?.absoluteString, link)
+    ShareHTTPFixture.verify()
+  }
+
   func testS3MultipartEmbeddedFailure() async throws {
     let file = try folder().appendingPathComponent("capture.mp4")
     try Data(repeating: 0, count: ShareTransfer.threshold).write(to: file)

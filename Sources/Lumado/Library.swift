@@ -84,6 +84,13 @@ final class Library {
       "INSERT INTO captures VALUES (?,?) ON CONFLICT(id) DO UPDATE SET details=excluded.details",
       id: item.id, details: try JSONEncoder().encode(item))
   }
+  // The library is shown in descending rowid order. Keep existing Lumado captures
+  // first, then insert the older library in its original newest-first order.
+  func insertEarlier(_ item: Capture) throws {
+    try execute(
+      "INSERT INTO captures(rowid,id,details) VALUES ((SELECT COALESCE(MIN(rowid),1)-1 FROM captures),?,?)",
+      id: item.id, details: try JSONEncoder().encode(item))
+  }
   func store(_ item: Capture, data: Data? = nil, source: URL? = nil) throws {
     let dest = original(item)
     if let data {

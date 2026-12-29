@@ -8,6 +8,19 @@ enum ShareDestination: String, Codable, CaseIterable {
   case s3 = "Object storage"
   case server = "Lumado server"
 
+  init(from decoder: Decoder) throws {
+    let value = try decoder.singleValueContainer()
+    let name = try value.decode(String.self)
+    if name == "Glint server" {
+      self = .server
+    } else if let destination = Self(rawValue: name) {
+      self = destination
+    } else {
+      throw DecodingError.dataCorruptedError(
+        in: value, debugDescription: "Unknown sharing destination")
+    }
+  }
+
   var displayName: String { rawValue }
 }
 

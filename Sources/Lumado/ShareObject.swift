@@ -146,7 +146,9 @@ extension ShareTransfer {
                 // A dropped connection after CompleteMultipartUpload can leave a completed object.
                 // Confirm its unique marker instead of guessing that this key's contents are ours.
                 let stored = try? await object("HEAD")
-                if stored?.1.value(forHTTPHeaderField: "x-amz-meta-lumado-id") != job.id.uuidString {
+                let marker = stored?.1.value(forHTTPHeaderField: "x-amz-meta-lumado-id")
+                    ?? stored?.1.value(forHTTPHeaderField: "x-amz-meta-glint-id")
+                if marker != job.id.uuidString {
                     try await update { $0.uploadID = nil; $0.etags.removeAll() }
                     throw ShareProblem("Multipart session expired. Restarting the upload.", retryable: true)
                 }

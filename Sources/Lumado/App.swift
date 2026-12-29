@@ -124,6 +124,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       let root = try FileManager.default.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appendingPathComponent("Lumado")
+      do {
+        try LibraryMigration.prepare(root)
+      } catch {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t import the earlier library"
+        alert.informativeText = error.localizedDescription
+          + "\n\nYour earlier files are unchanged. Lumado will try again next time you open it."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Open Without Importing")
+        if alert.runLumadoModal() != .alertSecondButtonReturn {
+          NSApp.terminate(nil)
+          return
+        }
+      }
       try bootstrap(at: root)
       let openingFiles = openPendingFiles()
       if !loginLaunch && !openingFiles { showLauncher() }
