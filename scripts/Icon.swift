@@ -15,8 +15,15 @@ for size in [16, 32, 128, 256, 512] {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
     let ctx = NSGraphicsContext.current!.cgContext
     ctx.interpolationQuality = .high
-    let inset = (CGFloat(side) * 0.04).rounded()
-    mark.draw(in: NSRect(x: 0, y: 0, width: side, height: side).insetBy(dx: inset, dy: inset))
+    // Match the macOS icon footprint. Without a base macOS shrinks the art onto gray.
+    ctx.scaleBy(x: CGFloat(side) / 100, y: CGFloat(side) / 100)
+    let base = NSBezierPath(
+      roundedRect: NSRect(x: 8, y: 8, width: 84, height: 84), xRadius: 19, yRadius: 19)
+    NSGradient(
+      starting: NSColor(srgbRed: 0.98, green: 0.99, blue: 1, alpha: 1),
+      ending: NSColor(srgbRed: 0.77, green: 0.89, blue: 1, alpha: 1)
+    )!.draw(in: base, angle: -74)
+    mark.draw(in: NSRect(x: 10, y: 10, width: 80, height: 80))
     NSGraphicsContext.restoreGraphicsState()
     let filename = "icon_\(size)x\(size)" + (scale == 2 ? "@2x" : "") + ".png"
     try image.representation(using: .png, properties: [:])!.write(
