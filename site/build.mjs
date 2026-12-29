@@ -57,7 +57,7 @@ function page(path, title, desc, content, opts = {}) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><meta name="description" content="${safeDesc}">
 ${path === '/404' ? '<meta name="robots" content="noindex">' : '<link rel="canonical" href="' + url + '">'}
-<meta name="theme-color" content="#f8fbff"><link rel="icon" type="image/png" href="/assets/icon.png"><link rel="apple-touch-icon" href="/assets/icon.png">
+<meta name="theme-color" content="#fcfcfa"><link rel="icon" type="image/png" href="/assets/icon.png"><link rel="apple-touch-icon" href="/assets/icon.png">
 <meta property="og:type" content="${ogType}"><meta property="og:site_name" content="Lumado"><meta property="og:title" content="${safeTitle}"><meta property="og:description" content="${safeDesc}"><meta property="og:url" content="${url}">
 <meta property="og:image" content="${site}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${escapeAttr(ogAlt)}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safeTitle}"><meta name="twitter:description" content="${safeDesc}"><meta name="twitter:image" content="${site}/assets/social.jpg">

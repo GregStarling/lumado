@@ -2,16 +2,16 @@
   box-sizing: border-box;
 }
 body {
-  --blue: #1d4ed8;
-  --navy: #0e182a;
-  --muted: #475569;
+  --width: min(89%, 1210px);
+  --navy: #0d1b30;
+  --muted: #42516a;
+  --blue: #174ed7;
+  --paper: #fcfcfa;
+  --rule: #dae1e9;
   color: var(--navy);
   background: white;
   margin: 0;
-  font:
-    16px/1.4 -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
+  font: 16px/1.45 system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 header,
@@ -25,8 +25,8 @@ header a,
   align-items: center;
 }
 header {
-  width: min(87%, 1180px);
-  height: 96px;
+  width: var(--width);
+  height: 90px;
   justify-content: space-between;
   margin: 0 auto;
 }
@@ -49,20 +49,19 @@ button {
 header a:hover {
   color: var(--blue);
 }
-a:focus-visible,
-button:focus-visible {
-  outline: 3px solid #174ba8;
-  outline-offset: 5px;
+header a {
+  font-size: 15px;
+  font-weight: 510;
 }
 .brand {
-  font-size: 25px;
-  font-weight: 690;
-  letter-spacing: -0.052em;
-  gap: 10px;
+  font-size: 24px;
+  letter-spacing: -0.045em;
+  font-weight: 680;
+  gap: 8px;
 }
 .brand img {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
 }
 svg {
   width: 20px;
@@ -85,77 +84,49 @@ small {
 h1 {
   font-weight: 650;
   text-wrap: balance;
-  letter-spacing: -0.065em;
-  line-height: 1.05;
-  font-size: clamp(50px, 5.55vw, 86px);
+  letter-spacing: -0.045em;
+  line-height: 1.06;
+  font-size: clamp(38px, 4.3vw, 58px);
 }
 .actions {
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 12px;
   align-items: center;
 }
 .download {
-  box-shadow:
-    0 1px 2px #122a722e,
-    0 6px 13px #13348e13,
-    inset 0 1px 0 #ffffff40;
   justify-content: center;
-  min-height: 56px;
-  border-radius: 14px;
-  background: var(--blue);
+  min-height: 55px;
+  padding: 0 23px 1px;
+  border-radius: 13px;
   color: white;
-  font-size: 18px;
+  background: #1854e1;
+  font-size: 17px;
+  line-height: 1.2;
   font-weight: 590;
-  padding: 0 25px 1px;
   letter-spacing: -0.025em;
-}
-.actions svg {
-  width: 23px;
-  height: 23px;
+  box-shadow: inset 0 1px 0 #ffffff38, 0 1px 1px #12304c22, 0 5px 12px -6px #0e328e64;
 }
 .download:hover {
-  background: #133aaf;
+  background: #1344bc;
+}
+.download svg {
+  width: 22px;
+  height: 22px;
 }
 small {
+  color: var(--muted);
   font-size: 14px;
   line-height: 1.45;
-  color: #506076;
-  letter-spacing: -0.011em;
+  letter-spacing: -0.013em;
   text-wrap: balance;
 }
 .masthead {
-  --width: min(89%, 1210px);
-  --navy: #0d1b30;
-  --muted: #42516a;
-  --blue: #174ed7;
-  color: var(--navy);
-  background: #fcfcfa;
+  background: var(--paper);
   border-bottom: 1px solid #17233218;
-  font-family: system-ui, sans-serif;
 }
-.masthead header,
 .hero {
   width: var(--width);
-}
-.masthead header {
-  height: 90px;
-}
-.masthead header a {
-  font-size: 15px;
-  font-weight: 510;
-}
-.masthead .brand {
-  font-size: 24px;
-  letter-spacing: -0.045em;
-  font-weight: 680;
-  gap: 8px;
-}
-.masthead .brand img {
-  width: 44px;
-  height: 44px;
-}
-.hero {
   margin: auto;
   display: grid;
   grid-template-columns: 37% 60%;
@@ -215,27 +186,6 @@ small {
 }
 .hero .actions {
   align-items: start;
-  gap: 12px;
-}
-.hero .actions small {
-  font-size: 14px;
-  letter-spacing: -0.013em;
-}
-.hero .download {
-  border-radius: 13px;
-  min-height: 55px;
-  font-size: 17px;
-  line-height: 1.2;
-  padding: 0 23px 1px;
-  background: #1854e1;
-  box-shadow: inset 0 1px 0 #ffffff38, 0 1px 1px #12304c22, 0 5px 12px -6px #0e328e64;
-}
-.hero .download:hover {
-  background: #1344bc;
-}
-.hero .download svg {
-  width: 22px;
-  height: 22px;
 }
 .frame {
   position: relative;
@@ -310,31 +260,22 @@ small {
   }
 }
 @media (max-width: 970px) {
-  .actions small {
-    font-size: 13px;
-  }
   header nav {
     gap: 18px;
   }
 }
 @media (max-width: 740px) {
-  header {
-    height: 68px;
-    width: 89%;
+  body {
+    --width: min(89%, 560px);
   }
-  .masthead header {
+  header {
     height: 70px;
   }
-  .masthead {
-    --width: min(89%, 540px);
-  }
-  header .brand,
-  .masthead .brand {
+  header .brand {
     font-size: 22px;
     gap: 6px;
   }
-  header .brand img,
-  .masthead .brand img {
+  header .brand img {
     width: 36px;
     height: 36px;
   }
@@ -367,20 +308,14 @@ small {
   }
   .actions,
   .hero .actions {
+    align-items: stretch;
+    text-align: center;
     gap: 10px;
   }
-  .download,
-  .hero .download {
+  .download {
     min-height: 52px;
     font-size: 16px;
     padding-inline: 20px;
-  }
-  .hero .actions {
-    align-items: stretch;
-    text-align: center;
-  }
-  .hero .actions small {
-    font-size: 14px;
   }
   .frame {
     margin: 32px -2.75vw 0;
@@ -472,30 +407,25 @@ a:hover {
   padding: 4px 8px;
 }
 .wrap {
-  width: min(87%, 1180px);
+  width: var(--width);
   margin: auto;
 }
 h2,
 h3 {
   font-weight: 635;
-  letter-spacing: -0.048em;
+  letter-spacing: -0.038em;
   line-height: 1.1;
   margin: 0;
   text-wrap: balance;
 }
 h2 {
-  font-size: clamp(32px, 3.5vw, 50px);
+  font-size: clamp(30px, 3.05vw, 42px);
 }
 h3 {
-  font-size: clamp(24px, 2.4vw, 36px);
+  font-size: clamp(23px, 2.2vw, 30px);
 }
 .showcase {
   padding: 54px 0 104px;
-  width: min(89%, 1210px);
-}
-.showcase h2 {
-  font-size: clamp(34px, 3.3vw, 46px);
-  font-weight: 640;
 }
 .choices {
   display: flex;
@@ -673,9 +603,6 @@ footer a {
   height: 30px;
 }
 @media (max-width: 970px) {
-  .wrap {
-    width: 90%;
-  }
   .feature {
     grid-template-columns: 36% 59%;
     gap: 5%;
@@ -774,20 +701,14 @@ footer a {
   white-space: nowrap;
 }
 .comparison {
-  padding: 68px 0 96px;
+  padding: 28px 0 86px;
 }
 .compare-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 36px;
-  margin-bottom: 52px;
-}
-.compare-title h1,
-.missing h1 {
-  font-size: clamp(42px, 4.4vw, 61px);
-  letter-spacing: -0.058em;
-  line-height: 1.055;
+  margin-bottom: 40px;
 }
 .compare-title .actions {
   flex-shrink: 0;
@@ -964,7 +885,7 @@ footer a {
 }
 @media (max-width: 740px) {
   .comparison {
-    padding: 28px 0 55px;
+    padding: 14px 0 55px;
   }
   .compare-title,
   .choices-guide {
@@ -975,10 +896,6 @@ footer a {
   }
   .compare-title .actions {
     margin-top: 24px;
-    align-items: start;
-  }
-  .compare-title .actions small {
-    text-align: left;
   }
   .mobile-prices summary {
     font-size: 18px;
@@ -1019,7 +936,7 @@ footer a {
 
 /* Breadcrumbs, verdicts, feature matrix, head-to-head and pillar pages */
 .crumb {
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 .crumb ol {
   display: flex;
@@ -1038,10 +955,18 @@ footer a {
   gap: 8px;
 }
 .crumb li + li::before {
-  content: '/';
-  color: #94a3b8;
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+  margin-right: 3px;
 }
 .crumb a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
   color: var(--muted);
   text-decoration: none;
 }
@@ -1372,7 +1297,7 @@ footer a {
 .snap-price strong {
   font-size: clamp(32px, 3vw, 42px);
   font-weight: 660;
-  letter-spacing: -0.048em;
+  letter-spacing: -0.038em;
   font-variant-numeric: tabular-nums;
 }
 .snap-price span {
