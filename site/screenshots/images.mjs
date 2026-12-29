@@ -23,5 +23,5 @@ export function captureURL(name) {
 export function capture(name, alt, loading = 'loading="lazy"') {
   const url = captureURL(name)
   const { width, height } = manifest.captures[name]
-  return `<img src="${url}" width="${width}" height="${height}" alt="${alt}" ${loading}>`
+  return `<a class="open-capture" href="${url}"><span class="sr">Enlarge screenshot. </span><img src="${url}" width="${width}" height="${height}" alt="${alt}" ${loading}></a>`
 }

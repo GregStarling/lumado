@@ -40,6 +40,9 @@ if (examples) {
     button.querySelector('path').setAttribute('d', enabled ? 'M8 5V19M16 5V19' : 'M7 5L18 12 7 19Z')
     schedule()
   }
+  examples.addEventListener('focusin', (event) => {
+    if (event.target.closest('.open-capture')) play(false)
+  })
   button.onclick = () => play(!running)
   document.querySelector('#next').onclick = () => {
     play(false)
@@ -97,4 +100,48 @@ if (comparison) {
   window.addEventListener('resize', pinApps)
   window.addEventListener('scroll', pinApps, { passive: true })
   pinApps()
+}
+
+const captures = document.querySelectorAll('.open-capture')
+if (captures.length && typeof HTMLDialogElement !== 'undefined') {
+  const viewer = document.createElement('dialog')
+  viewer.className = 'viewer'
+  viewer.setAttribute('aria-label', 'Enlarged Lumado screenshot')
+  viewer.innerHTML = `<div class="viewer-bar">
+    <button type="button">Zoom in</button>
+    <form method="dialog"><button>Close</button></form>
+  </div><div class="pan" role="region" aria-label="Screenshot"></div>`
+  document.body.append(viewer)
+  const pan = viewer.querySelector('.pan')
+  const zoom = viewer.querySelector('button')
+  function setZoom(large, x = 0.5, y = 0.5) {
+    pan.classList.toggle('large', large)
+    zoom.textContent = large ? 'Fit image' : 'Zoom in'
+    pan.tabIndex = large ? 0 : -1
+    pan.scrollLeft = pan.scrollWidth * x - pan.clientWidth / 2
+    pan.scrollTop = pan.scrollHeight * y - pan.clientHeight / 2
+  }
+  zoom.onclick = () => setZoom(!pan.classList.contains('large'))
+  pan.onclick = (event) => {
+    if (event.target === pan) viewer.close()
+  }
+  viewer.addEventListener('close', () => pan.replaceChildren())
+  for (const link of captures) {
+    link.setAttribute('aria-haspopup', 'dialog')
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      event.preventDefault()
+      link.focus({ preventScroll: true })
+      const source = link.querySelector('img')
+      const rect = source.getBoundingClientRect()
+      const image = new Image(source.naturalWidth, source.naturalHeight)
+      image.src = source.src
+      image.alt = source.alt
+      pan.replaceChildren(image)
+      viewer.showModal()
+      const x = event.detail ? (event.clientX - rect.left) / rect.width : 0.5
+      const y = event.detail ? (event.clientY - rect.top) / rect.height : 0.5
+      setZoom(rect.width > innerWidth * 0.78, x, y)
+    })
+  }
 }
