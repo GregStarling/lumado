@@ -20,10 +20,10 @@ for size in [16, 32, 128, 256, 512] {
     let base = NSBezierPath(
       roundedRect: NSRect(x: 8, y: 8, width: 84, height: 84), xRadius: 19, yRadius: 19)
     NSGradient(
-      starting: NSColor(srgbRed: 0.98, green: 0.99, blue: 1, alpha: 1),
-      ending: NSColor(srgbRed: 0.77, green: 0.89, blue: 1, alpha: 1)
+      starting: NSColor(srgbRed: 0.18, green: 0.39, blue: 0.81, alpha: 1),
+      ending: NSColor(srgbRed: 0.035, green: 0.105, blue: 0.265, alpha: 1)
     )!.draw(in: base, angle: -74)
-    mark.draw(in: NSRect(x: 10, y: 10, width: 80, height: 80))
+    mark.draw(in: NSRect(x: 13, y: 13, width: 74, height: 74))
     NSGraphicsContext.restoreGraphicsState()
     let filename = "icon_\(size)x\(size)" + (scale == 2 ? "@2x" : "") + ".png"
     try image.representation(using: .png, properties: [:])!.write(
