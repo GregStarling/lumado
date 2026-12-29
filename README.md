@@ -10,7 +10,9 @@ Free for Apple silicon Macs with macOS 15 or later. The signed and notarized ins
 
 Quit any running copy of Lumado. Open the disk image, drag **Lumado** into **Applications** and open it from there. Choose **Set up screen access** to capture your screen, or try the sample in an empty library without granting permission. The **Lumado Guide** folder on the disk image includes an offline walkthrough, sample pages and source code.
 
-Updates are manual. Download the latest signed disk image and replace the app in Applications while Lumado is closed. Your local library is stored separately. See the [verification report](docs/verification.md) for test coverage and open checks.
+**Check for updates.** In packaged builds from this checkout, choose **Lumado → Check for Updates…** or **Quick Capture → More (…) → Check for Updates…**. When a signed update is available, choose **Update**. Lumado downloads and verifies the update, installs it and reopens automatically. Finish any capture or export first. Choose **Not Now** to keep working.
+
+**Moving from the published 1.0.2 build or earlier?** Install the first release with the updater manually. Download [the latest signed disk image](https://github.com/GregStarling/lumado/releases/latest), quit Lumado and replace the app in Applications. Your local library is stored separately. If the update feed is unavailable, **View Release** opens the manual download when GitHub lists a newer Mac version. See the [verification report](docs/verification.md) for test coverage and open checks.
 
 ## Upgrading from 1.0.1 or Glint
 
@@ -36,9 +38,11 @@ For a larger target, drop images or videos on Lumado’s Dock icon, even when th
 ### Scrolling screenshots
 
 1. Open **Scroll** in Quick Capture or **Scrolling screenshot** in the library. **Scrolling Screenshot** is also in the Capture and Dock menus.
-2. Drag around the visible scrolling content on one display, leaving out the browser toolbar, sticky headers, video and animated sidebars. Wait until the small progress panel appears.
-3. Scroll down manually by less than half a window at a time. Pause for the height to grow. Lumado checks the overlap and ignores repeats. If the panel warns you, slowly scroll back up until it finds a match. Identical rows and changing content can prevent a reliable join.
-4. Choose **Finish** to open one editable PNG, **Keep last match** to save the part matched so far, or **Cancel** to discard it. Each result is limited to 24,000 pixels in height or 36 megapixels, whichever comes first. The recorder and scroll panel are separate tools.
+2. Drag around the scrolling content on one display. Keep the center inside the page and leave out the toolbar, scrollbar, sticky headers and animated sidebars.
+3. In builds from this checkout, Lumado scrolls automatically and opens one editable PNG when the page stops moving. The first time, choose **Auto-scroll** to allow Lumado in **System Settings → Privacy & Security → Accessibility**, return to the page and choose **Auto-scroll** again. You can always scroll by hand. The published 1.0.2 build uses manual scrolling and **Finish**.
+4. Choose **Done** to stop early and keep the screenshot, or press **Esc** to discard it. **Pause** lets you scroll by hand. Choose **Auto-scroll** to resume.
+
+If nothing moves, scroll down by less than half a window at a time. If the panel loses the overlap, slowly scroll back up until it finds a match. During a warning, **Done** keeps only the last verified result. Captures are limited to 24,000 pixels in height or 36 megapixels, whichever comes first.
 
 Open [the offline sample page](docs/scroll-check.html) in a browser to check all six section numbers. All contact details on it are fictional.
 
@@ -65,7 +69,7 @@ open -R .build/Lumado.app
 
 The second command reveals the app in Finder. Move it to Applications before opening it for everyday use. Quit any earlier copy first.
 
-The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources or binaries as appropriate. It compiles the media helper, builds the app for Apple silicon only, applies an ad hoc signature, verifies the bundle, renders synthetic sample windows and creates `.build/Lumado.zip`. Keep the checkout in a directory without spaces for the native dependency build. For a quick development build use `swift build`. Run the packaged app for permissions, recording and login item checks. A development build without a prepared Sparkle framework omits the updater.
+The script downloads checksum-pinned Sparkle, FFmpeg, x264 and pkgconf sources or binaries as appropriate. It compiles the media helper, builds the app for Apple silicon only, applies an ad hoc signature, verifies the bundle, renders synthetic sample windows and creates `.build/Lumado.zip`. Keep the checkout in a directory without spaces for the native dependency build. For a quick development build use `swift build`. Run the packaged app for permissions, recording and login item checks. An unbundled development build can show the latest public release but lacks an installed version to compare.
 
 ### Editing a capture
 

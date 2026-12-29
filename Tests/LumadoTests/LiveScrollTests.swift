@@ -14,7 +14,16 @@
       try await runScroll(withPointer: true)
     }
 
-    @MainActor private func runScroll(withPointer: Bool) async throws {
+    #if LUMADO_LIVE_WHEEL
+      @MainActor func testAutoScrollOwnWindowToBottom() async throws {
+        guard CGPreflightPostEventAccess() else {
+          throw Problem("Already authorized host required.")
+        }
+        try await runScroll(withPointer: false, automatic: true)
+      }
+    #endif
+
+    @MainActor private func runScroll(withPointer: Bool, automatic: Bool = false) async throws {
       NSApplication.shared.setActivationPolicy(.prohibited)
       guard CGPreflightScreenCaptureAccess() else {
         throw Problem("Already authorized host required.")
@@ -62,12 +71,23 @@
         container.addSubview(pointer)
       }
       window.contentView = container
-      window.order(.below, relativeTo: 0)
+      if automatic {
+        let area = try XCTUnwrap(NSScreen.screens.first).visibleFrame
+        window.setFrameOrigin(CGPoint(x: area.minX + 24, y: area.minY + 24))
+        window.level = .floating
+        window.ignoresMouseEvents = false
+        window.hidesOnDeactivate = false
+        window.orderFrontRegardless()
+      } else {
+        window.order(.below, relativeTo: 0)
+      }
       defer { window.orderOut(nil) }
       let capture = Screenshot(s)
-      func sample(_ offset: Int) async throws -> CGImage {
-        view.contentView.scroll(to: CGPoint(x: 0, y: 800 - offset))
-        view.reflectScrolledClipView(view.contentView)
+      func sample(_ offset: Int?) async throws -> CGImage {
+        if let offset {
+          view.contentView.scroll(to: CGPoint(x: 0, y: 800 - offset))
+          view.reflectScrolledClipView(view.contentView)
+        }
         window.display()
         try await Task.sleep(for: .milliseconds(230))
         let mine = try await SCShareableContent.currentProcess
@@ -81,7 +101,37 @@
       }
       let first = try await sample(0)
       let output: CGImage
-      if withPointer {
+      if automatic {
+        // Only our own window is eligible. After the initial positioning,
+        // only the production wheel driver can move the view.
+        let screen = try XCTUnwrap(window.screen)
+        let rect = window.frame
+        let region = Region(
+          display: screen.lumadoID,
+          rect: CGRect(
+            origin: screen.frame.relative(rect.origin),
+            size: CGSize(
+              width: rect.width / screen.frame.width, height: rect.height / screen.frame.height)))
+        let driver = try XCTUnwrap(
+          ScrollDriver.live(screen: screen, region: region, windows: [window.windowNumber]))
+        var result: CGImage?
+        let session = try ScrollSession(first: first) { result = $0 }
+        defer { session.finish(false) }
+        session.configure(driver)
+        session.start { try await sample(nil) }
+        for _ in 0..<450 where session.automatic {
+          // XCTest runs the main run loop without NSApplication.run().
+          while let event = NSApp.nextEvent(
+            matching: .scrollWheel, until: .distantPast, inMode: .default, dequeue: true)
+          {
+            XCTAssertEqual(event.windowNumber, window.windowNumber)
+            if event.window === window { NSApp.sendEvent(event) }
+          }
+          try await Task.sleep(for: .milliseconds(20))
+        }
+        output = try XCTUnwrap(result, session.status)
+        XCTAssertEqual(view.contentView.bounds.minY, 0, accuracy: 0.01)
+      } else if withPointer {
         // Exercise the real sample timer and last-frame check without
         // showing controls, touching the desktop or using the live library.
         var result: CGImage?
@@ -117,10 +167,11 @@
         text.contains("Section 1 ") && text.contains("Section 24 "), String(text.prefix(200)))
       XCTAssertEqual(s.items.count, 1)
       print(
-        "SCROLL window-only pointer=\(withPointer) \(first.width)x\(first.height) x5 → \(output.width)x\(output.height) local editable PNG"
+        "SCROLL window-only pointer=\(withPointer) auto=\(automatic) \(first.width)x\(first.height) → \(output.width)x\(output.height) local editable PNG"
       )
       if let folder = ProcessInfo.processInfo.environment["LUMADO_SCROLL_FIXTURES"] {
-        let filename = withPointer ? "ScrollPointer.png" : "Scroll.png"
+        let filename =
+          automatic ? "AutoScroll.png" : withPointer ? "ScrollPointer.png" : "Scroll.png"
         try Raster.encode(output).write(
           to: URL(fileURLWithPath: folder).appendingPathComponent(filename))
       }

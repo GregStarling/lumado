@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct QuickCapture: View {
   enum Action: Equatable {
     case screenshot, timedScreenshot, annotate, scroll, window, display, video, gif, stop
-    case launcher, locate, library, settings, setup, uploads, sharing, paste, importFile, quit
+    case launcher, locate, library, settings, updates, setup, uploads, sharing, paste, importFile, quit
     case open(Capture)
     case save(Capture)
     case share(Capture)
@@ -60,6 +60,7 @@ struct QuickCapture: View {
           Button("Sharing destinations…") { perform(.sharing) }
           Button("Open library") { perform(.library) }
           Divider()
+          Button("Check for Updates…") { perform(.updates) }
           Button("Quit Lumado") { perform(.quit) }
         } label: {
           Image(systemName: "ellipsis.circle").font(.system(size: 16)).frame(width: 24, height: 30)

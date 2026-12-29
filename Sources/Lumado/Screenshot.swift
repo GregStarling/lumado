@@ -103,7 +103,16 @@ extension Region {
             }
           }
           guard !frames.isEmpty else { throw Problem("No displays available.") }
-          show(frames, mode: mode)
+          // Only scroll a regular app window from the original capture.
+          var windows = Set<Int>()
+          if mode == .scroll {
+            for window in catalog.windows where window.isOnScreen && window.windowLayer == 0 {
+              guard let pid = window.owningApplication?.processID, pid > 0, pid != getpid()
+              else { continue }
+              windows.insert(Int(window.windowID))
+            }
+          }
+          show(frames, mode: mode, scrollWindows: windows)
         case .full:
           let mouse = NSEvent.mouseLocation
           let id = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.lumadoID
@@ -183,7 +192,9 @@ extension Region {
     config.height = Int(points.height * scale)
     return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
   }
-  func saveSelection(_ image: CGImage, region: Region, mode: SelectionMode) throws {
+  func saveSelection(
+    _ image: CGImage, region: Region, mode: SelectionMode, scrollWindows: Set<Int> = []
+  ) throws {
     if mode == .scroll {
       let first = try region.crop(image)
       guard let screen = NSScreen.screens.first(where: { $0.lumadoID == region.display }) else {
@@ -201,7 +212,8 @@ extension Region {
       onScrollStart()
       let originalFrame = screen.frame
       let originalScale = screen.backingScaleFactor
-      session.show(on: screen, region: region) { [weak self] in
+      let driver = ScrollDriver.live(screen: screen, region: region, windows: scrollWindows)
+      session.show(on: screen, region: region, driver: driver) { [weak self] in
         guard let self, self.preflight(),
           let display = NSScreen.screens.first(where: { $0.lumadoID == region.display }),
           display.frame == originalFrame, display.backingScaleFactor == originalScale
@@ -225,7 +237,9 @@ extension Region {
       s.onOpen()
     }
   }
-  func show(_ frames: [(NSScreen, CGImage)], mode: SelectionMode = .region) {
+  func show(
+    _ frames: [(NSScreen, CGImage)], mode: SelectionMode = .region, scrollWindows: Set<Int> = []
+  ) {
     dismiss()
     NSApp.activate(ignoringOtherApps: true)
     for (screen, image) in frames {
@@ -244,7 +258,9 @@ extension Region {
         self?.dismiss()
         guard let rect, let self else { return }
         let region = Region(display: id, rect: rect)
-        do { try saveSelection(image, region: region, mode: mode) } catch {
+        do {
+          try saveSelection(image, region: region, mode: mode, scrollWindows: scrollWindows)
+        } catch {
           s.failure = error.localizedDescription
           s.onOpen()
         }
@@ -326,7 +342,7 @@ final class RegionPicker: NSView {
     if (scrollMode || clickForDisplay) && anchor == nil {
       let help =
         (scrollMode
-        ? "Select the scrolling content — Esc to cancel"
+        ? "Select content to auto-scroll — Esc to cancel"
         : "Drag to select, click for full screen, or Esc to cancel") as NSString
       let attributes: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: SelectionOverlay.ink,

@@ -9,6 +9,9 @@ extension Screenshot {
     var applicationName: String? { bundleIdentifier }
   }
   struct Window {
+    // Synthetic captures must never drive a real application.
+    let windowID: CGWindowID = 0
+    let isOnScreen = false
     let owningApplication: Application?
     let generation: Int
     let windowLayer: Int

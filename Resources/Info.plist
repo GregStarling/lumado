@@ -40,5 +40,7 @@
  <key>SURequireFeedBundleIdentifier</key><true/>
  <key>SUVerifyUpdateBeforeExtraction</key><true/>
  <key>SUEnableAutomaticChecks</key><false/>
+ <key>SUFeedURL</key><string>https://github.com/GregStarling/lumado/releases/latest/download/appcast.xml</string>
+ <key>SUPublicEDKey</key><string>wh1nb7wqP6dK+GzYCO4d51Q/eSO4uUwJ52/clWiBgzQ=</string>
 </dict>
 </plist>

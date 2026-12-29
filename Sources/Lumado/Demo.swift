@@ -116,7 +116,7 @@ enum Fixture {
     let keys = Shortcuts(defaults: defaults, bindings: [])
     try panelShot(
       PreferencesView(
-        shortcuts: keys, sharing: {}, update: nil, login: .notRegistered,
+        shortcuts: keys, sharing: {}, update: {}, login: .notRegistered,
         access: access, setup: {}
       ).defaultAppStorage(defaults), "Settings")
     let sharing = SharingController(directory: temp) { _, _ in }
@@ -221,7 +221,11 @@ enum Fixture {
     recorder.close()
     try panelShot(CountdownBar(timer: ScreenshotCountdown(), cancel: {}), "Timer")
     let scroll = try ScrollSession(first: contacts) { _ in }
+    scroll.configure(
+      ScrollDriver(allowed: { true }, requestAccess: {}, onTarget: { true }, advance: { false }))
     try panelShot(ScrollBar(session: scroll), "Scrolling")
+    scroll.toggleAutomatic()
+    try panelShot(ScrollBar(session: scroll), "ScrollingPaused")
     for job in s.indexingJobs.values { job.cancel() }
   }
 }

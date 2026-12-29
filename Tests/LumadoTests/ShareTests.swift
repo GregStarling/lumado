@@ -4,7 +4,7 @@ import XCTest
 @testable import Lumado
 
 /// URLSession remains real. All requests, including presigned destinations, stay in memory.
-private final class ShareHTTPFixture: URLProtocol {
+final class ShareHTTPFixture: URLProtocol {
   struct Step {
     let method: String
     let url: String

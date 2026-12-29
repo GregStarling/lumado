@@ -102,13 +102,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   let quickPopover = NSPopover()
   private var statusMenu: NSMenu?
   var prefs: NSWindow?
+  private var updateWindow: NSWindow?
   var access: MacAccess!
   private var guide: NSPanel?
   private var accessTimer: Timer?
   var flyout: NSPanel?
   var pins = [NSPanel]()
   #if canImport(Sparkle)
-    var updater: SPUStandardUpdaterController?
+    private var updater: SPUUpdater?
   #endif
   // A click in Finder or the Dock should always show Quick Capture, even after
   // onboarding. A login-item launch can stay in the background.
@@ -220,14 +221,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     shortcuts = Shortcuts()
     shortcuts.trigger = { [weak self] index in self?.performCommand(index) }
     window.setFrameAutosaveName("Lumado Library")
-    #if canImport(Sparkle)
-      if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil,
-        Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
-      {
-        updater = SPUStandardUpdaterController(
-          startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
-      }
-    #endif
     menus()
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -335,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     if !quickPopover.isShown { showLauncher() }
   }
   func performQuickAction(_ action: QuickCapture.Action) {
-    if action != .video && action != .gif { hideLauncher() }
+    if action != .video && action != .gif && action != .updates { hideLauncher() }
     switch action {
     case .screenshot, .timedScreenshot, .annotate:
       flyout?.orderOut(nil)
@@ -354,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     case .locate: locateMenuBarItem()
     case .library: open()
     case .settings: settings()
+    case .updates: checkForUpdates()
     case .setup: showAccessGuide()
     case .uploads: performCommand(7)
     case .sharing: performCommand(6)
@@ -434,24 +428,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     if !access.state.screen { access.openPane() }
   }
   func windowWillClose(_ notification: Notification) {
+    if let updateWindow, (notification.object as? NSWindow) === updateWindow {
+      self.updateWindow = nil
+    }
     if let guide, (notification.object as? NSWindow) === guide {
       accessTimer?.invalidate()
       accessTimer = nil
       self.guide = nil
     }
   }
+  // An update download can finish while a capture is still in memory.
+  // Recheck both the screenshot and recorder before allowing a relaunch.
+  var canRelaunchForUpdate: Bool {
+    guard let capturer, !capturer.busy, capturer.overlays.isEmpty,
+      !capturer.countdown.isRunning, capturer.scrolling == nil,
+      let phase = recorder?.phase
+    else { return false }
+    return phase == .setup || phase == .recovery
+  }
+  @objc func checkForUpdates() {
+    NSApp.activate(ignoringOtherApps: true)
+    if let updateWindow {
+      updateWindow.makeKeyAndOrderFront(nil)
+      return
+    }
+    #if canImport(Sparkle)
+      if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
+        if updater == nil {
+          let driver = LumadoUpdateDriver(hostBundle: .main, delegate: nil)
+          driver.present = { $0.runLumadoModal() }
+          driver.feedUnavailable = { [weak self] in self?.showPublicRelease() }
+          driver.canRelaunch = { [weak self] in self?.canRelaunchForUpdate == true }
+          let candidate = SPUUpdater(
+            hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: nil)
+          do {
+            try candidate.start()
+            updater = candidate
+          } catch {
+            NSAlert(error: error).runLumadoModal()
+            return
+          }
+        }
+        updater?.checkForUpdates()
+        return
+      }
+    #endif
+    showPublicRelease()
+  }
+  private func showPublicRelease() {
+    if updateWindow == nil {
+      let view = UpdateCheckView { [weak self] in self?.updateWindow?.close() }
+      let panel = NSWindow(contentViewController: NSHostingController(rootView: view))
+      panel.title = "Lumado Updates"
+      panel.appearance = NSAppearance(named: .aqua)
+      panel.styleMask = [.titled, .closable]
+      panel.isReleasedWhenClosed = false
+      panel.delegate = self
+      panel.center()
+      updateWindow = panel
+    }
+    updateWindow?.makeKeyAndOrderFront(nil)
+  }
   @objc func settings() {
     access.refresh()
     if prefs == nil {
-      var update: (() -> Void)?
-      #if canImport(Sparkle)
-        if let updater { update = { updater.checkForUpdates(nil) } }
-      #endif
       let p = NSWindow(
         contentViewController: NSHostingController(
           rootView: PreferencesView(
             shortcuts: shortcuts, sharing: { [weak self] in self?.sharing.showSettings() },
-            update: update, access: access, setup: { [weak self] in self?.showAccessGuide() })))
+            update: { [weak self] in self?.checkForUpdates() }, access: access,
+            setup: { [weak self] in self?.showAccessGuide() })))
       p.appearance = NSAppearance(named: .aqua)
       p.title = "Lumado Settings"
       p.isReleasedWhenClosed = false
@@ -579,9 +625,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     menu.addItem(.separator())
     menu.addItem(
+      withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: ""
+    ).target = self
+    menu.addItem(
       withTitle: "Quit Lumado", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     menu.delegate = self
     statusMenu = menu
+    NSApp.mainMenu = mainMenu()
+  }
+  func mainMenu() -> NSMenu {
     let main = NSMenu()
     let app = NSMenu(title: "Lumado")
     let edit = NSMenu(title: "Edit")
@@ -591,6 +643,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     main.addItem(withTitle: "Capture", action: nil, keyEquivalent: "").submenu = quickMenu()
     app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target =
       self
+    app.addItem(
+      withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: ""
+    ).target = self
     app.addItem(
       withTitle: "Find Lumado in Menu Bar", action: #selector(locateMenuBarItem), keyEquivalent: ""
     ).target = self
@@ -605,7 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     ] {
       edit.addItem(withTitle: name, action: NSSelectorFromString(sel), keyEquivalent: key)
     }
-    NSApp.mainMenu = main
+    return main
   }
   @objc func paste(_ sender: Any?) { studio.paste() }
   @objc func copy(_ sender: Any?) { studio.copyCurrent() }

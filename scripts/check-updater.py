@@ -1,6 +1,7 @@
 """Run the packaged Sparkle framework against disposable local Lumado bundles."""
 
 import argparse
+import base64
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 from pathlib import Path
@@ -56,11 +57,13 @@ def rehearse_install(work, run):
         raise RuntimeError(result.read_text() if result.exists() else
                            f"Timed out waiting for the installer. Started {[p.name for p in work.glob('pid-*')]}")
     before, after = [(work / f"pid-{build}").read_text() for build in (1, 2)]
+    if (work / "update-click").read_text() != "Update":
+        raise RuntimeError("Expected one explicit Update choice")
     updated = plistlib.loads(info.read_bytes())
     if before == after or updated["CFBundleVersion"] != "2" or updated["CFBundleIdentifier"] != identity:
         raise RuntimeError("Expected a new process running build 2 at the original path")
     run("codesign", "--verify", "--deep", "--strict", app)
-    print("PASS Sparkle installed and relaunched build 2. Library, edited pixels, preferences and current-version check passed.")
+    print("PASS One Update choice installed and relaunched build 2. Library, edited pixels, preferences and current-version check passed.")
 
 
 def verify(work, archive=BUILD / "Lumado.zip", *, install=False):
@@ -78,8 +81,9 @@ def verify(work, archive=BUILD / "Lumado.zip", *, install=False):
     imports = subprocess.check_output(
         ["nm", "-arch", "arm64", "-u", app / "Contents/MacOS/Lumado"], env=env, timeout=20
     )
-    if b"_OBJC_CLASS_$_SPUStandardUpdaterController" not in imports.splitlines():
-        raise RuntimeError("Missing Sparkle controller in arm64 executable")
+    for symbol in (b"_OBJC_CLASS_$_SPUUpdater", b"_OBJC_CLASS_$_SPUStandardUserDriver"):
+        if symbol not in imports.splitlines():
+            raise RuntimeError("Missing Sparkle updater or user driver in arm64 executable")
 
     with (app / "Contents/Info.plist").open("rb") as plist:
         settings = plistlib.load(plist)
@@ -88,7 +92,9 @@ def verify(work, archive=BUILD / "Lumado.zip", *, install=False):
     for flag in ("SURequireSignedFeed", "SURequireFeedBundleIdentifier", "SUVerifyUpdateBeforeExtraction"):
         if settings.get(flag) is not True:
             raise RuntimeError(f"Packaged app needs {flag} enabled. Rebuild Lumado.zip.")
-    if bool(settings.get("SUFeedURL")) != bool(settings.get("SUPublicEDKey")):
+    if (not settings.get("SUFeedURL", "").startswith("https://")
+            or len(base64.b64decode(settings.get("SUPublicEDKey", ""), validate=True)) != 32
+            or settings.get("SUEnableAutomaticChecks") is not False):
         raise RuntimeError("Packaged app has incomplete update configuration")
     print("The Apple silicon executable includes the updater and the signed feed requirements are enabled.", flush=True)
 
@@ -100,6 +106,7 @@ def verify(work, archive=BUILD / "Lumado.zip", *, install=False):
 
     if install:
         run("xcrun", "swiftc", ROOT / "scripts/updater-test/Install.swift",
+            ROOT / "Sources/Lumado/UpdateInstaller.swift",
             ROOT / "Sources/Lumado/Library.swift", ROOT / "Sources/Lumado/Artwork.swift",
             "-warnings-as-errors", "-F", frameworks, "-Xlinker", "-rpath",
             "-Xlinker", "@executable_path/../Frameworks", "-o", "InstallProbe")

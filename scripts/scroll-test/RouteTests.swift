@@ -1,8 +1,51 @@
 import AppKit
+import Carbon.HIToolbox
 import XCTest
 @testable import Lumado
 
 final class RouteTests: XCTestCase {
+  @MainActor func testEscapeDiscardsAndUnregistersDuringFinalRead() async throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let studio = try Studio(at: dir)
+    let capture = Screenshot(studio, preflight: { true }, request: { false })
+    let app = AppDelegate()
+    app.capturer = capture
+    app.recorder = RecordingController(directory: dir) { _ in }
+    XCTAssertTrue(app.canRelaunchForUpdate)
+    defer {
+      capture.dismiss()
+      capture.scrolling?.finish(false)
+      try? FileManager.default.removeItem(at: dir)
+    }
+    capture.take(.area(nil, nil), mode: .scroll)
+    for _ in 0..<100 where capture.busy { try await Task.sleep(for: .milliseconds(10)) }
+    let picker = try XCTUnwrap(capture.overlays.first?.contentView as? RegionPicker)
+    XCTAssertFalse(app.canRelaunchForUpdate)
+    picker.finish?(unitSquare)
+    let session = try XCTUnwrap(capture.scrolling)
+    XCTAssertFalse(app.canRelaunchForUpdate)
+    session.requestFinish()
+    XCTAssertTrue(session.finishing)
+    XCTAssertFalse(app.canRelaunchForUpdate)
+
+    // Dispatch a hotkey notification inside this test process only.
+    var ref: EventRef?
+    XCTAssertEqual(CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed),
+      GetCurrentEventTime(), 0, &ref), noErr)
+    let event = try XCTUnwrap(ref)
+    defer { ReleaseEvent(event) }
+    var key = EventHotKeyID(signature: 0x5343_524C, id: 1)
+    XCTAssertEqual(SetEventParameter(event, EventParamName(kEventParamDirectObject),
+      EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &key), noErr)
+    XCTAssertEqual(SendEventToEventTarget(event, GetApplicationEventTarget()), noErr)
+    XCTAssertNil(capture.scrolling)
+    XCTAssertTrue(app.canRelaunchForUpdate)
+    XCTAssertNotEqual(SendEventToEventTarget(event, GetApplicationEventTarget()), noErr)
+    try await Task.sleep(for: .milliseconds(500))
+    XCTAssertTrue(studio.items.isEmpty)
+  }
+
   @MainActor func testHiddenRingAtSelectionTimerAndFinish() async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

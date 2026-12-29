@@ -73,7 +73,7 @@ import SwiftUI
 struct PreferencesView: View {
   @ObservedObject var shortcuts: Shortcuts
   let sharing: () -> Void
-  let update: (() -> Void)?
+  let update: () -> Void
   @State var login = SMAppService.mainApp.status
   @State var issue = ""
   @ObservedObject var access: MacAccess
@@ -157,7 +157,10 @@ struct PreferencesView: View {
         HStack {
           Button("Sharing destinations…", action: sharing).buttonStyle(.link).foregroundStyle(Color.actionBlue)
           Spacer()
-          if let update { Button("Check for updates…", action: update).buttonStyle(.link).foregroundStyle(Color.actionBlue) }
+          if let version = MacUpdate.installedVersion {
+            Text("Lumado \(version)").font(.callout).foregroundStyle(Color.secondaryInk)
+          }
+          Button("Check for Updates…", action: update).buttonStyle(.link).foregroundStyle(Color.actionBlue)
         }
       }
     }.formStyle(SkyForm())

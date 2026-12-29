@@ -191,7 +191,14 @@ struct ScrollJoin {
   private var join: ScrollJoin
   private var task: Task<Void, Never>?
   private var panel: NSPanel?
+  private var escape: ScrollEscape?
+  private var driver: ScrollDriver?
+  private var waitingForMotion = false
+  private var madeProgress = false
+  private var stationaryReads = 0
   private var active = true
+  @Published private(set) var automatic = false
+  var canAutoScroll: Bool { active && driver != nil && !warning && !finishing }
   @Published private(set) var finishing = false
   @Published var status = "Scroll down slowly, half a page at a time."
   @Published var height: Int
@@ -204,7 +211,10 @@ struct ScrollJoin {
     preview = first
     self.complete = complete
   }
-  func show(on screen: NSScreen, region: Region, read: @escaping () async throws -> CGImage) {
+  func show(
+    on screen: NSScreen, region: Region, driver: ScrollDriver?,
+    read: @escaping () async throws -> CGImage
+  ) {
     let p = NSPanel(
       contentRect: .zero, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
       backing: .buffered, defer: false)
@@ -224,12 +234,81 @@ struct ScrollJoin {
     p.setFrameOrigin(CGPoint(x: x, y: area.minY + 12))
     panel = p
     p.orderFrontRegardless()
+    escape = ScrollEscape { [weak self] in self?.finish(false) }
+    if let driver { configure(driver) }
     start(read)
   }
   func bringForward() { panel?.orderFrontRegardless() }
+
+  func configure(_ driver: ScrollDriver) {
+    self.driver = driver
+    if driver.allowed() {
+      beginAutomatic()
+    } else {
+      status = "Scroll by hand or choose Auto-scroll to allow Accessibility access."
+    }
+  }
+
+  func toggleAutomatic() {
+    guard canAutoScroll, let driver else { return }
+    if automatic {
+      automatic = false
+      status = "Paused. Scroll by hand or resume auto-scroll."
+    } else if driver.allowed() {
+      beginAutomatic()
+    } else {
+      status = "Allow Lumado in Accessibility, then try Auto-scroll again."
+      driver.requestAccess()
+    }
+  }
+
+  private func beginAutomatic() {
+    automatic = true
+    waitingForMotion = false
+    madeProgress = false
+    stationaryReads = 0
+    status = "Auto-scrolling… Done stops here. Esc cancels."
+  }
+
+  // Each wheel event must produce a verified join before another is sent.
+  // Allow slow pages time to draw. A page that never moved could be blocked.
+  private func advance(after change: ScrollJoin.Change) {
+    guard automatic, let driver else { return }
+    guard driver.allowed(), driver.onTarget() else {
+      automatic = false
+      status = "Auto-scroll paused. Check the window or scroll by hand."
+      return
+    }
+    if waitingForMotion {
+      if change == .unchanged {
+        stationaryReads += 1
+        guard stationaryReads >= 3 else { return }
+        if madeProgress {
+          finish(true)
+        } else {
+          automatic = false
+          status = "No movement. Scroll by hand or choose Done."
+        }
+        return
+      }
+      madeProgress = true
+      waitingForMotion = false
+    }
+    // Don't send a wheel event or change the Pause button under a held click.
+    guard !driver.inputBusy() else { return }
+    stationaryReads = 0
+    waitingForMotion = driver.advance()
+    if !waitingForMotion {
+      automatic = false
+      status = "Auto-scroll unavailable. Scroll by hand."
+    }
+  }
+
   // Wait for the next scheduled sample so a last scroll just before the
   // click is included. Never commit an unmatched section silently.
   func requestFinish() {
+    guard active, !finishing else { return }
+    automatic = false
     if warning || task == nil {
       finish(true)
       return
@@ -243,7 +322,7 @@ struct ScrollJoin {
       while !Task.isCancelled {
         do {
           try await Task.sleep(for: .milliseconds(350))
-          // A read already in flight when Finish was pressed can predate
+          // A read already in flight when Done was pressed can predate
           // the final scroll. Require a fresh read before committing.
           let finalRead = self?.finishing == true
           let frame = try await read()
@@ -262,9 +341,10 @@ struct ScrollJoin {
           // Explicit cancellation deactivates the session. An interrupted
           // capture while still active must offer the same recovery as any error.
           guard let self, active else { return }
+          self.automatic = false
           self.finishing = false
           self.warning = true
-          self.status = "Capture stopped. Keep the last good section or cancel."
+          self.status = "Capture stopped. Done keeps the last match."
           return
         }
       }
@@ -273,11 +353,15 @@ struct ScrollJoin {
   @discardableResult func accept(_ frame: CGImage) -> Bool {
     guard active else { return false }
     do {
-      switch try join.append(frame) {
+      let change = try join.append(frame)
+      switch change {
       case .appended:
         height = join.output.height
         preview = join.output
-        status = "\(join.count) sections joined. Scroll or finish."
+        status =
+          automatic
+          ? "Auto-scrolling… \(join.count) sections joined."
+          : "\(join.count) sections joined. Scroll or choose Done."
         warning = false
       case .unchanged:
         if warning {
@@ -285,15 +369,19 @@ struct ScrollJoin {
           warning = false
         }
       case .unmatched:
-        status = "No clear overlap. Scroll back up a little."
+        automatic = false
+        status = "Scroll back up to match. Done keeps the last match."
         warning = true
       case .full:
-        status = "Size limit reached. Finish to keep these sections."
+        automatic = false
+        status = "Size limit reached. Done keeps the last match."
         warning = true
         return false
       }
-      return true
+      advance(after: change)
+      return active
     } catch {
+      automatic = false
       status = error.localizedDescription
       warning = true
       return false
@@ -302,6 +390,8 @@ struct ScrollJoin {
   func finish(_ save: Bool) {
     guard active else { return }
     active = false
+    automatic = false
+    escape = nil
     task?.cancel()
     task = nil
     panel?.orderOut(nil)
@@ -328,10 +418,14 @@ struct ScrollBar: View {
           session.warning ? Color.reviewInk : Color.secondaryInk
         )
         .frame(width: 265, height: 32, alignment: .leading)
-        HStack {
-          Button("Cancel") { session.finish(false) }.buttonStyle(QuietAction())
+        HStack(spacing: 4) {
+          Button("Cancel (Esc)") { session.finish(false) }.buttonStyle(QuietAction())
           Spacer()
-          Button(session.warning ? "Keep last match" : "Finish") { session.requestFinish() }
+          if session.canAutoScroll {
+            Button(session.automatic ? "Pause" : "Auto-scroll") { session.toggleAutomatic() }
+              .buttonStyle(QuietAction())
+          }
+          Button("Done") { session.requestFinish() }
             .disabled(session.finishing)
             .buttonStyle(PrimaryAction())
         }

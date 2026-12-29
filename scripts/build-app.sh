@@ -32,8 +32,8 @@ ditto --arch arm64 "$bin/Sparkle.framework" "$root/Frameworks/Sparkle.framework"
 swift scripts/Icon.swift "$dir/Lumado.iconset"
 iconutil -c icns "$dir/Lumado.iconset" -o "$root/Resources/Lumado.icns"
 if [[ -n "${LUMADO_UPDATE_FEED:-}" && -n "${LUMADO_UPDATE_PUBLIC_KEY:-}" ]]; then
-  plutil -insert SUFeedURL -string "$LUMADO_UPDATE_FEED" "$root/Info.plist"
-  plutil -insert SUPublicEDKey -string "$LUMADO_UPDATE_PUBLIC_KEY" "$root/Info.plist"
+  plutil -replace SUFeedURL -string "$LUMADO_UPDATE_FEED" "$root/Info.plist"
+  plutil -replace SUPublicEDKey -string "$LUMADO_UPDATE_PUBLIC_KEY" "$root/Info.plist"
 fi
 codesign --force --sign - "$root/Helpers/ffmpeg"
 codesign --force --sign - --entitlements Resources/Lumado.entitlements "$app"
