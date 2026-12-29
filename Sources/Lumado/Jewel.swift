@@ -104,3 +104,22 @@ struct QuietAction: ButtonStyle {
       .onHover { hovered = $0 }
   }
 }
+
+// Keep AppKit's modal responses, key equivalents and accessory focus intact.
+extension NSAlert {
+  func styleForLumado() {
+    window.appearance = NSAppearance(named: .darkAqua)
+    layout()
+    guard let content = window.contentView else { return }
+    let backdrop = NSHostingView(rootView: Color.clear.lumadoStage().accessibilityHidden(true))
+    backdrop.sizingOptions = []
+    backdrop.frame = content.bounds
+    backdrop.autoresizingMask = [.width, .height]
+    content.addSubview(backdrop, positioned: .below, relativeTo: nil)
+  }
+
+  @discardableResult func runLumadoModal() -> NSApplication.ModalResponse {
+    styleForLumado()
+    return runModal()
+  }
+}

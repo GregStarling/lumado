@@ -130,7 +130,7 @@ struct EditorCanvas: NSViewRepresentable {
     dialog.addButton(withTitle: "Apply")
     dialog.addButton(withTitle: "Cancel")
     dialog.window.initialFirstResponder = input
-    if dialog.runModal() == .alertFirstButtonReturn, !input.stringValue.isEmpty,
+    if dialog.runLumadoModal() == .alertFirstButtonReturn, !input.stringValue.isEmpty,
       var art = studio.current?.art
     {
       var m = mark

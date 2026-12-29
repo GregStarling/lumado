@@ -156,28 +156,34 @@ struct QuickCapture: View {
       }
       Divider()
       HStack {
-        if studio.notice.isEmpty {
+        Button {
+          perform(.importFile)
+        } label: {
+          Label("Import file", systemImage: "plus.circle").frame(minHeight: 26)
+        }.buttonStyle(.plain)
+        Spacer(minLength: 4)
+        if !studio.notice.isEmpty {
+          Text(studio.notice).font(.callout).foregroundStyle(accent)
+            .lineLimit(2).help(studio.notice).transition(.opacity)
+        } else if access.state.screen {
+          Text("or drop files here").foregroundStyle(secondary).font(.callout)
+        }
+        if !access.state.screen {
+          Spacer(minLength: 4)
           Button {
-            perform(.importFile)
+            perform(.setup)
           } label: {
-            Label("Import file", systemImage: "plus.circle").frame(minHeight: 26)
-          }.buttonStyle(.plain)
-          Spacer()
-          if access.state.screen {
-            Text("or drop files here").foregroundStyle(secondary).font(.callout)
-          } else {
-            Button {
-              perform(.setup)
-            } label: {
-              Label("Set up screen access", systemImage: "display")
-                .foregroundStyle(accent).fontWeight(.medium).frame(minHeight: 26)
-            }.buttonStyle(.plain).accessibilityLabel("Set up screen access")
-          }
-        } else {
-          Text(studio.notice).font(.callout).lineLimit(1)
-          Spacer()
+            if studio.notice.isEmpty {
+              Label("Set up screen access", systemImage: "display").fontWeight(.medium)
+                .frame(minHeight: 26)
+            } else {
+              Image(systemName: "display").frame(width: 26, height: 26)
+            }
+          }.buttonStyle(.plain).foregroundStyle(accent)
+            .accessibilityLabel("Set up screen access").help("Set up screen access")
         }
       }.padding(.horizontal, 18).frame(height: 40)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: studio.notice.isEmpty)
     }
       .overlay {
         if dragOver {
@@ -233,6 +239,7 @@ private struct QuickToolStyle: ButtonStyle {
   let selected: Bool
   let accent: Color
   @State private var hovering = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   func makeBody(configuration: Configuration) -> some View {
     let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
     configuration.label
@@ -244,7 +251,9 @@ private struct QuickToolStyle: ButtonStyle {
           shape.fill(accent.opacity(selected ? 0.15 : 0.08))
         }
       }
-      .brightness(configuration.isPressed ? -0.10 : (hovering && primary ? 0.05 : 0))
+      .brightness(configuration.isPressed ? -0.10 : (hovering && primary ? 0.02 : 0))
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: selected)
       .onHover { hovering = $0 }
   }
 }

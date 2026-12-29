@@ -123,6 +123,22 @@ enum Fixture {
     try panelShot(SharePreferences(controller: sharing, draft: ShareSettings(destination: .s3))
       .frame(width: 560, height: 650), "Storage")
     try panelShot(ShareList(controller: sharing).frame(width: 490, height: 240), "UploadsSmall")
+    let dialog = NSAlert()
+    dialog.messageText = "Text annotation"
+    let input = NSTextField(string: "Check this area")
+    input.frame = NSRect(x: 0, y: 0, width: 300, height: 26)
+    dialog.accessoryView = input
+    dialog.addButton(withTitle: "Apply")
+    dialog.addButton(withTitle: "Cancel")
+    dialog.styleForLumado()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    if let view = dialog.window.contentView {
+      view.layoutSubtreeIfNeeded()
+      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: rep)
+      try rep.representation(using: .png, properties: [:])!.write(
+        to: url.appendingPathComponent("AnnotationDialog.png"))
+    }
     try guide("Access")
     try guide("AccessDark", dark: true)
     try quick("QuickEmpty")
@@ -145,6 +161,9 @@ enum Fixture {
       ]))
     try quick("QuickCapture")
     try quick("QuickDark", dark: true)
+    s.notice = "Copied to clipboard"
+    try quick("Copied")
+    s.notice = ""
     try quick("NoResults", query: "unmatched query")
     try snap("Editor")
     if let item = s.current, let image = s.preview {

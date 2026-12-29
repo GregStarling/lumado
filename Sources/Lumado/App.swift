@@ -131,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       if !loginLaunch && !openingFiles { showLauncher() }
       recorder.offerRecovery()
     } catch {
-      NSAlert(error: error).runModal()
+      NSAlert(error: error).runLumadoModal()
       NSApp.terminate(nil)
     }
   }

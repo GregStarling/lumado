@@ -135,7 +135,7 @@ extension Region {
           alert.addButton(withTitle: "Capture")
           alert.addButton(withTitle: "Cancel")
           NSApp.activate(ignoringOtherApps: true)
-          guard alert.runModal() == .alertFirstButtonReturn else { return }
+          guard alert.runLumadoModal() == .alertFirstButtonReturn else { return }
           let w = windows[menu.indexOfSelectedItem]
           let filter = SCContentFilter(desktopIndependentWindow: w)
           let image = try await render(filter, points: w.frame.size)

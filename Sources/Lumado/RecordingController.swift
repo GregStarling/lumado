@@ -169,7 +169,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
         alert.informativeText = "All saved parts of this unfinished recording will be permanently removed."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Discard recording").hasDestructiveAction = true
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard alert.runLumadoModal() == .alertSecondButtonReturn else { return }
         do {
             try item.discard()
             recovering = RecordSession.pending(in: root)

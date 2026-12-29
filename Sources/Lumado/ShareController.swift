@@ -131,7 +131,7 @@ struct ShareClipboardIntent {
             alert.addButton(withTitle: "Update Link")
             alert.addButton(withTitle: "Create New Link")
             alert.addButton(withTitle: "Cancel")
-            switch alert.runModal() {
+            switch alert.runLumadoModal() {
             case .alertFirstButtonReturn: previousID = previous.itemID
             case .alertSecondButtonReturn: break
             default: return
