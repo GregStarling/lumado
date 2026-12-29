@@ -157,7 +157,7 @@ struct PrivacyReview: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Check private details").font(.system(size: 23, weight: .semibold, design: .rounded))
-      Text("Check for details the scan on this Mac might miss.\n**Spotlight** only dims the background. **Redact** covers details with solid blocks.")
+      Text("Check for anything the on-device scan may have missed.\n**Spotlight** only dims the background. **Redact** covers details with solid blocks.")
         .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
       if let image = s.preview {
         GeometryReader { g in
@@ -171,11 +171,17 @@ struct PrivacyReview: View {
             Button {
               toggle(hit.id)
             } label: {
+              let ink = active ? Color.reviewInk : Color.secondaryInk
+              let line = StrokeStyle(lineWidth: 1.5, dash: active ? [] : [4, 3])
               Rectangle().fill(active ? Color.amber.opacity(0.14) : Color.clear)
-                .border(active ? Color.reviewInk : Color.secondaryInk, width: active ? 1.5 : 1)
+                .overlay {
+                  Rectangle().stroke(.white.opacity(0.9), lineWidth: 3)
+                  Rectangle().stroke(ink, style: line)
+                }
                 .overlay(alignment: .topLeading) {
                   Text("\(i+1)").font(.callout.bold()).frame(minWidth: 18, minHeight: 18)
-                    .foregroundStyle(.white).background(active ? Color.reviewInk : Color.secondaryInk)
+                    .foregroundStyle(.white).background(ink)
+                    .overlay { Rectangle().stroke(.white.opacity(0.9), lineWidth: 0.75) }
                     .fixedSize().offset(x: rect.minX * frame.width >= 20 ? -18 : 0)
                     .allowsHitTesting(false)
                 }.contentShape(Rectangle())
