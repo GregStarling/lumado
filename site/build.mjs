@@ -49,7 +49,7 @@ function page(path, title, desc, content, opts = {}) {
   const ldJson = opts.schema
     ? `<script type="application/ld+json">${JSON.stringify(opts.schema)}</script>`
     : ''
-  const preload = path === '/' ? '<link rel="preload" href="/assets/editor.webp" as="image">' : ''
+  const preload = path === '/' ? '<link rel="preload" href="/assets/booking.webp" as="image">' : ''
   const safeTitle = escapeAttr(title)
   const safeDesc = escapeAttr(desc)
 

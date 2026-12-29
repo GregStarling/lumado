@@ -1,19 +1,19 @@
 import { ic } from './icons.mjs'
 
-// All images come from the Mac release's isolated sample library.
+// Each fictional page was opened and marked up in the Mac editor for this release.
 const examples = [
-  ['coding agents', 'editor', 'Make the arrow part of the link, too.',
-    'Lumado editor with a red rectangle around the Browse collection link and arrow'],
-  ['teammates', 'versions', 'Which cover reads better at this size?',
-    'Two covers, Early light and Quiet hours, side by side in Compare'],
-  ['clients', 'comparison', 'Here’s the new cover beside the original.',
-    'A comparison exported from Lumado with the original and revised covers labeled'],
-  ['friends', 'preview', 'This is the link to the collection I mentioned.',
-    'Floating screenshot preview with the link to Browse collection marked in red'],
-  ['designers', 'spotlight', 'Could we give this headline a little more room?',
-    'Spotlight keeps the Quiet hours headline bright and dims the rest of the design'],
-  ['coworkers', 'stacked', 'I switched the cover from orange to teal.',
-    'Two versions stacked in Lumado with the orange cover above the teal one'],
+  ['coding agents', 'booking', 'Move the button so it doesn’t cover the total.',
+    'The Book now button covers part of the price. A red oval marks the overlap in Lumado.'],
+  ['teammates', 'chart', 'Why did bookings dip on Thursday?',
+    'Thursday’s shorter bar is circled on a weekly bookings chart.'],
+  ['clients', 'fixed', 'The full price now fits beside the button.',
+    'The second version of the booking summary shows the entire price beside Book now.'],
+  ['friends', 'meet', 'Let’s meet here by the water.',
+    'A circle marks a spot on the left bank of a mountain lake.'],
+  ['designers', 'trail', 'Can we move this closer to the title?',
+    'An arrow points to the View trail map button under the title.'],
+  ['coworkers', 'receipt', 'Here’s the receipt with the account number covered.',
+    'A solid redaction covers the account field on a sample receipt.'],
 ]
 
 export const people = examples.map(([person]) => person)
