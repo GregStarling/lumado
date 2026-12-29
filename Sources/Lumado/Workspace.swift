@@ -89,8 +89,10 @@ struct Workspace: View {
   private var libraryView: some View {
     GeometryReader { geometry in
       HStack(spacing: 0) {
-        sidebar(compact: geometry.size.height < 610)
-          .frame(width: min(244, max(214, geometry.size.width - 730)))
+        let heightLimited = geometry.size.height < 610
+        let width = min(244, max(214, geometry.size.width - 730))
+        sidebar(compact: heightLimited, tightRows: heightLimited || width < 230)
+          .frame(width: width)
         Divider()
         Group {
           if let item = s.current {
@@ -139,10 +141,10 @@ struct Workspace: View {
     guard let window else { return }
     let alert = NSAlert()
     let title = item.title.split(whereSeparator: \.isNewline).joined(separator: " ")
-    let label = title.count > 48 ? "\(title.prefix(30))…\(title.suffix(16))" : title
-    alert.messageText = "Delete “\(label)” v\(item.version) from this Mac?"
+    let label = title.count > 128 ? "\(title.prefix(84))…\(title.suffix(40))" : title
+    alert.messageText = "Delete version \(item.version) from this Mac?"
     alert.informativeText =
-      "This removes the editable original and local edits. Shared files and queued uploads stay as they are."
+      "“\(label)”\n\nThis removes the editable original and local edits. Shared files and queued uploads stay as they are."
     alert.addButton(withTitle: "Cancel")
     alert.addButton(withTitle: "Delete").hasDestructiveAction = true
     alert.styleForLumado()
@@ -188,7 +190,7 @@ struct Workspace: View {
     }
     .buttonStyle(DeckButton()).accessibilityLabel(description).help(description)
   }
-  private func sidebar(compact: Bool) -> some View {
+  private func sidebar(compact: Bool, tightRows: Bool) -> some View {
     VStack(alignment: .leading, spacing: compact ? 7 : 11) {
       HStack(spacing: 8) {
         LumadoWordmark()
@@ -235,8 +237,8 @@ struct Workspace: View {
           Text(String(s.items.count)).font(.callout.monospacedDigit()).foregroundStyle(Color.secondaryInk)
         }.padding(.horizontal, 6).padding(.top, 4)
         ScrollView {
-          LazyVStack(spacing: 4) {
-            ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item) }
+          LazyVStack(spacing: tightRows ? 2 : 4) {
+            ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item, compact: tightRows) }
             if !s.query.isEmpty && !s.items.contains(where: { $0.matches(s.query) }) {
               Text("No captures found").foregroundStyle(Color.secondaryInk).padding()
             }
@@ -257,11 +259,12 @@ struct Workspace: View {
       }.padding(.horizontal, 3)
     }.padding(12)
   }
-  func row(_ item: Capture) -> some View {
+  private func row(_ item: Capture, compact: Bool) -> some View {
     LibraryRow(
       studio: s,
       item: item,
       selected: s.selected == item.id,
+      compact: compact,
       onSelect: {
         s.select(item)
         search = false
@@ -556,12 +559,13 @@ private struct LibraryRow: View {
   @ObservedObject var studio: Studio
   let item: Capture
   let selected: Bool
+  let compact: Bool
   let onSelect: () -> Void
   let onDelete: () -> Void
   @State private var hovering = false
   var body: some View {
     Button(action: onSelect) {
-      HStack(spacing: 9) {
+      HStack(spacing: compact ? 7 : 9) {
         Group {
           if let thumbnail = NSImage(contentsOf: studio.library.thumb(item)) {
             Image(nsImage: thumbnail).resizable().scaledToFill()
@@ -569,22 +573,23 @@ private struct LibraryRow: View {
             Image(systemName: item.movie ? "film" : item.image ? "photo" : "doc").foregroundStyle(
               .secondary)
           }
-        }.frame(width: 49, height: 39).background(Color.primary.opacity(0.06)).clipShape(
+        }.frame(width: compact ? 42 : 49, height: compact ? 36 : 39).background(Color.primary.opacity(0.06)).clipShape(
           RoundedRectangle(cornerRadius: 5))
-        VStack(alignment: .leading, spacing: 4) {
-          Text(item.title).multilineTextAlignment(.leading).font(.system(size: 13, weight: .medium))
-            .foregroundStyle(
-              selected ? Color.actionBlue : Color.primary
-            ).lineLimit(2).truncationMode(
-              .tail)
+        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+          Text(item.title).multilineTextAlignment(.leading)
+            .font(.system(size: compact ? 12.5 : 13, weight: .medium))
+            .foregroundStyle(selected ? Color.actionBlue : Color.primary)
+            .lineLimit(2).truncationMode(.tail)
           HStack(spacing: 8) {
             Text(item.created, format: .dateTime.month(.abbreviated).day())
             Text("v\(item.version)").fontWeight(.medium)
             if item.shared != nil { Image(systemName: "link") }
           }.font(.system(size: 11.5)).foregroundStyle(Color.secondaryInk)
         }
-        Spacer(minLength: 0)
-      }.padding(.horizontal, 6).padding(.vertical, 6).background(
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, compact ? 5 : 6).padding(.vertical, compact ? 4 : 6)
+      .background(
         selected
           ? Color.sapphire.opacity(0.115)
           : (hovering ? Color.actionBlue.opacity(0.08) : Color.clear),
