@@ -218,7 +218,7 @@ for (const comp of competitors) {
       '@id': site + path + '#webpage',
       url: site + path,
       name: comp.title,
-      description: comp.metaDesc,
+      description: comp.summary,
       dateModified: checkedISO,
       about: [{ '@id': site + '/#software' }, { '@type': 'SoftwareApplication', name: comp.name }],
     },
@@ -232,7 +232,7 @@ for (const comp of competitors) {
 
   save(
     'compare/' + comp.slug + '.html',
-    page(path, comp.title, comp.metaDesc, headToHead(comp, header, download), {
+    page(path, comp.title, comp.summary, headToHead(comp, header, download), {
       schema: h2hSchema,
     }),
   )

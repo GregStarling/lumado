@@ -969,7 +969,7 @@ footer a {
   }
 }
 
-/* Breadcrumbs, verdicts, feature matrix, head-to-head and pillar pages */
+/* Breadcrumbs, feature matrix, head-to-head and pillar pages */
 .crumb {
   margin-bottom: 20px;
 }
@@ -1008,22 +1008,6 @@ footer a {
 .crumb a:hover {
   color: var(--blue);
   text-decoration: underline;
-}
-.verdict {
-  background: #f4f8ff;
-  border-radius: 20px;
-  padding: 28px 32px;
-  margin-bottom: 48px;
-}
-.verdict h2 {
-  font-size: clamp(20px, 1.75vw, 24px);
-  letter-spacing: -0.032em;
-}
-.verdict p {
-  margin-top: 10px;
-  font-size: 17px;
-  line-height: 1.58;
-  color: #2c3b52;
 }
 .vs-inline {
   display: inline-flex;
@@ -1309,6 +1293,9 @@ footer a {
   margin-bottom: 16px;
 }
 .snap-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   background: #f8fafd;
   border-radius: 20px;
   padding: 28px 30px;
@@ -1316,11 +1303,18 @@ footer a {
 .snap-lumado {
   background: #edf4ff;
 }
-.snap-card h3 {
+.snap-card h2 span {
+  margin-left: 5px;
+  font-size: 16px;
+  font-weight: 450;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+}
+.snap-card h2 {
   font-size: 22px;
   letter-spacing: -0.03em;
 }
-.snap-lumado h3,
+.snap-lumado h2,
 .snap-lumado .snap-price strong {
   color: var(--blue);
 }
@@ -1328,7 +1322,7 @@ footer a {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  margin: 12px 0 14px;
+  margin: 8px 0 12px;
 }
 .snap-price strong {
   font-size: clamp(32px, 3vw, 42px);
@@ -1346,13 +1340,16 @@ footer a {
   color: #334155;
 }
 .snap-meta {
-  margin-top: 12px;
+  margin-top: 7px;
+  font-weight: 560;
 }
 .snap-card .source {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 14px;
+  margin-top: auto;
+  padding-top: 10px;
+  min-height: 44px;
   font-size: 15px;
   font-weight: 560;
   text-decoration: none;
@@ -1396,31 +1393,6 @@ footer a {
   color: #2c3b52;
   font-size: 16px;
   line-height: 1.55;
-}
-.decision-band {
-  margin-top: 56px;
-  padding: 36px 38px;
-  background: #f4f8ff;
-  border-radius: 22px;
-}
-.decision-band h2 {
-  font-size: clamp(26px, 2.4vw, 34px);
-}
-.decision-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 36px;
-  margin-top: 24px;
-}
-.decision-grid h3 {
-  font-size: 20px;
-  letter-spacing: -0.028em;
-}
-.decision-grid p {
-  margin-top: 10px;
-  font-size: 16px;
-  line-height: 1.58;
-  color: #334155;
 }
 .pillar-list {
   margin-top: 60px;
@@ -1482,13 +1454,6 @@ footer a {
     display: block;
     margin-bottom: 16px;
   }
-  .verdict {
-    padding: 22px 20px;
-    margin-bottom: 34px;
-  }
-  .verdict p {
-    font-size: 16px;
-  }
   .matrix-section,
   .vs-hub,
   .more-vs,
@@ -1504,14 +1469,12 @@ footer a {
   }
   .snap-cards,
   .split-pros,
-  .decision-grid,
   .gap-grid {
     grid-template-columns: 1fr;
     gap: 20px;
   }
   .snap-card,
-  .pro-col,
-  .decision-band {
+  .pro-col {
     padding: 22px 20px;
   }
   .vs-row {

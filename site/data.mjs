@@ -523,13 +523,12 @@ export const competitors = [
     slug: 'cleanshot-x',
     name: 'CleanShot X',
     shortDesc: 'Polished paid Mac utility with CleanShot Cloud, decorative backgrounds, and desktop hiding.',
-    title: 'Lumado vs. CleanShot X (2026) — Honest Mac Comparison',
-    metaDesc:
-      'Compare Lumado and CleanShot X for Mac: $0 open source vs. $35 one-time, automatic PII redaction, before-and-after comparison, Studio recording, and cloud hosting.',
-    verdict:
-      'Lumado is the better pick if you want a $0 open-source Mac app with on-device automatic PII redaction, built-in before-and-after recapture comparison, local captions, and self-hosted sharing. CleanShot X ($35 one-time, plus $19/year for updates after year one) is the better pick if you want zero-setup hosted cloud links, gradient wallpaper backgrounds, desktop-icon hiding, or Intel Mac support.',
+    title: 'Lumado vs. CleanShot X for Mac | Pricing and features',
+    shortDesc: 'Mac screenshots with presentation backgrounds and hosted links.',
+    summary:
+      'Lumado helps you mark a bug and compare the fix for free. CleanShot X adds presentation backgrounds, hides desktop icons and hosts links for you.',
     pricingSummary:
-      'Lumado is $0 with no update renewals or subscriptions. CleanShot X Basic costs $35 one-time for the Mac app, one year of updates, and 1 GB of CleanShot Cloud ($19/year to renew updates); CleanShot Pro is $10/user/month billed annually for unlimited cloud storage and team controls.',
+      'Basic includes a year of updates and 1 GB of storage. Renew updates for $19 a year. Pro costs $10 per person per month billed annually.',
     lumadoWins: [
       'Free ($0) and open source (GPLv3 Mac app, AGPLv3 self-hosted server) with no annual update renewal fee.',
       'Automatic on-device Privacy Review scans screenshots for emails, phone numbers, card numbers, and IPv4 addresses and redacts them with solid opaque blocks in one step.',
@@ -544,10 +543,6 @@ export const competitors = [
       'Mature Studio Mode video editor with keypress visualization and 4K recording polish, plus Setapp availability.',
       'CleanShot Pro adds custom domains, branding, and centralized team access management.',
     ],
-    chooseLumado:
-      'You use an Apple silicon Mac (macOS 15+), want $0 open-source software, share screenshots with coding agents or teammates via clipboard, or need automatic PII detection and self-hosted control.',
-    chooseRival:
-      'You want polished marketing screenshots with gradient backgrounds, automatic desktop-icon hiding, Intel Mac support, or instant hosted links via CleanShot Cloud.',
     faqs: [
       {
         q: 'Is Lumado a free alternative to CleanShot X?',
@@ -571,13 +566,12 @@ export const competitors = [
     slug: 'shottr',
     name: 'Shottr',
     shortDesc: 'Ultra-fast Mac screenshot and pixel-measurement tool — no video or GIF recording.',
-    title: 'Lumado vs. Shottr (2026) — Honest Mac Comparison',
-    metaDesc:
-      'Compare Lumado and Shottr on macOS: $0 open source with MP4/GIF recording and automatic PII detection vs. Shottr’s pixel ruler, eyedropper, and $12 commercial license.',
-    verdict:
-      'Lumado is the better pick if you want both screenshots and MP4/GIF screen recording in one $0 open-source app, plus automatic PII detection, side-by-side before-and-after recapture comparison, and commercial use with no nag reminders. Shottr ($12 one-time for commercial use, free for personal use with reminders) is the better pick if you only take still screenshots and want a built-in pixel ruler, screen color eyedropper, decorative backdrops, or Intel Mac support.',
+    title: 'Lumado vs. Shottr for Mac | Pricing and features',
+    shortDesc: 'Measure pixels and sample colors on a Mac.',
+    summary:
+      'Both apps can mark up screenshots for free at home. Lumado also records MP4s and GIFs and includes commercial use. Shottr adds a ruler and color picker.',
     pricingSummary:
-      'Lumado is $0 for both personal and commercial use with no reminders. Shottr is free for personal use (with polite upgrade reminders after 30 days) and charges a $12 one-time Basic license for commercial use ($30 Friends Club supporter tier).',
+      'Basic includes commercial use. The optional Friends Club license costs $30.',
     lumadoWins: [
       'Full MP4 screen recording (system audio, mic, circular camera bubble, click zoom, cursor halo, trimming, and crash recovery) and animated GIF recording — Shottr is stills only.',
       'Free for both personal and commercial work with zero license nag dialogs and open-source GPLv3 / AGPLv3 code.',
@@ -592,10 +586,6 @@ export const competitors = [
       'Runs on both Intel and Apple silicon Macs with an ultra-small memory footprint.',
       'Automatic scrolling capture option in addition to manual stitching, plus built-in QR code reading.',
     ],
-    chooseLumado:
-      'You want one free, open-source Mac app that handles annotated screenshots, automatic PII redaction, before-and-after comparisons, AND MP4/GIF screen recordings for personal or commercial use.',
-    chooseRival:
-      'You never need video or GIF recording and rely heavily on a pixel ruler, screen color picker, decorative image frames, or an Intel Mac.',
     faqs: [
       {
         q: 'Can Shottr record screen videos or GIFs?',
@@ -619,13 +609,12 @@ export const competitors = [
     slug: 'snagit',
     name: 'Snagit',
     shortDesc: 'Cross-platform Mac and Windows documentation suite with SOP templates ($39/yr).',
-    title: 'Lumado vs. Snagit (2026) — Honest Comparison',
-    metaDesc:
-      'Compare Lumado and TechSmith Snagit: $0 offline Mac tool with automatic PII redaction vs. Snagit’s $39/year Windows + Mac suite, Step Capture, and SOP templates.',
-    verdict:
-      'Lumado is the better pick for Apple silicon Mac users who want a $0, fast, offline-first capture and recording tool with on-device PII redaction, before-and-after comparisons, and no annual subscription or account sign-in. TechSmith Snagit ($39/year individual, $48/year business) is the better pick if you need Windows and Mac parity, automated Step Capture guides, document templates, or managed enterprise IT licensing.',
+    title: 'Lumado vs. Snagit for Mac | Pricing and features',
+    shortDesc: 'Screenshots and step-by-step guides for Mac and Windows.',
+    summary:
+      'Lumado gives Mac users free capture, recording and a way to check a fix. Snagit also runs on Windows and can turn a sequence of clicks into a guide.',
     pricingSummary:
-      'Lumado is $0 forever with no account required. Snagit moved to an annual subscription model: $39/year for Individual (requires a TechSmith account with periodic online sign-in) or $48/year for Business with IT seat management and offline activation keys.',
+      'Individual requires a TechSmith account. Business costs $48 per user per year and supports license reassignment.',
     lumadoWins: [
       'Costs $0 instead of a recurring $39–$48/year subscription — saving $195 over five years per user.',
       'Works 100% offline with zero account creation or 90-day online license re-validation.',
@@ -640,10 +629,6 @@ export const competitors = [
       'Automatic scrolling capture across long pages and wide spreadsheets.',
       'Enterprise Business licensing with transferable software keys, SSO/IT deployment, and Screencast hosting.',
     ],
-    chooseLumado:
-      'You work on an Apple silicon Mac, dislike recurring subscriptions and mandatory accounts, and want fast screenshots, on-device PII redaction, before-and-after comparisons, and clean MP4/GIF recording for $0.',
-    chooseRival:
-      'You work across Windows and Mac, build formal customer SOPs and training manuals using Step Capture and templates, or need enterprise IT seat management.',
     faqs: [
       {
         q: 'Do both Lumado and Snagit offer automatic redaction of sensitive info?',
@@ -667,13 +652,12 @@ export const competitors = [
     slug: 'zight',
     name: 'Zight',
     shortDesc: 'Cloud-first Mac, Windows, and Chrome visual sharing with paid AI and redaction ($119.40/yr).',
-    title: 'Lumado vs. Zight (2026) — Honest Comparison',
-    metaDesc:
-      'Compare Lumado and Zight (formerly CloudApp): $0 local-first Mac capture with free PII redaction vs. Zight’s $119.40/yr cloud links, Chrome extension, Windows, and AI.',
-    verdict:
-      'Lumado is the better pick if you want a $0, local-first Apple silicon Mac app with unlimited recording length, free automatic screenshot PII redaction, on-device OCR, and before-and-after comparisons without uploading every capture to a vendor cloud. Zight (Share free with limits; Create $119.40/year) is the better pick if you want instant vendor-hosted links, a Chrome extension, Windows and mobile apps, video redaction, or AI-generated step-by-step guides.',
+    title: 'Lumado vs. Zight for Mac | Pricing and features',
+    shortDesc: 'Hosted screenshots and video links with a free sharing plan.',
+    summary:
+      'Use Lumado to redact screenshots and keep recordings on your Mac. Zight hosts links for you and has a free plan for sharing short clips.',
     pricingSummary:
-      'Lumado is $0 with no recording length limits on MP4 and free on-device PII redaction. Zight’s free Share plan caps videos at 5 minutes (720p) and GIFs at ~15 seconds and gates screenshot redaction behind paid plans. Zight Create is $9.95/month billed annually ($119.40/year); Collaborate is $144/year per user.',
+      'Create includes screenshot redaction at $9.95 a month billed yearly. Collaborate is $144 a year per person.',
     lumadoWins: [
       'Free ($0) with no 5-minute video cap, no 720p ceiling, and no $119.40/year subscription.',
       'Automatic on-device screenshot Privacy Review and solid opaque redaction are included free — Zight gates built-in redaction behind paid tiers.',
@@ -688,10 +672,6 @@ export const competitors = [
       'Includes video redaction (Protect), client Request Links (let customers send you recordings without an account), and automated Playbooks.',
       'Enterprise Scale tier offers SAML SSO, centralized team workspaces, and HIPAA compliance with a signed BAA.',
     ],
-    chooseLumado:
-      'You are on an Apple silicon Mac, want unlimited local recording and free PII redaction without a $119.40/year SaaS subscription, and prefer keeping captures off third-party clouds or hosting them yourself.',
-    chooseRival:
-      'You want instant cloud links with zero server setup, work across Windows/Mac/Chrome/mobile, or need AI video summaries, video redaction, Request Links, and HIPAA/SSO enterprise features.',
     faqs: [
       {
         q: 'Is Lumado a good free alternative to Zight?',
@@ -715,13 +695,12 @@ export const competitors = [
     slug: 'loom',
     name: 'Loom',
     shortDesc: 'Cloud async video messaging platform with AI transcripts, chapters, and filler removal ($180/yr).',
-    title: 'Lumado vs. Loom (2026) — Honest Comparison',
-    metaDesc:
-      'Compare Lumado and Loom: $0 local-first Mac screenshots + unlimited MP4/GIF recording vs. Loom’s $180/yr cloud video links, Windows/Chrome support, and Loom AI.',
-    verdict:
-      'Lumado is the better pick if you want a $0 Apple silicon Mac app for both serious annotated screenshots (scrolling capture, Spotlight, OCR, automatic PII redaction, before-and-after comparison) and unlimited local MP4/GIF screen recordings with no 25-video or 5-minute ceiling. Loom (Starter free up to 25 videos / 5 min; Business $180/year; Business + AI $240/year) is the better pick if your primary workflow is async team video messaging with instant cloud streaming, Windows/Chrome/mobile apps, and AI summaries or text-based video editing.',
+    title: 'Lumado vs. Loom for Mac | Pricing and features',
+    shortDesc: 'Video messages with hosted playback and viewer reactions.',
+    summary:
+      'Lumado saves MP4s on your Mac and lets you mark up stills. Loom hosts video messages so teammates can reply at a specific moment without downloading a file.',
     pricingSummary:
-      'Lumado is $0 with unlimited local MP4 videos and no duration caps. Loom’s free Starter plan limits creators to 25 videos, 5 minutes per recording, and 720p; Loom Business costs $15/user/month billed annually ($180/year, or $18/month monthly), and Business + AI costs $20/user/month annually ($240/year).',
+      'Business costs $15 per month billed yearly or $18 monthly. Business + AI costs $20 a month billed yearly ($240 a year).',
     lumadoWins: [
       'Saves $180–$240/year per user — unlimited MP4 length and full native display resolution locally at $0.',
       'Built as a full screenshot and markup studio: scrolling screenshots, Spotlight, numbered steps, on-device OCR, solid opaque redaction, automatic PII detection, and before-and-after recapture comparison.',
@@ -736,10 +715,6 @@ export const competitors = [
       'Automatic cloud speech transcription in 50+ languages right out of the box (even on Starter).',
       'Built-in viewer engagement (emoji reactions, CTAs, Atlassian/Slack/Jira integrations) and Enterprise SSO/SCIM.',
     ],
-    chooseLumado:
-      'You are on an Apple silicon Mac and need great screenshots, automatic PII redaction, GIFs, and unlimited local MP4 screen recordings without paying $180/year or sending private screens to a third-party cloud.',
-    chooseRival:
-      'You record frequent async team updates across Mac, Windows, or Chrome and want instant hosted streaming links, emoji reactions, 50-language cloud captions, and AI filler-word removal or text-based editing.',
     faqs: [
       {
         q: 'Can Lumado replace Loom on Mac?',

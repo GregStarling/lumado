@@ -143,12 +143,10 @@ export function buildLlmsFullTxt() {
     .map(
       (c) => `### Lumado vs. ${c.name} (${siteMeta.site}/compare/${c.slug})
 
-- **Verdict:** ${c.verdict}
+- ${c.summary}
 - **Pricing:** ${c.pricingSummary}
 - **Where Lumado wins:** ${c.lumadoWins.join(' ')}
-- **Where ${c.name} is better:** ${c.rivalWins.join(' ')}
-- **Choose Lumado if:** ${c.chooseLumado}
-- **Choose ${c.name} if:** ${c.chooseRival}`,
+- **Where ${c.name} is better:** ${c.rivalWins.join(' ')}`,
     )
     .join('\n\n')
 

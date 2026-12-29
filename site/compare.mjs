@@ -195,38 +195,33 @@ export function headToHead(comp, header, download) {
 <nav class="crumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/compare">Compare</a></li><li aria-current="page">Lumado vs. ${comp.name}</li></ol></nav>
 <div class="compare-title">
   <div>
-    <h1>Lumado vs. ${comp.name}</h1>
-    <p class="copy">${comp.pricingSummary}</p>
+    <h1><em>Lumado</em> vs. ${comp.name}</h1>
+    <p class="copy">${comp.summary}</p>
   </div>
   ${download}
 </div>
 
-<section class="verdict" aria-labelledby="h2h-verdict">
-  <h2 id="h2h-verdict">Bottom line</h2>
-  <p>${comp.verdict}</p>
-</section>
-
-<section class="snap-cards" aria-label="Pricing overview">
+<section class="snap-cards" aria-label="First-year prices for one person in US dollars before tax">
   <div class="snap-card snap-lumado">
-    <h3>Lumado</h3>
+    <h2>Lumado <span>${lumadoApp.plan}</span></h2>
     <div class="snap-price"><strong>${lumadoApp.price}</strong><span>${lumadoApp.period}</span></div>
-    <p>${lumadoApp.detail}</p>
-    <p class="snap-meta">Free tier: <b>${lumadoApp.free}</b></p>
+    <p>All local tools are free for personal and commercial use. If you create links, your own storage or server may cost extra.</p>
+    <a class="source" href="${siteMeta.repo}#editing-a-capture">Lumado features ${ic('next')}</a>
   </div>
   <div class="snap-card">
-    <h3>${comp.name}</h3>
-    <div class="snap-price"><strong>${rivalApp.price}</strong><span>${rivalApp.period} (${rivalApp.plan})</span></div>
-    <p>${rivalApp.detail}</p>
-    <p class="snap-meta">Free tier: <b>${rivalApp.free}</b></p>
-    <a class="source" href="${rivalApp.url}">Official ${comp.name} pricing ${ic('next')}</a>
+    <h2>${comp.name} <span>${rivalApp.plan}</span></h2>
+    <div class="snap-price"><strong>${rivalApp.price}</strong><span>${rivalApp.period}</span></div>
+    <p>${comp.pricingSummary}</p>
+    <p class="snap-meta">${rivalApp.freeUrl ? `<a href="${rivalApp.freeUrl}">${rivalApp.free}</a>` : rivalApp.free}</p>
+    <a class="source" href="${rivalApp.url}">${comp.name} pricing ${ic('next')}</a>
   </div>
 </section>
 
 <section class="matrix-section" aria-labelledby="h2h-table-title">
   <div class="section-head">
     <div>
-      <h2 id="h2h-table-title">Feature comparison: Lumado vs. ${comp.name}</h2>
-      <p class="copy">Checked ${siteMeta.checkedDate} against Lumado v${siteMeta.version} and official ${comp.name} documentation.</p>
+      <h2 id="h2h-table-title">Compare features</h2>
+      <p class="copy">See <a href="${lumadoApp.featureUrl}">Lumado ${siteMeta.version}</a> and <a href="${rivalApp.featureUrl}">${comp.name} features</a>. Prices are in US dollars per person, before tax.</p>
     </div>
     <div class="legend" aria-label="Table key">
       <span class="st st-yes">${ic('check')}<span>Included</span></span>
@@ -259,21 +254,13 @@ export function headToHead(comp, header, download) {
   </div>
 </section>
 
-<section class="decision-band" aria-labelledby="decide-title">
-  <h2 id="decide-title">Which one should you pick?</h2>
-  <div class="decision-grid">
-    <article><h3>Choose Lumado if</h3><p>${comp.chooseLumado}</p></article>
-    <article><h3>Choose ${comp.name} if</h3><p>${comp.chooseRival}</p></article>
-  </div>
-</section>
-
 ${faqSection(`Lumado vs. ${comp.name} questions`, comp.faqs)}
 
 <section class="more-vs" aria-labelledby="more-vs-title">
   <div class="section-head">
     <div>
-      <h2 id="more-vs-title">More head-to-head comparisons</h2>
-      <p class="copy">Explore how Lumado stacks up against every major screen capture tool, or return to the <a href="/compare">full 6-app matrix</a>.</p>
+      <h2 id="more-vs-title">Compare another app</h2>
+      <p class="copy">Choose an app or <a href="/compare">compare all six</a>.</p>
     </div>
     <a class="secondary" href="/best-screen-capture-tool">Why Lumado ${ic('next')}</a>
   </div>
