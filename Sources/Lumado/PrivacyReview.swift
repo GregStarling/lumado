@@ -204,7 +204,7 @@ struct PrivacyReview: View {
                 isOn: Binding(get: { !omitted.contains(hit.id) }, set: { _ in toggle(hit.id) }))
             }
           }
-        }.frame(height: min(60, CGFloat((s.findings.count + 3) / 4) * 30))
+        }.toggleStyle(SkyCheckbox()).frame(height: min(60, CGFloat((s.findings.count + 3) / 4) * 30))
       }
       Divider()
       HStack {

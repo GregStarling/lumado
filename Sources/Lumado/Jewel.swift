@@ -99,6 +99,38 @@ struct Photographer: View {
   }
 }
 
+struct SkyCheckbox: ToggleStyle {
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func makeBody(configuration: Configuration) -> some View {
+    Button {
+      configuration.isOn.toggle()
+    } label: {
+      HStack(spacing: 6) {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        shape.fill(configuration.isOn ? Color.actionBlue : .white.opacity(0.75))
+          .overlay {
+            if configuration.isOn {
+              Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+            } else {
+              shape.strokeBorder(Color.secondaryInk.opacity(0.68), lineWidth: 1)
+            }
+          }
+          .frame(width: 16, height: 16)
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: configuration.isOn)
+        configuration.label
+      }.contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .opacity(enabled ? 1 : 0.72)
+    .accessibilityRepresentation {
+      Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.checkbox)
+    }
+  }
+}
+
 struct DeckButton: ButtonStyle {
   @State private var hovered = false
   func makeBody(configuration: Configuration) -> some View {

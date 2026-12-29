@@ -17,7 +17,7 @@ struct RecordPalette: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                settings.padding(.vertical, 16)
+                settings.padding(.vertical, 16).toggleStyle(SkyCheckbox())
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: model.options.gif)
             }
             Divider()
@@ -33,14 +33,14 @@ struct RecordPalette: View {
     }
 
     private var settings: some View {
-        VStack(alignment: .leading, spacing: 19) {
+        VStack(alignment: .leading, spacing: 16) {
             errorMessage
             if !model.recovering.isEmpty {
                 Button("Recover recordings", action: model.offerRecovery).buttonStyle(.link)
             }
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 15) {
                 GridRow {
-                    Text("Display").frame(width: 80, alignment: .leading)
+                    Text("Display").fontWeight(.medium).foregroundStyle(Color.secondaryInk).frame(width: 80, alignment: .leading)
                     Picker("Display", selection: $model.displayID) {
                         ForEach(model.displays, id: \.id) { display in
                             Text(display.name).tag(display.id)
@@ -48,7 +48,7 @@ struct RecordPalette: View {
                     }.labelsHidden().lineLimit(1)
                 }
                 GridRow {
-                    Text("Capture")
+                    Text("Capture").fontWeight(.medium).foregroundStyle(Color.secondaryInk)
                     Picker("Area", selection: $model.regionMode) {
                         Text("Select area").tag(true)
                         Text("Full display").tag(false)
@@ -56,13 +56,13 @@ struct RecordPalette: View {
                 }
                 if model.options.gif {
                     GridRow {
-                        Text("Frame rate")
+                        Text("Frame rate").fontWeight(.medium).foregroundStyle(Color.secondaryInk)
                         Picker("Frame rate", selection: $model.options.fps) {
                             ForEach([10, 15, 20], id: \.self) { value in Text("\(value) fps").tag(value) }
                         }.labelsHidden()
                     }
                     GridRow {
-                        Text("Max width")
+                        Text("Max width").fontWeight(.medium).foregroundStyle(Color.secondaryInk)
                         Picker("Maximum GIF width", selection: $model.options.width) {
                             Text("800 px").tag(800)
                             Text("1280 px").tag(1280)
@@ -71,7 +71,7 @@ struct RecordPalette: View {
                     }
                 } else {
                     GridRow {
-                        Text("Audio")
+                        Text("Audio").fontWeight(.medium).foregroundStyle(Color.secondaryInk)
                         HStack(spacing: 20) {
                             Toggle("System", isOn: $model.options.systemAudio)
                             Toggle("Microphone", isOn: $model.options.microphone)
@@ -126,11 +126,11 @@ struct RecordPalette: View {
                 Image(systemName: active ? "record.circle.fill" : "pause.circle.fill")
                     .font(.system(size: 21)).foregroundStyle(active ? Color.reviewInk : Color.secondaryInk)
                     .accessibilityLabel(active ? "Recording" : "Paused")
-                Text(model.timerText).monospacedDigit().font(.headline)
+                Text(model.timerText).monospacedDigit().font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Button { active ? model.pause() : model.startSegment() } label: {
                     Label(active ? "Pause" : "Resume", systemImage: active ? "pause.fill" : "play.fill")
-                }
+                }.buttonStyle(QuietAction())
                 Button(action: model.stop) { Label("Stop", systemImage: "stop.fill") }
                     .buttonStyle(PrimaryAction())
             } else {
@@ -152,7 +152,7 @@ struct RecordPalette: View {
 
     private var recovery: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("Unfinished recordings").font(.title2).fontWeight(.semibold)
+            Text("Unfinished recordings").font(.system(size: 20, weight: .semibold, design: .rounded))
             Text("Recover combines the readable parts. If a recording was interrupted, the last part may be incomplete.")
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             errorMessage
