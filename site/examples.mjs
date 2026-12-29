@@ -6,7 +6,7 @@ const examples = [
   [
     'coding agents',
     'booking',
-    'Move the button beside the price.',
+    'Show the full price next to the button.',
     'The Book now button covers part of the price. A red oval marks the overlap in Lumado.',
   ],
   [
