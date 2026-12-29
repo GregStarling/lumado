@@ -141,6 +141,16 @@ struct LumadoMark: View {
   }
 }
 
+struct LumadoWordmark: View {
+  var body: some View {
+    HStack(spacing: 4) {
+      LumadoMark(size: 32)
+      Text("Lumado").font(.system(size: 21, weight: .bold, design: .rounded))
+        .tracking(-0.35)
+    }.frame(height: 30)
+  }
+}
+
 struct SkyForm: FormStyle {
   func makeBody(configuration: Configuration) -> some View {
     ScrollView {

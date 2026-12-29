@@ -37,8 +37,7 @@ struct QuickCapture: View {
           }.buttonStyle(.plain).foregroundStyle(Color.sapphire)
             .accessibilityLabel("Back to Quick Capture").keyboardShortcut(.cancelAction)
         } else {
-          LumadoMark(size: 30)
-          Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
+          LumadoWordmark()
         }
         Spacer()
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
@@ -130,14 +129,18 @@ struct QuickCapture: View {
       if recent.isEmpty {
         VStack(spacing: 8) {
           if query.isEmpty {
-            LumadoMark(size: 146).padding(.bottom, 4)
+            LumadoMark(size: 164).padding(.bottom, 6)
           } else {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(Color.secondaryInk)
           }
           Text(query.isEmpty ? "Your captures will appear here" : "No matching captures")
-            .font(.system(size: 20, weight: .semibold, design: .rounded))
+            .font(.system(size: 21, weight: .bold, design: .rounded))
           if query.isEmpty {
-            Text("Choose Screenshot, then drag over an area.").foregroundStyle(Color.secondaryInk)
+            Text(
+              access.state.screen
+                ? "Choose Screenshot, then drag to select an area."
+                : "Give Lumado screen access to start capturing."
+            ).foregroundStyle(Color.secondaryInk)
             Button("Try a sample") {
               studio.addSample()
               perform(.library)
