@@ -57,11 +57,10 @@ enum Fixture {
     let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? fm.removeItem(at: temp) }
     let s = try Studio(at: temp)
-    let work = Workspace(s: s)
-    let host = NSHostingView(rootView: work)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1120, height: 650), styleMask: .borderless,
       backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: Workspace(s: s, window: window))
     window.contentView = host
     func snap(_ name: String, width: Int = 1120, height: Int = 650, dark: Bool = false) throws {
       window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

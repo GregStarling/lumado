@@ -195,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     quickPopover.appearance = window.appearance
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(
-      rootView: Workspace(s: s).frame(minWidth: 820, minHeight: 520))
+      rootView: Workspace(s: s, window: window).frame(minWidth: 820, minHeight: 520))
     window.contentMinSize = NSSize(width: 820, height: 520)
     window.setContentSize(NSSize(width: 1120, height: 700))
     window.center()

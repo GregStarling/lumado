@@ -53,9 +53,12 @@ struct Glyph: View {
 }
 struct Workspace: View {
   @ObservedObject var s: Studio
-  @State private var delete = false
-  @State private var isRenaming = false
-  @State private var name = ""
+  private weak var window: NSWindow?
+  init(s: Studio, window: NSWindow) {
+    self.s = s
+    self.window = window
+  }
+
   @State private var hovered = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var search: Bool
@@ -119,28 +122,51 @@ struct Workspace: View {
       }
       return true
     }
-    .alert("Delete this version from this Mac?", isPresented: $delete) {
-      Button("Cancel", role: .cancel) {}
-      Button("Delete", role: .destructive) { s.remove() }
-    } message: {
-      Text(
-        "Its editable original and local edits will be removed. Shared files and queued uploads are separate."
-      )
-    }
-    .alert("Rename capture", isPresented: $isRenaming) {
-      TextField("Title", text: $name)
-      Button("Cancel", role: .cancel) {}
-      Button("Rename") { s.rename(name) }
-    }
-    .alert(
-      "Lumado", isPresented: Binding(get: { s.failure != nil }, set: { if !$0 { s.failure = nil } })
-    ) {
-      Button("OK") { s.failure = nil }
-    } message: {
-      Text(s.failure ?? "")
+    .onChange(of: s.failure, initial: true) { _, message in
+      guard let message, let window else { return }
+      let alert = NSAlert()
+      alert.messageText = "Lumado"
+      alert.informativeText = message
+      alert.addButton(withTitle: "OK")
+      alert.styleForLumado()
+      alert.beginSheetModal(for: window) { _ in
+        if s.failure == message { s.failure = nil }
+      }
     }
     .background(Button("") { search = true }.keyboardShortcut("f").hidden())
   }
+  private func confirmDeletion(_ item: Capture) {
+    guard let window else { return }
+    let alert = NSAlert()
+    alert.messageText = "Delete this version from this Mac?"
+    alert.informativeText =
+      "Its editable original and local edits will be removed. Shared files and queued uploads are separate."
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+    alert.styleForLumado()
+    alert.beginSheetModal(for: window) { response in
+      if response == .alertSecondButtonReturn, s.selected == item.id { s.remove() }
+    }
+  }
+
+  private func rename(_ item: Capture) {
+    guard let window else { return }
+    let alert = NSAlert()
+    alert.messageText = "Rename capture"
+    let field = NSTextField(string: item.title)
+    field.placeholderString = "Title"
+    field.setAccessibilityLabel("Title")
+    field.frame = NSRect(x: 0, y: 0, width: 300, height: 26)
+    alert.accessoryView = field
+    alert.addButton(withTitle: "Rename")
+    alert.addButton(withTitle: "Cancel")
+    alert.window.initialFirstResponder = field
+    alert.styleForLumado()
+    alert.beginSheetModal(for: window) { response in
+      if response == .alertFirstButtonReturn, s.selected == item.id { s.rename(field.stringValue) }
+    }
+  }
+
   private func captureButton(
     _ title: String, _ symbol: String, _ description: String, compact: Bool,
     action: @escaping () -> Void
@@ -240,7 +266,7 @@ struct Workspace: View {
       },
       onDelete: {
         s.select(item)
-        delete = true
+        confirmDeletion(item)
       })
   }
   var empty: some View {
@@ -267,8 +293,7 @@ struct Workspace: View {
   func header(_ item: Capture, roomy: Bool) -> some View {
     HStack(spacing: 6) {
       Button {
-        name = item.title
-        isRenaming = true
+        rename(item)
       } label: {
         Text(item.title).font(.system(size: roomy ? 16 : 14, weight: .semibold))
           .multilineTextAlignment(.leading)
@@ -321,10 +346,7 @@ struct Workspace: View {
       }.buttonStyle(PrimaryAction()).fixedSize()
         .accessibilityLabel(s.comparing ? "Share both versions" : "Share")
       Menu {
-        Button("Rename…") {
-          name = item.title
-          isRenaming = true
-        }
+        Button("Rename…") { rename(item) }
         Button(s.comparing ? "Save both versions…" : "Save as…") {
           if s.comparing { s.exportPair(item, save: true) } else { s.save(item) }
         }.keyboardShortcut("s")
@@ -346,7 +368,7 @@ struct Workspace: View {
         if let url = item.shared { Button("Copy shared link") { s.copyString(url.absoluteString) } }
         if item.movie { Button("Trim video…") { s.onTrim(s.library.original(item)) } }
         Divider()
-        Button("Delete this version…", role: .destructive) { delete = true }
+        Button("Delete this version…", role: .destructive) { confirmDeletion(item) }
       } label: {
         Image(systemName: "ellipsis.circle").frame(width: 24, height: 28)
       }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
