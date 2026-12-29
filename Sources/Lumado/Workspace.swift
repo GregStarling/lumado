@@ -411,11 +411,17 @@ struct Workspace: View {
               .aspectRatio(CGFloat(img.width) / CGFloat(img.height), contentMode: .fit)
               .captureEdge()
               .sharedPreview(item.id, in: reduceMotion || s.zoom != 1 ? nil : previewSpace)
-              .frame(width: w * s.zoom, height: h * s.zoom)
             if s.zoom == 1 {
-              canvas.position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+              canvas.frame(width: w, height: h)
+                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             } else {
-              ScrollView([.horizontal, .vertical]) { canvas.padding(8) }
+              // Zoom the image, keeping the empty margins out of the scrollable area.
+              let fitted = CGRect(x: 0, y: 0, width: w, height: h)
+                .fit(CGSize(width: img.width, height: img.height))
+              ScrollView([.horizontal, .vertical]) {
+                canvas.frame(width: fitted.width * s.zoom, height: fitted.height * s.zoom)
+                  .padding(8)
+              }.defaultScrollAnchor(.center)
             }
           }
           GeometryReader { proxy in
