@@ -1229,7 +1229,13 @@ footer a {
 .grid thead {
   --heading-padding: 14px 10px;
 }
-:is(.grid, .matrix) thead th a span {
+.grid thead small svg {
+  width: 15px;
+  height: 15px;
+  transform: rotate(-45deg);
+  vertical-align: -2px;
+}
+:is(.grid, .matrix) thead th a > span {
   text-decoration: underline;
   text-decoration-color: #a9bad3;
   text-underline-offset: 4px;

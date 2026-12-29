@@ -19,7 +19,7 @@ const legend = `<div class="legend" aria-label="Table key">
 
 function priceGrid() {
   const heading = (p) =>
-    `<a href="${p.url}" aria-label="${p.name} ${p.plan} ${p.slug ? 'pricing' : 'release'}"><span>${p.name}</span><small>${p.plan}</small></a>`
+    `<a href="${p.url}"><span>${p.name}</span> <small>${p.plan} ${ic('next')}<span class="sr">${p.slug ? ' pricing' : ' release notes'}</span></small></a>`
   const price = (p) => `<strong>${p.price}</strong><small>${p.period}</small>`
   const free = (p, label = p.free) => (p.freeUrl ? `<a href="${p.freeUrl}">${label}</a>` : label)
   const cells = (tag, value) =>
@@ -63,7 +63,7 @@ function fullFeatureMatrix() {
   const headerCells = apps
     .map((p) => {
       const path = p.slug ? `/compare/${p.slug}` : '/best-screen-capture-tool'
-      return `<th scope="col"><a href="${path}"><span>${p.name}</span><small>${p.price}</small></a></th>`
+      return `<th scope="col"><a href="${path}"><span>${p.name}</span> <small>${p.price}</small></a></th>`
     })
     .join('')
 
