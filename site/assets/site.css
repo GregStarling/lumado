@@ -1065,7 +1065,12 @@ footer a {
 .matrix-scroll {
   position: relative;
   width: 100%;
-  scroll-padding-left: 157px;
+}
+.scroll-hint {
+  display: none;
+}
+.matrix tbody {
+  scroll-margin-top: 76px;
 }
 .matrix-scroll .matrix {
   table-layout: fixed;
@@ -1470,11 +1475,52 @@ footer a {
   max-height: none;
 }
 @media (max-width: 1040px) {
+  .scroll-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 14px;
+    margin: 0 0 12px;
+  }
+  .scroll-hint svg {
+    width: 16px;
+    height: 16px;
+  }
   .matrix-scroll {
+    --label-width: clamp(116px, 34vw, 188px);
     overflow-x: auto;
+    scroll-padding-left: calc(var(--label-width) + 12px);
   }
   .matrix-scroll .matrix {
-    min-width: 900px;
+    min-width: calc(var(--label-width) + 6 * 116px);
+    font-size: 14px;
+  }
+  .matrix-scroll .matrix thead {
+    position: relative;
+    background: white;
+  }
+  .matrix-scroll .matrix thead th {
+    font-size: 15px;
+  }
+  .matrix-scroll .matrix thead th:first-child,
+  .matrix-scroll .matrix tbody th[scope='row'] {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: var(--label-width);
+    background: white;
+    box-shadow: inset -1px 0 var(--rule), 6px 0 9px -8px #10284c4a;
+  }
+  .matrix .group-row span {
+    position: sticky;
+    left: 0;
+    display: block;
+    width: fit-content;
+    max-width: 85vw;
+  }
+  .matrix-scroll .matrix td {
+    padding: 12px 9px;
   }
   .section-head {
     flex-direction: column;

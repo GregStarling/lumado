@@ -53,7 +53,7 @@ function tableSections(columns) {
               .join('')}</tr>`,
         )
         .join('')
-      return `<tbody><tr class="group-row"><th colspan="${columns.length + 1}" scope="rowgroup">${group.title}</th></tr>${rows}</tbody>`
+      return `<tbody><tr class="group-row"><th colspan="${columns.length + 1}" scope="rowgroup"><span>${group.title}</span></th></tr>${rows}</tbody>`
     })
     .join('')
 }
@@ -75,7 +75,8 @@ function fullFeatureMatrix() {
   </div>
   ${legend}
 </div>
-<div class="matrix-scroll" role="region" aria-label="Full feature comparison matrix" tabindex="0">
+<p class="scroll-hint" id="scroll-hint">Scroll sideways to compare all six apps ${ic('next')}</p>
+<div class="matrix-scroll" role="region" aria-label="Compare six apps" aria-describedby="scroll-hint" tabindex="0">
 <table class="matrix">
 <caption class="sr">Detailed feature comparison of Lumado, CleanShot X, Shottr, Snagit, Zight, and Loom</caption>
 <thead><tr><th scope="col">Feature</th>${headerCells}</tr></thead>

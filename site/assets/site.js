@@ -79,3 +79,22 @@ if (examples) {
   window.addEventListener('hashchange', followHash)
   followHash()
 }
+
+// An overflow container stops a sticky header from following the page on narrow screens.
+const comparison = document.querySelector('.matrix-scroll')
+if (comparison) {
+  const tableHead = comparison.querySelector('thead')
+  const narrow = matchMedia('(max-width: 1040px)')
+  function pinApps() {
+    if (!narrow.matches) {
+      tableHead.style.translate = ''
+      return
+    }
+    const { top, height } = comparison.getBoundingClientRect()
+    const offset = Math.max(0, Math.min(-top, height - tableHead.offsetHeight))
+    tableHead.style.translate = `0 ${Math.round(offset)}px`
+  }
+  window.addEventListener('resize', pinApps)
+  window.addEventListener('scroll', pinApps, { passive: true })
+  pinApps()
+}
