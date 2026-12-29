@@ -106,14 +106,20 @@ const captures = document.querySelectorAll('.open-capture')
 if (captures.length && typeof HTMLDialogElement !== 'undefined') {
   const viewer = document.createElement('dialog')
   viewer.className = 'viewer'
-  viewer.setAttribute('aria-label', 'Enlarged Lumado screenshot')
+  viewer.setAttribute('aria-labelledby', 'capture-title')
   viewer.innerHTML = `<div class="viewer-bar">
     <button type="button">Zoom in</button>
     <form method="dialog"><button>Close</button></form>
-  </div><div class="pan" role="region" aria-label="Screenshot"></div>`
+  </div><div class="pan" role="region" aria-label="Screenshot"></div><p id="capture-title"></p>`
   document.body.append(viewer)
   const pan = viewer.querySelector('.pan')
   const zoom = viewer.querySelector('button')
+  const caption = viewer.querySelector('#capture-title')
+  function pointInImage(event, image) {
+    const rect = image.getBoundingClientRect()
+    if (!event.detail) return [0.5, 0.5]
+    return [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height]
+  }
   function setZoom(large, x = 0.5, y = 0.5) {
     pan.classList.toggle('large', large)
     zoom.textContent = large ? 'Fit image' : 'Zoom in'
@@ -124,6 +130,7 @@ if (captures.length && typeof HTMLDialogElement !== 'undefined') {
   zoom.onclick = () => setZoom(!pan.classList.contains('large'))
   pan.onclick = (event) => {
     if (event.target === pan) viewer.close()
+    else setZoom(!pan.classList.contains('large'), ...pointInImage(event, event.target))
   }
   viewer.addEventListener('close', () => pan.replaceChildren())
   for (const link of captures) {
@@ -133,15 +140,14 @@ if (captures.length && typeof HTMLDialogElement !== 'undefined') {
       event.preventDefault()
       link.focus({ preventScroll: true })
       const source = link.querySelector('img')
-      const rect = source.getBoundingClientRect()
+      caption.textContent = (link.closest('figure').querySelector('figcaption') ||
+        link.closest('article').querySelector('h3')).textContent
       const image = new Image(source.naturalWidth, source.naturalHeight)
       image.src = source.src
       image.alt = source.alt
       pan.replaceChildren(image)
       viewer.showModal()
-      const x = event.detail ? (event.clientX - rect.left) / rect.width : 0.5
-      const y = event.detail ? (event.clientY - rect.top) / rect.height : 0.5
-      setZoom(rect.width > innerWidth * 0.78, x, y)
+      setZoom(source.clientWidth > innerWidth * 0.78, ...pointInImage(event, source))
     })
   }
 }
