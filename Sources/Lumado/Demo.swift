@@ -78,7 +78,8 @@ enum Fixture {
     let access = MacAccess(read: { AccessState() })
     func quick(_ name: String, dark: Bool = false, query: String = "") throws {
       let view = NSHostingView(
-        rootView: QuickCapture(studio: s, recorder: recorder, access: access, perform: { _ in }, query: query))
+        rootView: QuickCapture(
+          studio: s, recorder: recorder, access: access, perform: { _ in }, query: query))
       let panel = NSWindow(
         contentRect: CGRect(x: 0, y: 0, width: 408, height: 510),
         styleMask: .borderless, backing: .buffered, defer: false)
@@ -113,15 +114,20 @@ enum Fixture {
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let keys = Shortcuts(defaults: defaults, bindings: [])
-    try panelShot(PreferencesView(shortcuts: keys, sharing: {}, update: nil, login: .notRegistered,
-                                  access: access, setup: {}).defaultAppStorage(defaults), "Settings")
+    try panelShot(
+      PreferencesView(
+        shortcuts: keys, sharing: {}, update: nil, login: .notRegistered,
+        access: access, setup: {}
+      ).defaultAppStorage(defaults), "Settings")
     let sharing = SharingController(directory: temp) { _, _ in }
-    try panelShot(SharePreferences(controller: sharing, draft: ShareSettings())
-      .frame(width: 560, height: 650), "Destinations")
+    try panelShot(
+      SharePreferences(controller: sharing, draft: ShareSettings())
+        .frame(width: 560, height: 650), "Destinations")
     try panelShot(ShareList(controller: sharing).frame(width: 560, height: 380), "Uploads")
     try panelShot(TeamSetup(controller: sharing), "Connect")
-    try panelShot(SharePreferences(controller: sharing, draft: ShareSettings(destination: .s3))
-      .frame(width: 560, height: 650), "Storage")
+    try panelShot(
+      SharePreferences(controller: sharing, draft: ShareSettings(destination: .s3))
+        .frame(width: 560, height: 650), "Storage")
     try panelShot(ShareList(controller: sharing).frame(width: 490, height: 240), "UploadsSmall")
     let dialog = NSAlert()
     dialog.messageText = "Text annotation"

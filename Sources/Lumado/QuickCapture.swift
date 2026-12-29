@@ -26,7 +26,7 @@ struct QuickCapture: View {
   private var accent: Color { welcome ? .sapphire : .ice }
   private var secondary: Color { welcome ? .welcomeText : .mist }
   @State private var dragOver = false
-  private var recent: [Capture] {
+  private var matchingCaptures: [Capture] {
     Array(studio.items.lazy.filter { $0.matches(query) }.prefix(30))
   }
   private var recording: Bool { recorder.phase == .recording || recorder.phase == .paused }
@@ -62,7 +62,8 @@ struct QuickCapture: View {
         tool("Screenshot", "camera.viewfinder", .screenshot, primary: !recorder.showsSetup)
         tool("Annotate", "pencil.and.scribble", .annotate)
         tool("Record", "video.fill", .video, primary: recorder.showsSetup && !recorder.options.gif)
-        tool("GIF", "rectangle.stack.fill", .gif, primary: recorder.showsSetup && recorder.options.gif)
+        tool(
+          "GIF", "rectangle.stack.fill", .gif, primary: recorder.showsSetup && recorder.options.gif)
       }.padding(5).actionDeck().padding(.horizontal, 14)
       ZStack {
         if recorder.showsSetup {
@@ -75,7 +76,7 @@ struct QuickCapture: View {
       .lumadoStage(welcome: welcome)
   }
   private var home: some View {
-    let recent = recent
+    let recent = matchingCaptures
     return VStack(spacing: 0) {
       HStack(spacing: 6) {
         shortcut("Window", "macwindow", .window)
@@ -108,7 +109,8 @@ struct QuickCapture: View {
             Button {
               query = ""
             } label: {
-              Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 24, height: 24)
+              Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(
+                width: 24, height: 24)
             }.buttonStyle(.plain).accessibilityLabel("Clear search")
           }
         }.padding(.horizontal, 10).frame(height: 30)
@@ -118,14 +120,16 @@ struct QuickCapture: View {
           }
           .padding(.horizontal, 18).padding(.top, 11)
         HStack {
-          Text(query.isEmpty ? "Recent captures" : "Search results").font(.system(size: 15, weight: .semibold))
+          Text(query.isEmpty ? "Recent captures" : "Search results").font(
+            .system(size: 15, weight: .semibold))
           Spacer()
           if recent.count > 4 {
             Button(expanded ? "Show less" : "+\(recent.count - 4) more") {
               expanded.toggle()
             }.buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 24).padding(.trailing, 8)
           }
-          Button("Open library") { perform(.library) }.buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 24)
+          Button("Open library") { perform(.library) }.buttonStyle(.plain).foregroundStyle(accent)
+            .frame(minHeight: 24)
         }.frame(height: 26).padding(.horizontal, 18).padding(.top, 7).padding(.bottom, 3)
       }
       if recent.isEmpty {
@@ -185,25 +189,28 @@ struct QuickCapture: View {
       }.padding(.horizontal, 18).frame(height: 40)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: studio.notice.isEmpty)
     }
-      .overlay {
-        if dragOver {
-          RoundedRectangle(cornerRadius: 10).stroke(accent, lineWidth: 4).allowsHitTesting(
-            false)
+    .overlay {
+      if dragOver {
+        RoundedRectangle(cornerRadius: 10).stroke(accent, lineWidth: 4).allowsHitTesting(
+          false)
+      }
+    }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: studio.items.isEmpty)
+    .onChange(of: query) { expanded = false }
+    .onChange(of: studio.items.isEmpty) { _, empty in
+      if empty {
+        query = ""
+        expanded = false
+      }
+    }
+    .onDrop(of: [.fileURL], isTargeted: $dragOver) { providers in
+      for provider in providers {
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+          if let url, url.isFileURL { DispatchQueue.main.async { studio.ingest(url) } }
         }
       }
-      .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: studio.items.isEmpty)
-      .onChange(of: query) { expanded = false }
-      .onChange(of: studio.items.isEmpty) { _, empty in
-        if empty { query = ""; expanded = false }
-      }
-      .onDrop(of: [.fileURL], isTargeted: $dragOver) { providers in
-        for provider in providers {
-          _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            if let url, url.isFileURL { DispatchQueue.main.async { studio.ingest(url) } }
-          }
-        }
-        return true
-      }
+      return true
+    }
   }
   private func tool(_ name: String, _ symbol: String, _ action: Action, primary: Bool = false)
     -> some View
@@ -221,7 +228,11 @@ struct QuickCapture: View {
       .frame(maxWidth: .infinity).frame(height: 57)
       .foregroundStyle(primary ? (recorder.showsSetup ? accent : Color.white) : Color.primary)
       .contentShape(Rectangle())
-    }.buttonStyle(QuickToolStyle(primary: primary && !recorder.showsSetup, selected: primary && recorder.showsSetup, accent: accent)).accessibilityLabel(name)
+    }.buttonStyle(
+      QuickToolStyle(
+        primary: primary && !recorder.showsSetup, selected: primary && recorder.showsSetup,
+        accent: accent)
+    ).accessibilityLabel(name)
       .accessibilityAddTraits(recorder.showsSetup && primary ? .isSelected : [])
   }
   private func shortcut(_ name: String, _ symbol: String, _ action: Action) -> some View {
@@ -252,9 +263,9 @@ private struct QuickToolStyle: ButtonStyle {
         }
       }
       .brightness(configuration.isPressed ? -0.10 : (hovering && primary ? 0.02 : 0))
-      .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
       .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: selected)
       .onHover { hovering = $0 }
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
   }
 }
 
@@ -263,6 +274,7 @@ private struct RecentRow: View {
   let item: Capture
   let perform: (QuickCapture.Action) -> Void
   @State private var hovering = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var body: some View {
     HStack(spacing: 4) {
       Button {
@@ -281,38 +293,42 @@ private struct RecentRow: View {
           }.frame(width: 60, height: 40).background(.primary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 6))
           VStack(alignment: .leading, spacing: 3) {
-            Text(item.title).lineLimit(1).truncationMode(.tail).font(.system(size: 13, weight: .semibold))
+            Text(item.title).lineLimit(1).truncationMode(.middle).font(
+              .system(size: 13, weight: .medium))
             HStack(spacing: 8) {
               Text(item.created, format: .dateTime.month(.abbreviated).day().hour().minute())
               Text(item.suffix.uppercased())
-              Text("v\(item.version)")
+              Text("v\(item.version)").fontWeight(.medium).foregroundStyle(Color.ice)
             }.font(.system(size: 11.5)).foregroundStyle(Color.mist).lineLimit(1)
           }
           Spacer(minLength: 0)
         }.contentShape(Rectangle())
       }.buttonStyle(.plain).help("Open \(item.display)")
         .accessibilityLabel("Open \(item.display)")
-      Glyph("doc.on.doc", item.image ? "Copy image" : "Copy file") { studio.copy(item) }
-      if let link = item.shared {
-        Glyph("link", "Copy shared link") { studio.copyString(link.absoluteString) }
-      } else {
-        Glyph("square.and.arrow.up", "Share \(item.display)") { perform(.share(item)) }
-      }
-      Menu {
-        Button(item.image ? "Edit" : "Open") { perform(.open(item)) }
-        Button("Save as…") { perform(.save(item)) }
-        Button("Share…") { perform(.share(item)) }
-        if item.region != nil { Button("Recapture region") { perform(.recapture(item)) } }
-        if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
-      } label: {
-        Image(systemName: "ellipsis").frame(width: 24, height: 28)
-      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
-        "More actions for \(item.display)")
+      Group {
+        Glyph("doc.on.doc", item.image ? "Copy image" : "Copy file") { studio.copy(item) }
+        if let link = item.shared {
+          Glyph("link", "Copy shared link") { studio.copyString(link.absoluteString) }
+        } else {
+          Glyph("square.and.arrow.up", "Share \(item.display)") { perform(.share(item)) }
+        }
+        Menu {
+          Button(item.image ? "Edit" : "Open") { perform(.open(item)) }
+          Button("Save as…") { perform(.save(item)) }
+          Button("Share…") { perform(.share(item)) }
+          if item.region != nil { Button("Recapture region") { perform(.recapture(item)) } }
+          if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
+        } label: {
+          Image(systemName: "ellipsis").frame(width: 24, height: 28)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+          "More actions for \(item.display)")
+      }.opacity(hovering ? 1 : 0.80)
     }.padding(.horizontal, 9).frame(height: 55)
       .background(
         hovering ? Color.ice.opacity(0.09) : Color.clear,
         in: RoundedRectangle(cornerRadius: 8)
       )
       .onHover { hovering = $0 }
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
   }
 }

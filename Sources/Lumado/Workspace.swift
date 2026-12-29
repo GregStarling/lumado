@@ -3,10 +3,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LumadoMark: View {
-  private static let mark: NSImage = {
-    let url = Bundle.main.url(forResource: "Lumado", withExtension: "svg")
+  static let mark: NSImage = {
+    let url =
+      Bundle.main.url(forResource: "Lumado", withExtension: "svg")
       ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("server/public/mark.svg")
+      .deletingLastPathComponent().appendingPathComponent("server/public/mark.svg")
     return NSImage(contentsOf: url) ?? NSImage(named: NSImage.applicationIconName)!
   }()
   var size: CGFloat = 24
@@ -19,12 +20,17 @@ struct LumadoMark: View {
 }
 struct PrimaryAction: ButtonStyle {
   @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var hovered = false
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
       .padding(.horizontal, 13).frame(minHeight: 32)
       .background(Color.commandFill, in: RoundedRectangle(cornerRadius: 10))
-      .brightness(configuration.isPressed ? -0.09 : 0)
-      .opacity(isEnabled ? 1 : 0.45)
+      .contentShape(RoundedRectangle(cornerRadius: 10))
+      .brightness(configuration.isPressed ? -0.09 : hovered && isEnabled ? 0.025 : 0)
+      .opacity(isEnabled ? 1 : 0.55)
+      .onHover { hovered = $0 }
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
   }
 }
 struct Glyph: View {
@@ -50,8 +56,10 @@ struct Glyph: View {
         width: compact ? 24 : 28, height: 30
       )
       .foregroundStyle(active ? Color.stageInk : Color.primary)
-      .background(active ? Color.ice : Color.primary.opacity(hovered ? 0.08 : 0),
-                  in: RoundedRectangle(cornerRadius: 8))
+      .background(
+        active ? Color.ice : Color.primary.opacity(hovered ? 0.08 : 0),
+        in: RoundedRectangle(cornerRadius: 8)
+      )
       .contentShape(Rectangle())
     }.buttonStyle(.plain).onHover { hovered = $0 }.help(name).accessibilityLabel(name)
       .accessibilityAddTraits(active ? .isSelected : [])
@@ -65,6 +73,7 @@ struct Workspace: View {
   @State private var hovered = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var search: Bool
+  private var accent: Color { s.welcoming ? .sapphire : .ice }
   private var inspecting: Bool { s.outgoing != nil || s.reviewing }
   var body: some View {
     ZStack {
@@ -107,7 +116,7 @@ struct Workspace: View {
     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: s.items.isEmpty)
     .overlay {
       if hovered {
-        RoundedRectangle(cornerRadius: 12).stroke(Color.lumadoAccent, lineWidth: 4).allowsHitTesting(false)
+        RoundedRectangle(cornerRadius: 12).stroke(accent, lineWidth: 4).allowsHitTesting(false)
       }
     }
     .onDrop(of: [.fileURL], isTargeted: $hovered) { providers in
@@ -146,11 +155,12 @@ struct Workspace: View {
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      let layout = compact ? AnyLayout(HStackLayout(spacing: 5)) : AnyLayout(VStackLayout(spacing: 6))
+      let layout =
+        compact ? AnyLayout(HStackLayout(spacing: 5)) : AnyLayout(VStackLayout(spacing: 6))
       layout {
         Image(systemName: symbol).font(.system(size: compact ? 13 : 18, weight: .medium))
           .frame(width: compact ? 15 : 24, height: 21)
-          .foregroundStyle(Color.lumadoAccent)
+          .foregroundStyle(accent)
         Text(title).font(.system(size: compact ? 11.5 : 12, weight: .medium)).lineLimit(1)
       }
       .frame(maxWidth: .infinity).frame(height: compact ? 35 : 53)
@@ -175,15 +185,19 @@ struct Workspace: View {
           captureButton("Window", "macwindow", "Capture window", compact: compact) { s.onWindow() }
         }
         HStack(spacing: 2) {
-          captureButton("Full Screen", "display", "Capture display", compact: compact) { s.onFull() }
-          captureButton("Record", "video.fill", "Record screen or GIF", compact: compact) { s.onRecord() }
+          captureButton("Full Screen", "display", "Capture display", compact: compact) {
+            s.onFull()
+          }
+          captureButton("Record", "video.fill", "Record screen or GIF", compact: compact) {
+            s.onRecord()
+          }
         }
       }.padding(5).actionDeck()
       Button {
         s.onScroll()
       } label: {
         Label("Scrolling screenshot", systemImage: "arrow.up.and.down").frame(maxWidth: .infinity)
-      }.buttonStyle(.plain).frame(height: 26).foregroundStyle(Color.lumadoAccent)
+      }.buttonStyle(.plain).frame(height: 26).foregroundStyle(accent)
       if !s.items.isEmpty {
         HStack {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -223,7 +237,7 @@ struct Workspace: View {
         Button {
           s.paste()
         } label: {
-          Label("Paste", systemImage: "doc.on.clipboard")
+          Label("Paste", systemImage: "doc.on.clipboard").frame(minHeight: 26)
         }.buttonStyle(.plain)
       }.padding(.horizontal, 3)
     }.padding(12)
@@ -249,16 +263,17 @@ struct Workspace: View {
       Text(
         "Select a region, paste an image, or drop a file here.\nYour library stays on this Mac until you share."
       )
-      .font(.system(size: 14)).foregroundStyle(s.welcoming ? Color.welcomeText : Color.mist).multilineTextAlignment(.center).lineSpacing(4)
+      .font(.system(size: 14)).foregroundStyle(s.welcoming ? Color.welcomeText : Color.mist)
+      .multilineTextAlignment(.center).lineSpacing(4)
       HStack {
         Button("Choose a file…") { s.onImport() }
         Button("Select a region") { s.onCapture(nil, nil) }.buttonStyle(PrimaryAction())
       }.controlSize(.large)
       HStack(spacing: 18) {
         Button("Try a sample") { s.addSample() }.buttonStyle(.link).foregroundStyle(
-          Color.lumadoAccent)
+          accent)
         Button("Permissions and shortcuts") { s.onSettings() }.buttonStyle(.link).foregroundStyle(
-          Color.lumadoAccent)
+          accent)
       }
     }
   }
@@ -268,9 +283,11 @@ struct Workspace: View {
         name = item.title
         isRenaming = true
       } label: {
-        Text(item.title).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.leading).lineLimit(2).truncationMode(.tail)
+        Text(item.title).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.leading)
+          .lineLimit(2).truncationMode(.tail)
       }.buttonStyle(.plain).help("Rename " + item.title).accessibilityLabel("Rename \(item.title)")
-      Text("v\(item.version)").font(.callout.weight(.medium)).foregroundStyle(Color.mist).fixedSize()
+      Text("v\(item.version)").font(.callout.weight(.medium)).foregroundStyle(Color.mist)
+        .fixedSize()
       Spacer(minLength: 0)
       if item.movie { Button("Captions…") { s.captioning = item } }
       if item.region != nil {
@@ -281,7 +298,8 @@ struct Workspace: View {
       if s.previous != nil {
         Button(s.comparing ? "Edit" : "Compare") { s.comparing.toggle() }
           .buttonStyle(QuietAction())
-          .accessibilityLabel(s.comparing ? "Edit current version" : "Compare with previous version")
+          .accessibilityLabel(
+            s.comparing ? "Edit current version" : "Compare with previous version")
       }
       if let image = s.preview, !s.comparing {
         Glyph("pin", "Pin above other windows") { s.onPin(image) }
@@ -390,7 +408,8 @@ struct Workspace: View {
   func compareColumn(_ img: CGImage, version: Int) -> some View {
     VStack {
       Image(decorative: img, scale: 1).resizable().scaledToFit()
-      Text("Version \(version)").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.mist)
+      Text("Version \(version)").font(.system(size: 13, weight: .medium)).foregroundStyle(
+        Color.mist)
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
   func tools(compact: Bool) -> some View {
@@ -467,7 +486,7 @@ struct Workspace: View {
         Text(s.notice).lineLimit(1)
         Spacer()
         Button("Copy v\(item.version) only") { s.copy(item) }
-          .buttonStyle(.link).foregroundStyle(Color.lumadoAccent).fixedSize()
+          .buttonStyle(.link).foregroundStyle(accent).fixedSize()
           .help("Copy the edited version without the earlier image")
       } else if let img = s.preview {
         Button {
@@ -496,8 +515,12 @@ struct Workspace: View {
         Spacer()
         Glyph("minus.magnifyingglass", "Zoom out") { s.zoom = max(1, s.zoom - 0.5) }.disabled(
           s.zoom <= 1)
-        Button(s.zoom == 1 ? "Fit" : String(format: "%.1f×", s.zoom)) { s.zoom = 1 }.buttonStyle(
-          .plain)
+        Button {
+          s.zoom = 1
+        } label: {
+          Text(s.zoom == 1 ? "Fit" : String(format: "%.1f×", s.zoom))
+            .frame(minWidth: 30, minHeight: 26).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("Fit to window")
         Glyph("plus.magnifyingglass", "Zoom in") { s.zoom = min(8, s.zoom + 0.5) }
       } else {
         Text(s.notice.isEmpty ? "Saved locally" : s.notice)
@@ -525,11 +548,13 @@ private struct LibraryRow: View {
         }.frame(width: 49, height: 39).background(Color.primary.opacity(0.06)).clipShape(
           RoundedRectangle(cornerRadius: 5))
         VStack(alignment: .leading, spacing: 4) {
-          Text(item.title).font(.system(size: 13, weight: .medium)).foregroundStyle(selected ? Color.ice : Color.primary).lineLimit(2).truncationMode(
+          Text(item.title).font(.system(size: 13, weight: .medium)).foregroundStyle(
+            selected ? Color.ice : Color.primary
+          ).lineLimit(2).truncationMode(
             .tail)
           HStack(spacing: 8) {
             Text(item.created, format: .dateTime.month(.abbreviated).day())
-            Text("v\(item.version)")
+            Text("v\(item.version)").fontWeight(.medium)
             if item.shared != nil { Image(systemName: "link") }
           }.font(.system(size: 11.5)).foregroundStyle(Color.mist)
         }
