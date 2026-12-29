@@ -63,10 +63,10 @@ enum Fixture {
       contentRect: NSRect(x: 0, y: 0, width: 1120, height: 650), styleMask: .borderless,
       backing: .buffered, defer: false)
     window.contentView = host
-    func snap(_ name: String, width: Int = 1120, dark: Bool = false) throws {
+    func snap(_ name: String, width: Int = 1120, height: Int = 650, dark: Bool = false) throws {
       window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-      window.setContentSize(NSSize(width: width, height: 650))
-      host.frame = CGRect(x: 0, y: 0, width: width, height: 650)
+      window.setContentSize(NSSize(width: width, height: height))
+      host.frame = CGRect(x: 0, y: 0, width: width, height: height)
       RunLoop.main.run(until: Date().addingTimeInterval(0.15))
       host.layoutSubtreeIfNeeded()
       let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
@@ -131,6 +131,7 @@ enum Fixture {
     try quick("NoResults", query: "unmatched query")
     try snap("Editor")
     try snap("Compact", width: 820, dark: true)
+    try snap("Minimum", width: 820, height: 520)
     s.comparing = true
     try snap("Versions")
     if let item = s.current {

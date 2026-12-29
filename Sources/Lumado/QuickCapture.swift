@@ -24,7 +24,7 @@ struct QuickCapture: View {
     studio.items.isEmpty && !access.state.screen && !recorder.showsSetup && recorder.phase == .setup
   }
   private var accent: Color { welcome ? .sapphire : .ice }
-  private var secondary: Color { welcome ? Color(red: 0.24, green: 0.33, blue: 0.46) : .mist }
+  private var secondary: Color { welcome ? .welcomeText : .mist }
   @State private var dragOver = false
   private var recent: [Capture] {
     Array(studio.items.lazy.filter { $0.matches(query) }.prefix(30))
@@ -181,7 +181,7 @@ struct QuickCapture: View {
     }
       .overlay {
         if dragOver {
-          RoundedRectangle(cornerRadius: 10).stroke(Color.lumado, lineWidth: 4).allowsHitTesting(
+          RoundedRectangle(cornerRadius: 10).stroke(accent, lineWidth: 4).allowsHitTesting(
             false)
         }
       }
@@ -204,7 +204,7 @@ struct QuickCapture: View {
     } label: {
       VStack(spacing: 5) {
         Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 23)
-          .symbolRenderingMode(.hierarchical)
+          .symbolRenderingMode(.monochrome)
           .foregroundStyle((primary && !recorder.showsSetup ? Color.white : accent).gradient)
           .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
         Text(name).font(.system(size: 12, weight: .semibold))

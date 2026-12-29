@@ -2,15 +2,6 @@ import AVKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-extension Color {
-  static let lumado = Color(red: 29 / 255, green: 78 / 255, blue: 216 / 255)
-  static let lumadoAccent = Color(
-    nsColor: NSColor(name: nil) { appearance in
-      appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        ? NSColor(srgbRed: 0.56, green: 0.76, blue: 1.0, alpha: 1)
-        : NSColor(srgbRed: 29 / 255, green: 78 / 255, blue: 216 / 255, alpha: 1)
-    })
-}
 struct LumadoMark: View {
   private static let mark: NSImage = {
     let url = Bundle.main.url(forResource: "Lumado", withExtension: "svg")
@@ -29,11 +20,10 @@ struct LumadoMark: View {
 struct PrimaryAction: ButtonStyle {
   @Environment(\.isEnabled) private var isEnabled
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-      .padding(.vertical, 7).padding(.horizontal, 12)
-      .background(
-        configuration.isPressed ? Color.lumado.opacity(0.85) : Color.lumado,
-        in: RoundedRectangle(cornerRadius: 9))
+    configuration.label.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+      .padding(.horizontal, 13).frame(minHeight: 32)
+      .background(Color.commandFill, in: RoundedRectangle(cornerRadius: 10))
+      .brightness(configuration.isPressed ? -0.09 : 0)
       .opacity(isEnabled ? 1 : 0.45)
   }
 }
@@ -41,6 +31,7 @@ struct Glyph: View {
   let symbol: String
   let name: String
   var active = false
+  @State private var hovered = false
   let compact: Bool
   var action: () -> Void
   init(
@@ -56,12 +47,13 @@ struct Glyph: View {
   var body: some View {
     Button(action: action) {
       Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(
-        width: compact ? 23 : 28, height: 30
+        width: compact ? 24 : 28, height: 30
       )
-      .foregroundStyle(active ? .white : Color.primary)
-      .background(active ? Color.lumado : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+      .foregroundStyle(active ? Color.ice : Color.primary)
+      .background(active ? Color.ice.opacity(0.16) : Color.primary.opacity(hovered ? 0.08 : 0),
+                  in: RoundedRectangle(cornerRadius: 8))
       .contentShape(Rectangle())
-    }.buttonStyle(.plain).help(name).accessibilityLabel(name)
+    }.buttonStyle(.plain).onHover { hovered = $0 }.help(name).accessibilityLabel(name)
       .accessibilityAddTraits(active ? .isSelected : [])
   }
 }
@@ -71,6 +63,7 @@ struct Workspace: View {
   @State private var isRenaming = false
   @State private var name = ""
   @State private var hovered = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var search: Bool
   private var inspecting: Bool { s.outgoing != nil || s.reviewing }
   var body: some View {
@@ -93,6 +86,7 @@ struct Workspace: View {
         libraryView
       }
     }
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: inspecting)
     .sheet(item: $s.captioning) { CaptionEditor(s: s, item: $0) }
   }
   private var libraryView: some View {
@@ -112,11 +106,11 @@ struct Workspace: View {
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .background(Color(nsColor: .windowBackgroundColor))
-    .tint(.lumadoAccent)
+    .lumadoStage(welcome: s.items.isEmpty)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: s.items.isEmpty)
     .overlay {
       if hovered {
-        RoundedRectangle(cornerRadius: 12).stroke(Color.lumado, lineWidth: 4).allowsHitTesting(false)
+        RoundedRectangle(cornerRadius: 12).stroke(Color.lumadoAccent, lineWidth: 4).allowsHitTesting(false)
       }
     }
     .onDrop(of: [.fileURL], isTargeted: $hovered) { providers in
@@ -162,40 +156,35 @@ struct Workspace: View {
       }
       .frame(maxWidth: .infinity).frame(height: 54)
       .foregroundStyle(Color.primary)
-      .background(
-        Color(nsColor: .controlBackgroundColor),
-        in: RoundedRectangle(cornerRadius: 9)
-      )
-      .overlay(RoundedRectangle(cornerRadius: 9).stroke(.primary.opacity(0.09)))
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain).accessibilityLabel(description).help(description)
+    .buttonStyle(DeckButton()).accessibilityLabel(description).help(description)
   }
   var sidebar: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 8) {
         LumadoMark(size: 24)
-        Text("Lumado").font(.system(size: 19, weight: .semibold))
+        Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
         Spacer()
         Glyph("square.and.arrow.down", "Import file") { s.onImport() }
       }.padding(.horizontal, 5)
-      VStack(spacing: 7) {
-        HStack(spacing: 7) {
+      VStack(spacing: 2) {
+        HStack(spacing: 2) {
           captureButton("Screenshot", "viewfinder", "Capture region") {
             s.onCapture(nil, nil)
           }
           captureButton("Window", "macwindow", "Capture window") { s.onWindow() }
         }
-        HStack(spacing: 7) {
+        HStack(spacing: 2) {
           captureButton("Full Screen", "display", "Capture display") { s.onFull() }
           captureButton("Record", "record.circle", "Record screen or GIF") { s.onRecord() }
         }
-      }
+      }.padding(5).actionDeck()
       Button {
         s.onScroll()
       } label: {
         Label("Scrolling screenshot", systemImage: "arrow.up.and.down").frame(maxWidth: .infinity)
-      }.buttonStyle(.borderless)
+      }.buttonStyle(.plain).frame(height: 24).foregroundStyle(Color.lumadoAccent)
       if !s.items.isEmpty {
         HStack {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -208,12 +197,15 @@ struct Workspace: View {
               Image(systemName: "xmark.circle.fill")
             }.buttonStyle(.plain).accessibilityLabel("Clear search")
           }
-        }.padding(8).background(.background.opacity(0.78), in: RoundedRectangle(cornerRadius: 8))
+        }.padding(8).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+          .overlay {
+            if search { RoundedRectangle(cornerRadius: 8).stroke(Color.ice, lineWidth: 1.5) }
+          }
         HStack {
-          Text("Library").font(.headline)
+          Text("Library").font(.system(size: 15, weight: .semibold))
           Spacer()
           Text(String(s.items.count)).font(.callout.monospacedDigit())
-        }.foregroundStyle(.secondary).padding(.horizontal, 6).padding(.top, 4)
+        }.padding(.horizontal, 6).padding(.top, 4)
         ScrollView {
           LazyVStack(spacing: 4) {
             ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item) }
@@ -235,7 +227,7 @@ struct Workspace: View {
           Label("Paste", systemImage: "doc.on.clipboard")
         }.buttonStyle(.plain)
       }.padding(.horizontal, 3)
-    }.padding(12).background(Color.primary.opacity(0.035))
+    }.padding(12)
   }
   func row(_ item: Capture) -> some View {
     LibraryRow(
@@ -252,14 +244,13 @@ struct Workspace: View {
       })
   }
   var empty: some View {
-    VStack(spacing: 17) {
-      Image(systemName: "viewfinder").font(.system(size: 54, weight: .thin)).foregroundStyle(
-        Color.lumadoAccent)
-      Text("Your first capture").font(.system(size: 25, weight: .semibold))
+    VStack(spacing: 15) {
+      Photographer(size: 180).padding(.bottom, 5)
+      Text("Your first capture").font(.system(size: 29, weight: .semibold, design: .rounded))
       Text(
         "Select a region, paste an image, or drop a file here.\nYour library stays on this Mac until you share."
       )
-      .foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(3)
+      .font(.system(size: 14)).foregroundStyle(Color.welcomeText).multilineTextAlignment(.center).lineSpacing(4)
       HStack {
         Button("Choose a file…") { s.onImport() }
         Button("Select a region") { s.onCapture(nil, nil) }.buttonStyle(PrimaryAction())
@@ -278,9 +269,9 @@ struct Workspace: View {
         name = item.title
         isRenaming = true
       } label: {
-        Text(item.title).font(.headline).lineLimit(1).truncationMode(.tail)
-      }.buttonStyle(.plain).help("Rename capture").accessibilityLabel("Rename \(item.title)")
-      Text("v\(item.version)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        Text(item.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+      }.buttonStyle(.plain).help("Rename " + item.title).accessibilityLabel("Rename \(item.title)")
+      Text("v\(item.version)").font(.callout.weight(.medium)).foregroundStyle(Color.mist).fixedSize()
       Spacer(minLength: 0)
       if item.movie { Button("Captions…") { s.captioning = item } }
       if item.region != nil {
@@ -341,7 +332,7 @@ struct Workspace: View {
         Divider()
         Button("Delete this version…", role: .destructive) { delete = true }
       } label: {
-        Image(systemName: "ellipsis.circle")
+        Image(systemName: "ellipsis.circle").frame(width: 24, height: 28)
       }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
         "More actions")
     }.padding(.horizontal, 15).frame(height: 54).controlSize(.regular)
@@ -416,9 +407,9 @@ struct Workspace: View {
                 Image(systemName: tool.icon).font(.system(size: 15, weight: .medium))
                 Text("Spotlight").font(.system(size: 12, weight: .medium))
               }.fixedSize().padding(.horizontal, 7).frame(height: 30)
-                .foregroundStyle(s.tool == tool ? Color.white : Color.primary)
+                .foregroundStyle(s.tool == tool ? Color.ice : Color.primary)
                 .background(
-                  s.tool == tool ? Color.lumado : Color.primary.opacity(0.06),
+                  s.tool == tool ? Color.ice.opacity(0.16) : Color.clear,
                   in: RoundedRectangle(cornerRadius: 7)
                 )
                 .contentShape(Rectangle())
@@ -459,9 +450,7 @@ struct Workspace: View {
           s.redoList.isEmpty
         )
         .keyboardShortcut("z", modifiers: [.command, .shift])
-      }.padding(7).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13).stroke(.primary.opacity(0.09)))
-        .shadow(color: .black.opacity(0.08), radius: 6, y: 3)
+      }.padding(7).actionDeck()
     }.padding(.vertical, 7)
   }
   func footer(_ item: Capture) -> some View {
@@ -486,7 +475,7 @@ struct Workspace: View {
         } label: {
           Label(s.reviewLabel, systemImage: "checkmark.shield")
         }.buttonStyle(.link).foregroundStyle(
-          s.findings.isEmpty ? Color.secondary : Color.lumadoAccent)
+          s.findings.isEmpty ? Color.ice : Color.amber)
         Spacer()
         if !s.notice.isEmpty {
           Text(s.notice)
@@ -513,7 +502,7 @@ struct Workspace: View {
       } else {
         Text(s.notice.isEmpty ? "Saved locally" : s.notice)
       }
-    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).frame(height: 38)
+    }.font(.callout).foregroundStyle(Color.mist).padding(.horizontal, 18).frame(height: 38)
   }
 }
 private struct LibraryRow: View {
@@ -536,19 +525,19 @@ private struct LibraryRow: View {
         }.frame(width: 49, height: 39).background(Color.primary.opacity(0.06)).clipShape(
           RoundedRectangle(cornerRadius: 5))
         VStack(alignment: .leading, spacing: 4) {
-          Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(2).truncationMode(
+          Text(item.title).font(.system(size: 13, weight: .medium)).foregroundStyle(selected ? Color.ice : Color.primary).lineLimit(2).truncationMode(
             .tail)
           HStack(spacing: 8) {
             Text(item.created, format: .dateTime.month(.abbreviated).day())
             Text("v\(item.version)")
             if item.shared != nil { Image(systemName: "link") }
-          }.font(.caption).foregroundStyle(.secondary)
+          }.font(.system(size: 11.5)).foregroundStyle(Color.mist)
         }
         Spacer(minLength: 0)
       }.padding(8).background(
         selected
-          ? Color.lumadoAccent.opacity(0.16)
-          : (hovering ? Color.lumadoAccent.opacity(0.08) : Color.clear),
+          ? Color.ice.opacity(0.16)
+          : (hovering ? Color.ice.opacity(0.08) : Color.clear),
         in: RoundedRectangle(cornerRadius: 9)
       ).contentShape(Rectangle())
     }.buttonStyle(.plain).help(item.display)

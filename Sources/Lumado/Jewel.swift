@@ -1,6 +1,11 @@
 import SwiftUI
 
 extension Color {
+  static let welcomeText = Color(red: 0.24, green: 0.33, blue: 0.46)
+  static let lumadoAccent = Color(nsColor: NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+      ? NSColor(Color.ice) : NSColor(Color.sapphire)
+  })
   static let sapphire = Color(red: 0.125, green: 0.335, blue: 0.846)
   static let commandFill = LinearGradient(
     colors: [Color(red: 0.17, green: 0.39, blue: 0.88), .sapphire],
@@ -72,5 +77,16 @@ struct Photographer: View {
     } else {
       LumadoMark(size: size)
     }
+  }
+}
+
+
+struct DeckButton: ButtonStyle {
+  @State private var hovered = false
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(Color.primary.opacity(configuration.isPressed ? 0.14 : hovered ? 0.075 : 0),
+                  in: RoundedRectangle(cornerRadius: 15))
+      .onHover { hovered = $0 }
   }
 }
