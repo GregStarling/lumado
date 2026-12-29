@@ -114,7 +114,8 @@ struct DeviceAccessRow: View {
       Button(action.rawValue) {
         NSApp.activate(ignoringOtherApps: true)
         Task { await access.choose(device) }
-      }.disabled(action == .restricted || access.pending != nil)
+      }.buttonStyle(.link).foregroundStyle(Color.actionBlue)
+        .disabled(action == .restricted || access.pending != nil)
         .accessibilityLabel(
           action == .request
             ? "Request " + device.rawValue : device.rawValue + " " + action.rawValue)

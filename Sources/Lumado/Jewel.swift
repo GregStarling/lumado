@@ -98,22 +98,20 @@ struct LumadoMark: View {
 struct SkyForm: FormStyle {
   func makeBody(configuration: Configuration) -> some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        ForEach(sections: configuration.content) { section in
-          VStack(alignment: .leading, spacing: 7) {
-            if !section.header.isEmpty {
-              section.header.font(.system(size: 15, weight: .semibold))
-                .padding(.horizontal, 8)
-            }
-            VStack(alignment: .leading, spacing: 9) {
+      VStack(alignment: .leading, spacing: 17) {
+        Group(sections: configuration.content) { sections in
+          ForEach(sections) { section in
+            VStack(alignment: .leading, spacing: 13) {
+              if !section.header.isEmpty {
+                section.header.font(.system(size: 17, weight: .semibold, design: .rounded))
+              }
               section.content
-            }.toggleStyle(SkyCheckbox())
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .padding(.horizontal, 15).padding(.vertical, 12).actionDeck()
-            section.footer
+              section.footer
+              if section.id != sections.last?.id { Divider() }
+            }
           }
         }
-      }.padding(18)
+      }.padding(24)
     }
   }
 }

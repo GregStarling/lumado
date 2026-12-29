@@ -82,7 +82,9 @@ struct PreferencesView: View {
   var body: some View {
     Form {
       Section("Capture") {
-        LabeledContent("After a screenshot") {
+        HStack {
+          Text("After a screenshot")
+          Spacer()
           Picker("After a screenshot", selection: $after) {
             Text("Floating preview").tag("preview")
             Text("Open in editor").tag("editor")
@@ -103,7 +105,7 @@ struct PreferencesView: View {
                 login = SMAppService.mainApp.status
                 issue = ""
               } catch { issue = error.localizedDescription }
-            }))
+            })).toggleStyle(SkyCheckbox())
         if login == .requiresApproval {
           Button("Approve Lumado in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
         }
@@ -119,7 +121,7 @@ struct PreferencesView: View {
           if access.state.screen {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.actionBlue)
               .accessibilityLabel("Allowed")
-            Button("Settings…") { access.openPane() }.accessibilityLabel(
+            Button("Settings…") { access.openPane() }.buttonStyle(.link).foregroundStyle(Color.actionBlue).accessibilityLabel(
               "Open Screen Recording settings")
           } else {
             Button("Set up…", action: setup).buttonStyle(PrimaryAction()).accessibilityLabel("Set up screen access")
@@ -153,9 +155,9 @@ struct PreferencesView: View {
       }
       Section {
         HStack {
-          Button("Sharing destinations…", action: sharing).buttonStyle(.link)
+          Button("Sharing destinations…", action: sharing).buttonStyle(.link).foregroundStyle(Color.actionBlue)
           Spacer()
-          if let update { Button("Check for updates…", action: update).buttonStyle(.link) }
+          if let update { Button("Check for updates…", action: update).buttonStyle(.link).foregroundStyle(Color.actionBlue) }
         }
       }
     }.formStyle(SkyForm())

@@ -14,9 +14,9 @@ struct SharePreferences: View {
       Text(title).frame(width: 145, alignment: .leading)
       Group {
         if secure {
-          SecureField(title, text: value, prompt: prompt.map { Text($0) })
+          SecureField(title, text: value, prompt: Text(prompt ?? ""))
         } else {
-          TextField(title, text: value, prompt: prompt.map { Text($0) })
+          TextField(title, text: value, prompt: Text(prompt ?? ""))
         }
       }.labelsHidden().textFieldStyle(.roundedBorder)
     }
@@ -38,7 +38,7 @@ struct SharePreferences: View {
           draft = controller.settings
           clearSecrets()
         } catch { issue = error.localizedDescription }
-      }
+      }.buttonStyle(.link).foregroundStyle(Color.reviewInk)
     } header: {
       Text("Credentials")
     }
@@ -59,7 +59,7 @@ struct SharePreferences: View {
         field("Bucket", $draft.bucket)
         field("Key prefix", $draft.prefix)
         field("Public base URL", $draft.publicBase, prompt: "https://cdn.example.com")
-        Toggle("Request public-read ACL", isOn: $draft.publicACL)
+        Toggle("Request public-read ACL", isOn: $draft.publicACL).toggleStyle(SkyCheckbox())
         Text(ShareSettings.publicLinkNotice)
           .font(.callout).foregroundStyle(Color.secondaryInk)
       }
@@ -67,9 +67,12 @@ struct SharePreferences: View {
     case .server:
       Section {
         field("Server URL", $draft.server, prompt: "https://lumado.example.com")
-        Picker("New links", selection: $draft.isPrivate) {
-          Text("Only me").tag(true)
-          Text("Anyone with the link").tag(false)
+        HStack {
+          Text("New links").frame(width: 145, alignment: .leading)
+          Picker("New links", selection: $draft.isPrivate) {
+            Text("Only me").tag(true)
+            Text("Anyone with the link").tag(false)
+          }.labelsHidden()
         }
         Text("Manage tokens, passwords, and expiry in your Lumado server’s web app.")
           .font(.callout).foregroundStyle(Color.secondaryInk)
@@ -102,13 +105,13 @@ struct SharePreferences: View {
       }
       Divider()
       HStack {
-        Button("Uploads…") { controller.showQueue() }.buttonStyle(.bordered)
+        Button("Uploads…") { controller.showQueue() }.buttonStyle(.link).foregroundStyle(Color.actionBlue)
         Spacer()
         Button("Cancel") {
           draft = controller.settings
           clearSecrets()
           controller.closeSettings()
-        }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+        }.buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
         Button("Save") {
           do {
             try controller.save(
