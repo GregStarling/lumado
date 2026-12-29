@@ -17,6 +17,7 @@ extension View {
   func lumadoStage() -> some View {
     tint(Color.sapphire)
       .monospacedDigit()
+      .foregroundStyle(Color.stageInk)
       .background {
         LinearGradient(
           colors: [
@@ -26,6 +27,19 @@ extension View {
         ).ignoresSafeArea()
       }
       .environment(\.colorScheme, .light)
+  }
+
+  func commandSurface(radius: CGFloat) -> some View {
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    return background {
+      shape.fill(Color.commandFill)
+        .overlay(
+          shape.strokeBorder(
+            LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .center),
+            lineWidth: 1)
+        )
+        .shadow(color: Color.actionBlue.opacity(0.2), radius: 3, y: 2)
+    }
   }
 
   func searchSurface(focused: Bool) -> some View {
@@ -66,7 +80,7 @@ struct Photographer: View {
     if let image = Self.image {
       Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
         .frame(width: size, height: size)
-        .shadow(color: .black.opacity(0.15), radius: size * 0.035, y: size * 0.035)
+        .shadow(color: Color.actionBlue.opacity(0.15), radius: size * 0.032, y: size * 0.03)
         .accessibilityHidden(true)
     } else {
       LumadoMark(size: size)

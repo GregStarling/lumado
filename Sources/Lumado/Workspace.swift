@@ -25,7 +25,7 @@ struct PrimaryAction: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
       .padding(.horizontal, 13).frame(minHeight: 32)
-      .background(Color.commandFill, in: RoundedRectangle(cornerRadius: 10))
+      .commandSurface(radius: 10)
       .contentShape(RoundedRectangle(cornerRadius: 10))
       .brightness(configuration.isPressed ? -0.09 : hovered && isEnabled ? 0.025 : 0)
       .opacity(isEnabled ? 1 : 0.55)
@@ -55,7 +55,7 @@ struct Glyph: View {
       Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(
         width: compact ? 24 : 28, height: 30
       )
-      .foregroundStyle(active ? Color.white : Color.primary)
+      .foregroundStyle(active ? Color.white : Color.secondaryInk)
       .background(
         active ? Color.actionBlue : Color.primary.opacity(hovered ? 0.08 : 0),
         in: RoundedRectangle(cornerRadius: 8)
@@ -347,7 +347,7 @@ struct Workspace: View {
         Button("Delete this version…", role: .destructive) { delete = true }
       } label: {
         Image(systemName: "ellipsis.circle").frame(width: 24, height: 28)
-      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+      }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
         "More actions")
     }.padding(.horizontal, 15).frame(height: 54).controlSize(.regular)
   }

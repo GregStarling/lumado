@@ -53,7 +53,7 @@ struct QuickCapture: View {
           Button("Quit Lumado") { perform(.quit) }
         } label: {
           Image(systemName: "ellipsis.circle").font(.system(size: 16)).frame(width: 24, height: 30)
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
+        }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
       }.padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 9)
       HStack(spacing: 3) {
         tool("Screenshot", "camera.viewfinder", .screenshot, primary: !recorder.showsSetup)
@@ -129,7 +129,7 @@ struct QuickCapture: View {
       if recent.isEmpty {
         VStack(spacing: 8) {
           if query.isEmpty {
-            Photographer(size: 138).padding(.bottom, 4)
+            Photographer(size: 146).padding(.bottom, 4)
           } else {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(Color.secondaryInk)
           }
@@ -233,6 +233,7 @@ struct QuickCapture: View {
       perform(action)
     } label: {
       Label(name, systemImage: symbol).font(.system(size: 12, weight: .medium))
+        .foregroundStyle(Color.secondaryInk)
         .frame(minHeight: 28).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(name)
   }
@@ -248,8 +249,7 @@ private struct QuickToolStyle: ButtonStyle {
     configuration.label
       .background {
         if primary {
-          shape.fill(Color.commandFill)
-            .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
+          Color.clear.commandSurface(radius: 15)
         } else if selected || hovering {
           shape.fill(Color.sapphire.opacity(selected ? 0.15 : 0.08))
         }
@@ -312,9 +312,9 @@ private struct RecentRow: View {
           if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
         } label: {
           Image(systemName: "ellipsis").frame(width: 24, height: 28)
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+        }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
           "More actions for \(item.display)")
-      }.opacity(hovering ? 1 : 0.80)
+      }.foregroundStyle(hovering ? Color.actionBlue : Color.secondaryInk)
     }.padding(.horizontal, 9).frame(height: 55)
       .background(
         hovering ? Color.actionBlue.opacity(0.09) : Color.clear,
