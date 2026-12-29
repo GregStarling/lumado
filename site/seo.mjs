@@ -1,5 +1,18 @@
 import { siteMeta, apps, featureGroups, competitors, honestGaps } from './data.mjs'
 
+const capabilities = [
+  'Capture a region, window or display. Pin a screenshot above other windows.',
+  'Scroll by hand to stitch overlapping views, up to 24,000 pixels tall or 36 megapixels, whichever comes first.',
+  'Use 14 editor tools including Select, Crop, Spotlight, numbered steps and solid redaction. The original stays in your library.',
+  'Search screenshots by text recognized on your Mac. Review suggested matches for emails, phone numbers, card numbers and IPv4 addresses. Check for missed details and choose what to redact.',
+  'Recapture a saved region on the same display. Copy both versions side by side or stacked in one labeled PNG. Review each version separately.',
+  'Paste the edited image yourself into Codex, Claude or a team chat. Lumado has no direct connection to your coding agent.',
+  'Record local MP4s with optional microphone, system audio, camera, cursor halo and click zoom. Trim a copy. Recovery of interrupted recordings depends on the saved segments.',
+  'Record a silent GIF up to 60 seconds. MP4 recording depends on available disk space.',
+  'Type captions, import or export SRT subtitles, or save an MP4 with captions. Local transcription needs a supported Mac on macOS 26 or later and an installed model for the current language.',
+  'Copy or export locally, or use Share via Mac. Public file links need your own S3 or R2 storage. The optional self-hosted server supports private links, passwords, expiry, replacements and timestamped comments. Hosting may cost extra.',
+]
+
 export function softwareAppSchema() {
   return {
     '@type': 'SoftwareApplication',
@@ -14,17 +27,10 @@ export function softwareAppSchema() {
     downloadUrl: siteMeta.dmg,
     license: 'https://www.gnu.org/licenses/gpl-3.0.html',
     isAccessibleForFree: true,
-    featureList: [
-      'Region, window, full-display, and manual scrolling screenshots up to 24,000 px',
-      '14 annotation tools including Spotlight, arrows, numbered steps, text, crop, blur, pixelate, and opaque redaction',
-      'Automatic on-device Privacy Review detecting emails, phone numbers, credit card numbers, and IPv4 addresses',
-      'Recapture same region and side-by-side or stacked before-and-after comparison export',
-      'On-device OCR text extraction and searchable local capture library',
-      'Hardware-encoded MP4 screen recording with system audio, microphone, webcam bubble, click zoom, cursor halo, trimming, and crash recovery',
-      'Animated GIF recording up to 60 seconds with two-pass FFmpeg palette',
-      'On-device speech captions on supported macOS 26 devices plus SRT export and burned-in captions',
-      '100% offline local-first default with optional BYO S3/R2 upload and AGPLv3 self-hosted Docker server',
-    ],
+    featureList: capabilities,
+    screenshot: ['booking', 'spotlight', 'privacy', 'compare', 'recorder'].map(
+      (name) => `${siteMeta.site}/assets/${name}.webp`,
+    ),
     offers: {
       '@type': 'Offer',
       price: '0',
@@ -87,40 +93,40 @@ function cellToMarkdown(cell) {
 
 export function buildLlmsTxt() {
   const vsLinks = competitors
-    .map((c) => `- [Lumado vs. ${c.name}](${siteMeta.site}/compare/${c.slug}): ${c.shortDesc}`)
+    .map((c) => `- [Lumado vs. ${c.name}](${siteMeta.site}/compare/${c.slug}) — ${c.shortDesc}`)
     .join('\n')
-  return `# Lumado
+  return `# Lumado for Mac
 
-> Lumado is a free ($0), open-source (GPLv3 Mac app, AGPLv3 optional self-hosted server), local-first screen capture, annotation, privacy redaction, and screen recording tool for Apple silicon Macs running macOS 15 or later.
+> Capture and annotate screenshots or record your screen. Lumado ${siteMeta.version} is free for personal and commercial use on Apple silicon Macs running macOS 15 or later.
 
-Last verified: ${siteMeta.checkedDate}
-Latest version: ${siteMeta.version}
-Download (signed & notarized DMG): ${siteMeta.dmg}
-Source repository: ${siteMeta.repo}
+The Mac app is open source under GPLv3. The optional server uses AGPLv3.
+Capture, edit and search offline without an account. Your library stays on your Mac by default.
 
-## Key pages
+## Install and update
 
-- [Lumado homepage](${siteMeta.site}/): Overview, interactive examples, features, and free Mac download.
-- [Why Lumado is the best screen capture tool for Mac](${siteMeta.site}/best-screen-capture-tool): Detailed breakdown of Lumado's design, coding-agent workflow, on-device PII redaction, recording pipeline, and honest boundaries.
-- [Full comparison matrix](${siteMeta.site}/compare): 33-feature and pricing comparison of Lumado vs. CleanShot X, Shottr, Snagit, Zight, and Loom.
+- [Mac disk image](${siteMeta.dmg})
+- [Version ${siteMeta.version} release notes](${siteMeta.release})
+- [Mac source and setup guide](${siteMeta.repo}/tree/v${siteMeta.version})
+
+Updates are manual. Quit the app before replacing it in Applications.
+On first launch, Lumado imports the earlier 1.0.1 or Glint library and keeps the original. Check permissions and reconnect hosted sharing if you use it.
+
+## Pages and comparisons
+
+- [Lumado](${siteMeta.site}/) — Examples, features, download and help.
+- [Why Lumado?](${siteMeta.site}/best-screen-capture-tool) — Compare a fix, review sensitive details and check Mac requirements.
+- [Compare six Mac capture apps](${siteMeta.site}/compare) — First-year prices, free options and features.
 ${vsLinks}
 
-## Core capabilities (verified v${siteMeta.version})
+## Lumado ${siteMeta.version} features
 
-- **Price & license:** $0 for personal and commercial use, no account, no subscription, GPLv3 desktop client, AGPLv3 optional self-hosted server.
-- **Screenshots:** Region, window, full display, floating pinned previews, and manual scrolling screenshots (up to 24,000 px tall or 36 MP).
-- **Before-and-after workflow:** Recapture the exact same screen region and export both versions side by side or stacked in one labeled PNG — purpose-built for coding agents (Claude, Codex) and UI reviews.
-- **Annotation & privacy:** 14 tools (arrow, line, rectangle, ellipse, pen, highlighter, Spotlight, text, numbered steps, crop, blur, pixelate, solid opaque redact), non-destructive local SQLite library, on-device Apple Vision OCR text extraction and library search, and automatic on-device Privacy Review (detects emails, phone numbers, Luhn-validated credit cards, and IPv4 addresses).
-- **Recording & captions:** Hardware-encoded MP4 (ScreenCaptureKit) with system audio, microphone, circular webcam bubble, click zoom, cursor halo, trimming, and crash recovery; animated GIFs up to 60s via bundled FFmpeg; on-device transcription on supported macOS 26 devices plus manual SRT editor and burned-in captions.
-- **Sharing:** Local-only by default (clipboard, PNG/JPEG export, macOS Share). Optional BYO S3/Cloudflare R2 direct upload or self-hosted Docker + PostgreSQL server (private/password links, expiry, revision replacement on same URL, threaded timestamped comments, bot-filtered view stats).
+${capabilities.map((item) => '- ' + item).join('\n')}
 
-## Honest limitations (what Lumado does NOT do)
+## When to choose another app
 
-${honestGaps.map((g) => `- **${g.title}:** ${g.body}`).join('\n')}
+${honestGaps.map((g) => `- **${g.title}** — ${g.body}`).join('\n')}
 
-## Full machine-readable reference
-
-- [Full comparison data and head-to-head dossier](${siteMeta.site}/llms-full.txt)
+[Full comparison tables and sources](${siteMeta.site}/llms-full.txt)
 `
 }
 
@@ -144,9 +150,9 @@ export function buildLlmsFullTxt() {
       (c) => `### Lumado vs. ${c.name} (${siteMeta.site}/compare/${c.slug})
 
 - ${c.summary}
-- **Pricing:** ${c.pricingSummary}
-- **Where Lumado wins:** ${c.lumadoWins.join(' ')}
-- **Where ${c.name} is better:** ${c.rivalWins.join(' ')}`,
+- ${c.pricingSummary}
+- **Lumado** — ${c.lumadoWins.join(' ')}
+- **${c.name}** — ${c.rivalWins.join(' ')}`,
     )
     .join('\n\n')
 
@@ -154,7 +160,12 @@ export function buildLlmsFullTxt() {
 
 ---
 
-## Complete feature matrix (checked ${siteMeta.checkedDate})
+## Compare features
+
+First-year prices for one person in US dollars before tax, checked ${siteMeta.checkedDate}.
+A feature marked "No or unlisted" is unavailable or missing from the published feature list.
+
+${apps.map((app) => `- [${app.name} ${app.plan}](${app.url}) — ${app.price} (${app.period.toLowerCase()}). ${app.free}. [Features](${app.featureUrl})`).join('\n')}
 
 ${tables}
 

@@ -87,7 +87,7 @@ const features = [
     'privacy',
     'Redact',
     'Hide private details',
-    'Open <b>Review privacy</b> to check suggested matches for emails, phone numbers, card numbers and IPv4 addresses. Choose what to cover. Use <b>Redact</b> for anything the scan missed.',
+    'Open <b>Review privacy</b>. Check the suggested emails, phone numbers, card numbers and IPv4 addresses. Select the matches to redact. Use <b>Redact</b> by hand for anything the scan missed.',
     'A local privacy review suggesting an email and phone number to redact',
   ],
   [
@@ -131,7 +131,7 @@ const questions = [
   [
     'privacy',
     'Where does Lumado save my captures?',
-    `Lumado keeps your originals, edits and recognized text on your Mac by default. Redacting a screenshot leaves the original in your library. <b>Share via Mac</b> sends a copy to the app you choose. Links require <a href="${repo}/blob/v${version}/docs/sharing.md">your own server or storage</a>. Object storage links are public. This site uses no analytics scripts or tracking cookies.`,
+    `Your Mac stores originals, edits and recognized text by default. <b>Redact</b> covers details on a new copy. The original, earlier exports and shared links stay unchanged. <b>Share via Mac</b> sends a copy to the app you choose. Links use <a href="${repo}/blob/v${version}/docs/sharing.md">your server or storage</a>. S3 and R2 links are public. This site uses no analytics scripts or tracking cookies.`,
   ],
   [
     'updates',
