@@ -21,7 +21,7 @@ function priceGrid() {
   const heading = (p) =>
     `<a href="${p.url}" aria-label="${p.name} ${p.slug ? 'pricing' : 'release'}">${p.name}</a><small>${p.plan}</small>`
   const price = (p) => `<strong>${p.price}</strong><small>${p.period}</small>`
-  const free = (p) => (p.freeUrl ? `<a href="${p.freeUrl}">${p.free}</a>` : p.free)
+  const free = (p, label = p.free) => (p.freeUrl ? `<a href="${p.freeUrl}">${label}</a>` : label)
   const cells = (tag, value) => apps.map((p) => `<${tag}${tag === 'th' ? ' scope="col"' : ''}>${value(p)}</${tag}>`).join('')
   return `<table class="grid"><caption class="sr">First-year prices for one user in US dollars, before taxes</caption>
 <thead><tr><th scope="col">App and plan</th>${cells('th', heading)}</tr></thead>
@@ -37,7 +37,7 @@ function priceGrid() {
 <div class="mobile-prices"><h2>First-year prices</h2>${apps
     .map(
       (p) =>
-        `<details><summary><span>${p.name}<small>${p.plan}</small>${p.mobile ? '<small class="mobile-note">' + p.mobile + '</small>' : ''}</span><span>${price(p)}</span></summary><p>${p.detail}</p><p>Free option · ${free(p)}</p><div class="mobile-links">${p.slug ? `<a class="source" href="/compare/${p.slug}">Lumado vs. ${p.name}</a>` : `<a class="source" href="/best-screen-capture-tool">Why Lumado</a>`}<a class="source" href="${p.url}">${p.slug ? p.name + ' pricing' : 'Release notes'}</a></div></details>`,
+        `<details><summary><span>${p.name}<small>${p.plan}</small>${p.mobile ? '<small class="mobile-note">' + p.mobile + '</small>' : ''}</span><span>${price(p)}</span></summary><p>${p.detail}</p><p>${free(p, p.freeDetail)}</p><div class="mobile-links">${p.slug ? `<a class="source" href="/compare/${p.slug}">Lumado vs. ${p.name}</a>` : `<a class="source" href="/best-screen-capture-tool">Why Lumado</a>`}<a class="source" href="${p.url}">${p.slug ? p.name + ' pricing' : 'Release notes'}</a></div></details>`,
     )
     .join('')}</div>`
 }
