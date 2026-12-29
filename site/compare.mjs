@@ -65,8 +65,8 @@ function fullFeatureMatrix() {
   return `<section class="matrix-section" id="features" aria-labelledby="matrix-title">
 <div class="section-head">
   <div>
-    <h2 id="matrix-title">Feature-by-feature comparison</h2>
-    <p class="copy">Every checkmark is verified against shipped docs and official vendor pages. Where a competitor does something Lumado does not, we call it out plainly.</p>
+    <h2 id="matrix-title">Compare features</h2>
+    <p class="copy">Check what each app includes, from scrolling capture to hosted links.</p>
   </div>
   <div class="legend" aria-label="Table key">
     <span class="st st-yes">${ic('check')}<span>Included</span></span>
@@ -81,10 +81,10 @@ function fullFeatureMatrix() {
 ${sections}
 </table>
 </div>
-<p class="notes">Checked ${siteMeta.checkedDate}. Sources: <a href="${siteMeta.repo}">Lumado v${siteMeta.version}</a>, ${competitors
+<p class="notes">See the feature guides for <a href="${siteMeta.repo}/tree/v${siteMeta.version}">Lumado ${siteMeta.version}</a>, ${competitors
     .map((c) => {
       const app = apps.find((a) => a.id === c.slug)
-      return `<a href="${app.url}">${c.name}</a>`
+      return `<a href="${app.featureUrl}">${c.name}</a>`
     })
     .join(', ')}.</p>
 </section>`
@@ -95,7 +95,7 @@ function headToHeadHub() {
 <div class="section-head">
   <div>
     <h2 id="hub-title">Head-to-head comparisons</h2>
-    <p class="copy">Pick the app you use or are evaluating to see exact feature differences, pricing over time, and where each tool wins.</p>
+    <p class="copy">Choose an app to compare its price, tools and limits with Lumado.</p>
   </div>
   <a class="secondary" href="/best-screen-capture-tool">Why Lumado ${ic('next')}</a>
 </div>
@@ -120,8 +120,8 @@ ${competitors
 function honestGapsSection() {
   return `<section class="gaps" id="limitations" aria-labelledby="gaps-title">
 <div>
-  <h2 id="gaps-title">What Lumado does not do</h2>
-  <p class="copy">No single screen capture app wins every workflow. Here are the concrete places where a competitor is the better choice.</p>
+  <h2 id="gaps-title">When to choose another app</h2>
+  <p class="copy">Your hardware and how you share your work may narrow the choice.</p>
 </div>
 <div class="gap-grid">
 ${honestGaps
@@ -135,7 +135,7 @@ function faqSection(title, faqs, id = 'faq') {
   return `<section class="help compare-faq" id="${id}" aria-labelledby="${id}-title">
 <div>
   <h2 id="${id}-title">${title}</h2>
-  <p class="copy">Direct answers verified against Lumado v${siteMeta.version} and vendor pricing on ${siteMeta.checkedDate}.</p>
+  <p class="copy">For Lumado ${siteMeta.version}. Prices checked ${siteMeta.checkedDate}.</p>
 </div>
 <div>
 ${faqs
@@ -153,27 +153,23 @@ export function comparison(header, download) {
 <nav class="crumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li aria-current="page">Compare</li></ol></nav>
 <div class="compare-title">
   <div>
-    <h1>Compare Mac screen capture tools</h1>
-    <p class="copy">Side-by-side pricing and 33 verified features across Lumado, CleanShot X, Shottr, Snagit, Zight, and Loom — including where competitors beat Lumado.</p>
+    <h1>Compare <em>capture apps</em></h1>
+    <p class="copy">Lumado is free for screenshots and recordings on your Mac. For hosted links without setup, try Zight or Loom. Compare first-year prices for one person in US dollars, before tax.</p>
   </div>
   ${download}
 </div>
-<section class="verdict" aria-labelledby="verdict-title">
-  <h2 id="verdict-title">The short answer</h2>
-  <p>Lumado is a $0 open-source Mac app built for fast annotated screenshots, automatic on-device PII redaction, before-and-after recapture comparisons, and local MP4/GIF recording with no account or subscription. Choose CleanShot X or Shottr for decorative backgrounds, Intel Macs, or a pixel ruler; choose Snagit, Zight, or Loom for Windows, Chrome extensions, instant vendor-hosted cloud links, or cloud AI video workflows.</p>
-</section>
 ${priceGrid()}
-<p class="notes">Checked ${siteMeta.checkedDate}. First-year prices in US dollars for one user, before tax. Subscriptions use annual billing; one-time prices cover the initial purchase only.</p>
+<p class="notes">Prices checked ${siteMeta.checkedDate}. Subscriptions use annual billing. One-time prices cover the initial purchase.</p>
 ${fullFeatureMatrix()}
 ${headToHeadHub()}
 ${honestGapsSection()}
 <section class="choices-guide" aria-labelledby="free-title">
   <div><h2 id="free-title">What can you do for free?</h2><p class="copy">Start with the capture you need to send.</p></div>
   <div>
-    <article><h3>Point out a bug to a coding agent</h3><p>Lumado can capture a scrolling page, draw attention to a broken button, and cover an email address with a solid block. Copy the edited screenshot, paste it into your chat, then <a href="/#tool-comparison">compare the fix</a> with the original. No account required.</p></article>
-    <article><h3>Share a link with a teammate</h3><p><a href="https://zight.com/pricing">Zight Share</a> includes hosted links, scrolling screenshots, and annotation for free. Its built-in screenshot redaction requires a paid plan. Lumado includes redaction at no charge. For links, you supply your own server or storage, which may cost extra. <a href="/compare/zight">Read Lumado vs. Zight</a>.</p></article>
-    <article><h3>Walk someone through a problem</h3><p><a href="https://www.loom.com/pricing">Loom Starter</a> includes up to 25 videos per person and five minutes per recording. Lumado saves unlimited MP4s and 60-second GIFs locally. <a href="/compare/loom">Read Lumado vs. Loom</a>, or use built-in <a href="https://support.apple.com/guide/mac-help/take-a-screenshot-mh26782/mac">macOS Screenshot</a> for basic clips.</p></article>
-    <article><h3>Capture a long page</h3><p>Choose <a href="/#tool-quickcapture">Scroll in Lumado</a> and scroll down in overlapping steps. <a href="/compare/cleanshot-x">CleanShot X</a>, <a href="/compare/shottr">Shottr</a>, and <a href="/compare/snagit">Snagit</a> also offer scrolling capture and markup.</p></article>
+    <article><h3>Point out a bug to a coding agent</h3><p>Capture a region in Lumado. Circle the button and redact any sensitive text. Paste the edited screenshot into your chat, then recapture that region to <a href="/#tool-comparison">compare the fix</a> with the original. No account required.</p></article>
+    <article><h3>Share a link with a teammate</h3><p><a href="https://zight.com/pricing">Zight Share</a> includes hosted links, scrolling screenshots, and annotation for free. Its built-in screenshot redaction requires a paid plan. Lumado includes redaction at no charge. For links, you supply your own server or storage, which may cost extra. <a href="/compare/zight">Compare Lumado with Zight</a>.</p></article>
+    <article><h3>Walk someone through a problem</h3><p><a href="https://www.loom.com/pricing">Loom Starter</a> includes up to 25 videos per person and five minutes per recording. Lumado saves MP4s locally as space allows. Silent GIFs can run up to 60 seconds. <a href="/compare/loom">Compare Lumado with Loom</a>, or use built-in <a href="https://support.apple.com/guide/mac-help/take-a-screenshot-mh26782/mac">macOS Screenshot</a> for basic clips.</p></article>
+    <article><h3>Capture a long page</h3><p>Choose <a href="/#tool-quickcapture">Scroll in Lumado</a> and scroll down in overlapping steps, up to 24,000 pixels tall or 36 megapixels. <a href="/compare/cleanshot-x">CleanShot X</a>, <a href="/compare/shottr">Shottr</a>, and <a href="/compare/snagit">Snagit</a> also offer scrolling capture and markup.</p></article>
   </div>
 </section>
 ${faqSection('Comparison questions', compareFaqs)}
@@ -241,7 +237,7 @@ export function headToHead(comp, header, download) {
     </div>
   </div>
   <table class="matrix h2h-matrix">
-    <caption class="sr">Feature-by-feature comparison of Lumado and ${comp.name}</caption>
+    <caption class="sr">Compare features of Lumado and ${comp.name}</caption>
     <thead>
       <tr>
         <th scope="col">Feature</th>

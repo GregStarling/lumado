@@ -202,7 +202,7 @@ save(
   page(
     '/compare',
     'Compare Mac Screen Capture Tools — Lumado vs. CleanShot X, Shottr, Snagit, Zight & Loom',
-    'Honest 33-feature and pricing comparison of Lumado vs. CleanShot X, Shottr, Snagit, Zight, and Loom, including checkmarks and what Lumado does not do.',
+    'Compare the first-year cost, free plans, capture tools and sharing options of Lumado, CleanShot X, Shottr, Snagit, Zight and Loom for Mac.',
     comparison(header, download),
     { schema: compareSchema },
   ),
@@ -248,7 +248,7 @@ const bestSchema = graph(
     headline: 'Why Lumado?',
     description:
       'See how to compare a fix, review private details and record a walkthrough with Lumado. Check Mac requirements, limits and when to choose another app.',
-    datePublished: checkedISO,
+    datePublished: '2026-12-28',
     dateModified: checkedISO,
     author: { '@id': site + '/#organization' },
     publisher: { '@id': site + '/#organization' },

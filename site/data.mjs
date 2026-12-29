@@ -2,8 +2,8 @@ export const siteMeta = {
   version: '1.0.2',
   repo: 'https://github.com/GregStarling/lumado',
   site: 'https://lumado.app',
-  checkedDate: 'December 28, 2026',
-  checkedISO: '2026-12-28',
+  checkedDate: 'December 29, 2026',
+  checkedISO: '2026-12-29',
 }
 
 siteMeta.release = siteMeta.repo + '/releases/tag/v' + siteMeta.version
@@ -500,20 +500,20 @@ export const featureGroups = [
 
 export const honestGaps = [
   {
-    title: 'Apple silicon Macs only (macOS 15+)',
-    body: 'Lumado does not run on Windows, Linux, Intel Macs, ChromeOS, or mobile devices. If your team needs cross-platform desktop apps or a Chrome extension, Snagit, Zight, or Loom cover those platforms today.',
+    title: 'Windows and older Macs',
+    body: 'The current Lumado download requires Apple silicon and macOS 15 or later. For a team using both Windows and Mac, consider Snagit. For an Intel Mac, check Shottr or CleanShot X.',
   },
   {
-    title: 'No vendor-hosted cloud links',
-    body: 'Lumado has no Lumado-operated SaaS cloud. You can copy, save, and use macOS Share immediately, or connect your own S3/R2 bucket or self-hosted Docker server. If you want zero-setup hosted links out of the box, CleanShot Cloud, Zight, or Loom are simpler.',
+    title: 'Hosted links without setup',
+    body: 'Lumado can copy a capture or send it through Share via Mac. To create links, connect your own storage or server. CleanShot Cloud, Zight and Loom host the files for you.',
   },
   {
-    title: 'No decorative wallpaper backdrops or pixel ruler',
-    body: 'Lumado focuses on clear bug reports, code reviews, and privacy. It does not include gradient background frames (CleanShot X and Shottr do), desktop-icon hiding (CleanShot X), or a pixel measurement ruler and color eyedropper (Shottr).',
+    title: 'Design and measurement tools',
+    body: 'CleanShot X can hide desktop icons and add a background to a screenshot. Shottr also offers backgrounds, a pixel ruler and a color picker. Lumado has none of these tools.',
   },
   {
-    title: 'No cloud AI summaries or automated SOP builders',
-    body: 'Lumado transcribes locally on supported macOS 26 devices and exports burned-in or SRT captions, but it does not run cloud AI to auto-write video summaries, remove filler words, or generate step-by-step SOP documents like Loom AI, Zight AI, or Snagit Step Capture.',
+    title: 'Automatic guides and summaries',
+    body: 'Lumado supports captions and numbered marks. For automatic step-by-step guides, look at Snagit Step Capture. For video summaries or filler word removal, check which AI features your Loom or Zight plan includes.',
   },
 ]
 
@@ -762,24 +762,24 @@ export const competitors = [
 
 export const compareFaqs = [
   {
-    q: 'What is the best free screen capture tool for Mac in 2026?',
-    a: 'For Apple silicon Macs running macOS 15 or later, Lumado is the most complete completely free option: it includes annotated screenshots, scrolling capture, Spotlight, on-device OCR, automatic PII redaction, before-and-after recapture comparison, and unlimited local MP4 plus GIF recording with no account or subscription. Shottr is also free for personal use (still screenshots only, $12 for commercial use).',
+    q: 'Which Mac capture apps can I use for free?',
+    a: 'Lumado includes screenshots, markup, MP4 recording and GIFs for personal and commercial use. Shottr is free for personal screenshots with occasional reminders. Zight Share and Loom Starter include hosted links with plan limits.',
   },
   {
-    q: 'Which Mac screenshot app has automatic PII redaction for free?',
-    a: 'Lumado includes on-device Privacy Review at $0. It uses Apple Vision OCR locally on your Mac to flag email addresses, phone numbers, Luhn-valid credit card numbers, and IPv4 addresses, then covers your selected matches with solid opaque blocks. Snagit offers Smart Redact on its $39/year plan and Zight offers redaction on paid plans starting at $119.40/year.',
+    q: 'Can I redact a screenshot for free?',
+    a: 'Yes. Lumado can suggest email addresses, phone numbers, card numbers and IPv4 addresses to cover. You choose which ones to redact. Check for anything it missed before you share. Snagit and Zight also offer redaction on paid plans.',
   },
   {
     q: 'Does Lumado work on Windows or Intel Macs?',
-    a: 'No. Lumado 1.0.2 runs exclusively on Apple silicon Macs with macOS 15 (Sequoia) or later. If you need Windows support, consider Snagit, Zight, or Loom. If you need an Intel Mac app, CleanShot X and Shottr both support Intel Macs.',
+    a: 'The public download requires an Apple silicon Mac with macOS 15 or later. Snagit, Zight and Loom have Windows options. Check CleanShot X or Shottr if your Mac has an Intel processor.',
   },
   {
-    q: 'Why does Lumado not include instant hosted cloud links?',
-    a: 'Lumado is local-first and open source with zero SaaS hosting costs or subscriptions. Captures stay on your Mac until you copy, save, or share via macOS. When you do want shareable web links, you can point Lumado at your own S3 or Cloudflare R2 bucket or run the AGPLv3 self-hosted Docker server.',
+    q: 'Where does Lumado host shared links?',
+    a: 'You choose the host. Your S3 or Cloudflare R2 storage gives you public file links. For private links, passwords and expiry dates, run the Lumado server. Hosting may cost extra.',
   },
   {
-    q: 'Which screenshot tool is best for working with coding agents like Claude and Codex?',
-    a: 'Lumado is designed specifically for that loop: grab a region or scrolling page, point to the UI bug with Spotlight or an arrow, run automatic Privacy Review to block personal data, copy-paste straight into your chat, and then use Recapture + Compare to inspect the fix side by side in the exact same frame.',
+    q: 'How do I show a bug to Claude or Codex?',
+    a: 'Capture the region in Lumado and point to the bug with an arrow. Review private details, copy the edited screenshot and paste it into your chat. After a change, use Recapture on that display and Compare to inspect both versions.',
   },
 ]
 
