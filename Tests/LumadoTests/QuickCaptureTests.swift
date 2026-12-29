@@ -76,10 +76,13 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertEqual(panels.count, 2)
     XCTAssertEqual(checks, 2)
     var ticks = [Int]()
-    while timer.isRunning && startTime.duration(to: .now) < .seconds(8) {
-      if ticks.last != timer.remaining { ticks.append(timer.remaining) }
+    // The panel closes before the capture task rechecks access on the main actor.
+    while (timer.isRunning || capture.busy) && startTime.duration(to: .now) < .seconds(8) {
+      if timer.isRunning, ticks.last != timer.remaining { ticks.append(timer.remaining) }
       try await Task.sleep(for: .milliseconds(40))
     }
+    XCTAssertFalse(capture.busy)
+    XCTAssertGreaterThan(checks, 2)
     XCTAssertEqual(ticks, [5, 4, 3, 2, 1])
     XCTAssertGreaterThanOrEqual(startTime.duration(to: .now), .seconds(5))
     XCTAssertNil(panels.last?.contentView)
