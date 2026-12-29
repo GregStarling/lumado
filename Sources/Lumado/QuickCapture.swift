@@ -62,7 +62,7 @@ struct QuickCapture: View {
         tool("Annotate", "pencil.tip", .annotate)
         tool("Record", "video", .video, primary: recorder.showsSetup && !recorder.options.gif)
         tool("GIF", "rectangle.stack", .gif, primary: recorder.showsSetup && recorder.options.gif)
-      }.padding(5).actionDeck().padding(.horizontal, 14)
+      }.padding(.horizontal, 18).padding(.vertical, 5)
       ZStack {
         if recorder.showsSetup {
           RecordPalette(model: recorder).transition(.opacity)
@@ -110,10 +110,10 @@ struct QuickCapture: View {
             }.buttonStyle(.plain).accessibilityLabel("Clear search")
           }
         }.padding(.horizontal, 10).frame(height: 30)
-          .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-          .padding(.horizontal, 15).padding(.top, 10)
+          .padding(.horizontal, 9).padding(.vertical, 6)
+        Divider().padding(.horizontal, 18)
         HStack {
-          Text(query.isEmpty ? "Recent captures" : "Search results").font(.headline)
+          Text(query.isEmpty ? "Recent captures" : "Search results").font(.system(size: 16, weight: .semibold))
           Spacer()
           if recent.count > 4 {
             Button(expanded ? "Show less" : "+\(recent.count - 4) more") {
@@ -127,12 +127,12 @@ struct QuickCapture: View {
       if recent.isEmpty {
         VStack(spacing: 8) {
           if query.isEmpty {
-            Photographer(size: 117).padding(.bottom, 4)
+            Photographer(size: 152).padding(.bottom, 4)
           } else {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(secondary)
           }
-          Text(query.isEmpty ? "Take your first screenshot" : "No matching captures")
-            .font(.system(size: 20, weight: .semibold, design: .rounded))
+          Text(query.isEmpty ? "Your captures will appear here" : "No matching captures")
+            .font(.system(size: 18, weight: .semibold))
           if query.isEmpty {
             Text("Choose Screenshot, then drag over an area.").foregroundStyle(secondary)
             Button("Try a sample") {
@@ -197,12 +197,14 @@ struct QuickCapture: View {
     Button {
       perform(action)
     } label: {
-      VStack(spacing: 7) {
-        Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 23)
+      let wide = action == .screenshot
+      let layout = wide ? AnyLayout(HStackLayout(spacing: 7)) : AnyLayout(VStackLayout(spacing: 5))
+      layout {
+        Image(systemName: symbol).font(.system(size: 19, weight: .medium)).frame(height: 22)
           .foregroundStyle(primary && !recorder.showsSetup ? Color.white : accent)
-        Text(name).font(.system(size: 12, weight: .semibold))
+        Text(name).font(.system(size: wide ? 14 : 12, weight: .semibold))
       }
-      .frame(maxWidth: .infinity).frame(height: 60)
+      .frame(maxWidth: .infinity).frame(width: wide ? 145 : nil, height: 56)
       .foregroundStyle(primary ? (recorder.showsSetup ? accent : Color.white) : Color.primary)
       .contentShape(Rectangle())
     }.buttonStyle(QuickToolStyle(primary: primary && !recorder.showsSetup, selected: primary && recorder.showsSetup, accent: accent)).accessibilityLabel(name)
