@@ -65,7 +65,7 @@ export function faqSchema(faqs) {
       name: q,
       acceptedAnswer: {
         '@type': 'Answer',
-        text: a.replace(/<[^>]+>/g, ''),
+        text: a.replace(/<[^>]+>/g, '').replaceAll('&amp;', '&'),
       },
     })),
   }

@@ -129,11 +129,11 @@ ${honestGaps
 </section>`
 }
 
-function faqSection(title, faqs, id = 'faq') {
-  return `<section class="help compare-faq" id="${id}" aria-labelledby="${id}-title">
+export function faqSection(title, faqs, detail = `For Lumado ${siteMeta.version}. Prices checked ${siteMeta.checkedDate}.`) {
+  return `<section class="help compare-faq" id="faq" aria-labelledby="faq-title">
 <div>
-  <h2 id="${id}-title">${title}</h2>
-  <p class="copy">For Lumado ${siteMeta.version}. Prices checked ${siteMeta.checkedDate}.</p>
+  <h2 id="faq-title">${title}</h2>
+  <p class="copy">${detail}</p>
 </div>
 <div>
 ${faqs
@@ -254,7 +254,7 @@ export function headToHead(comp, header, download) {
   </div>
 </section>
 
-${faqSection(`Lumado vs. ${comp.name} questions`, comp.faqs)}
+${faqSection('Common questions', comp.faqs)}
 
 <section class="more-vs" aria-labelledby="more-vs-title">
   <div class="section-head">

@@ -1281,9 +1281,14 @@ footer a {
   line-height: 1.58;
   color: #3e4d64;
 }
+.compare-faq .copy {
+  margin-top: 12px;
+  max-width: 30ch;
+  text-wrap: pretty;
+}
 .compare-faq {
-  padding: 76px 0 0;
-  margin-top: 76px;
+  padding: 60px 0 0;
+  margin-top: 60px;
   border-top: 1px solid #dce3f0;
 }
 .snap-cards {
@@ -1465,6 +1470,11 @@ footer a {
   .gaps {
     margin-top: 48px;
     padding-top: 44px;
+  }
+  .compare-faq .copy {
+    max-width: none;
+    margin-bottom: 0;
+    font-size: 15px;
   }
   .compare-faq {
     margin-top: 48px;

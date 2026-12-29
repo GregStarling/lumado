@@ -1,3 +1,4 @@
+import { faqSection } from './compare.mjs'
 import { ic } from './icons.mjs'
 import { apps, competitors, honestGaps, bestToolFaqs, siteMeta } from './data.mjs'
 
@@ -133,19 +134,6 @@ export function bestToolPage(header, download) {
   </div>
 </section>
 
-<section class="help compare-faq" id="faq" aria-labelledby="pillar-faq-title">
-  <div>
-    <h2 id="pillar-faq-title">Common questions</h2>
-    <p class="copy">Cost, privacy and alternatives for Mac.</p>
-  </div>
-  <div>
-    ${bestToolFaqs
-      .map(
-        (f, i) =>
-          `<details${i === 0 ? ' open' : ''}><summary>${f.q}</summary><p>${f.a}</p></details>`,
-      )
-      .join('')}
-  </div>
-</section>
+${faqSection('Common questions', bestToolFaqs, 'Cost, privacy and alternatives for Mac.')}
 </main>`
 }

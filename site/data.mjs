@@ -544,20 +544,20 @@ export const competitors = [
     ],
     faqs: [
       {
-        q: 'Is Lumado a free alternative to CleanShot X?',
-        a: 'Yes, for Apple silicon Macs running macOS 15 or later. Lumado covers region, window, full-screen, and scrolling screenshots, Spotlight, OCR, MP4 and GIF recording with click zoom, and adds automatic PII detection plus side-by-side recapture comparisons at $0. It does not include CleanShot Cloud, decorative backgrounds, or desktop-icon hiding.',
+        q: 'Can I replace CleanShot X with Lumado for free?',
+        a: 'Yes, if you need screenshots, scrolling capture, editable markup or MP4 and GIF recording on Apple silicon. Keep CleanShot X if you rely on its hosted links, desktop hiding or presentation backgrounds.',
       },
       {
-        q: 'Does CleanShot X have automatic PII redaction like Lumado?',
-        a: 'CleanShot X includes manual blur, pixelate, and redact tools, but it does not automatically scan screenshots for email addresses, phone numbers, credit card numbers, and IP addresses the way Lumado’s on-device Privacy Review does.',
+        q: 'How do I cover sensitive text?',
+        a: 'CleanShot X includes a blur tool. Lumado can suggest private details on a screenshot. Check the suggestions and use solid redaction on anything sensitive, including any details the scan missed.',
       },
       {
-        q: 'Which is better for recording screen videos on Mac?',
-        a: 'Both record MP4 and animated GIFs with system audio, microphone, webcam bubble, and click-zoom effects. CleanShot X offers keypress overlays and mature Studio editing plus instant cloud links; Lumado adds crash-resilient segmented recording, local on-device captions (macOS 26+) or SRT burn-in, and costs $0.',
+        q: 'How do the recording tools differ?',
+        a: 'Both apps record video and GIFs. Lumado can zoom in on clicks in an MP4 and save editable SRT captions. CleanShot X can show keystrokes and includes a video editor and cloud transcription.',
       },
       {
-        q: 'Does Lumado work on Intel Macs like CleanShot X?',
-        a: 'No. Lumado 1.0.2 targets Apple silicon Macs on macOS 15 or later only. CleanShot X supports both Intel and Apple silicon Macs.',
+        q: 'Which app can I use on an Intel Mac?',
+        a: 'The current Lumado download needs Apple silicon. Check the <a href="https://cleanshot.com/faq">CleanShot X system requirements</a> for your macOS version.',
       },
     ],
   },
@@ -586,20 +586,20 @@ export const competitors = [
     ],
     faqs: [
       {
-        q: 'Can Shottr record screen videos or GIFs?',
-        a: 'No. Shottr is strictly a still-image screenshot and annotation utility. Lumado records hardware-encoded MP4 video with system audio, mic, webcam bubble, and click zoom, plus animated GIFs up to 60 seconds.',
+        q: 'Can Shottr record video or GIFs?',
+        a: 'Shottr focuses on screenshots. For a recording, Lumado saves an MP4 with optional sound and camera, or a silent GIF up to 60 seconds.',
       },
       {
-        q: 'Is Lumado free for commercial use unlike Shottr?',
-        a: 'Yes. Lumado is released under GPLv3 (Mac app) and AGPLv3 (optional server) and is $0 for both personal and commercial use. Shottr requires a $12 one-time Basic license for commercial use.',
+        q: 'Can I use either app for paid work?',
+        a: 'Lumado is free for personal and commercial use. Shottr’s free option is for personal use. Basic costs $12 once and includes commercial use.',
       },
       {
-        q: 'What does Shottr do that Lumado does not?',
-        a: 'Shottr includes a pixel ruler for measuring screen distances, a color eyedropper, decorative gradient backgrounds, QR code reading, Shottr Cloud upload, and Intel Mac support. Lumado intentionally omits those.',
+        q: 'Which design tools does Shottr add?',
+        a: 'Shottr can measure the gap between elements, copy a color value, read a QR code or put a screenshot on a gradient background. Lumado focuses on markup and comparing versions.',
       },
       {
-        q: 'Do both Lumado and Shottr support BYO S3 or Cloudflare R2?',
-        a: 'Yes. Both apps can upload captures directly to your own S3-compatible bucket or Cloudflare R2. Lumado also offers an open-source self-hosted server if you want private links, passwords, expiry, and comments.',
+        q: 'Can I use my own S3 or R2 storage?',
+        a: 'Yes. Lumado supports S3-compatible storage, including Cloudflare R2, for public file links. <a href="https://shottr.cc/kb/upload/">Shottr supports S3 uploads</a> too. For password-protected links in Lumado, use the separate server.',
       },
     ],
   },
@@ -628,20 +628,20 @@ export const competitors = [
     ],
     faqs: [
       {
-        q: 'Do both Lumado and Snagit offer automatic redaction of sensitive info?',
-        a: 'Yes. Snagit includes Smart Redact on its paid subscription ($39/year), and Lumado includes on-device Privacy Review at $0. Lumado scans images locally with Apple Vision for emails, phone numbers, credit card numbers, and IPv4 addresses and covers them with solid opaque blocks.',
+        q: 'Can both apps find sensitive text?',
+        a: 'Yes. Snagit offers Smart Redact. Lumado scans screenshots on your Mac and suggests details to cover. Check what it found, select the matches and redact anything it missed by hand.',
       },
       {
-        q: 'Why does Snagit cost $39/year when Lumado is free?',
-        a: 'TechSmith is a commercial vendor funding cross-platform Windows and macOS engineering, Step Capture SOP templates, Screencast hosting, and enterprise support. Lumado is an open-source, Mac-only, local-first tool with zero maintainer SaaS hosting costs.',
+        q: 'What does a Snagit subscription include?',
+        a: 'The $39 annual Individual license includes Mac and Windows capture, updates and tools for making guides. Lumado is free and open source. Hosting links yourself can cost extra.',
       },
       {
-        q: 'Does Lumado work on Windows like Snagit?',
-        a: 'No. Lumado is exclusively for Apple silicon Macs running macOS 15 or later. If you need Windows support, Snagit is a strong cross-platform option.',
+        q: 'Can I install Lumado on Windows?',
+        a: 'The public download is for Apple silicon Macs running macOS 15 or later. Snagit supports Windows and Mac. <a href="https://support.techsmith.com/hc/en-us/articles/49558557200781-The-Future-of-Fuse">Mobile imports with Fuse</a> depend on compatibility.',
       },
       {
-        q: 'Can I use Snagit completely offline without an account?',
-        a: 'Snagit’s $39/year Individual subscription requires signing in to a TechSmith account and periodic online verification. Offline activation requires a Business license. Lumado works completely offline without any account by default.',
+        q: 'Can I use Snagit offline without an account?',
+        a: 'Individual requires a TechSmith sign-in and periodic license checks. Ask about offline activation with a <a href="https://www.techsmith.com/store/snagit/teams">Business license</a>. Lumado can capture, edit and record offline without an account.',
       },
     ],
   },
@@ -670,20 +670,20 @@ export const competitors = [
     ],
     faqs: [
       {
-        q: 'Is Lumado a good free alternative to Zight?',
-        a: 'Yes if you use an Apple silicon Mac and primarily paste screenshots into chats or want to own your sharing storage. Lumado gives you unlimited MP4 recording, 60-second GIFs, scrolling capture, OCR, and free automatic PII redaction at $0. Choose Zight instead if you need zero-setup vendor cloud links, Windows, or a Chrome extension.',
+        q: 'What can I do for free with each app?',
+        a: 'Lumado includes screenshot redaction, local MP4 recording and silent GIFs up to one minute. Zight Share hosts links and includes videos up to five minutes at 720p and GIFs up to 15 seconds.',
       },
       {
-        q: 'Does Zight’s free plan include screenshot redaction?',
-        a: 'No. Zight Share includes hosted links, scrolling screenshots, and basic markup for free, but built-in redaction requires a paid plan starting at $119.40/year (Create, billed annually). Lumado includes both manual opaque redaction and automatic on-device PII detection for free.',
+        q: 'Does Zight Share include screenshot redaction?',
+        a: 'Zight lists blur and redaction on paid plans, starting with Create. In Lumado, you can redact screenshots for free. Check the flattened copy before you send it.',
       },
       {
-        q: 'How does sharing work in Lumado compared to Zight?',
-        a: 'Zight uploads captures directly to Zight’s cloud and puts a link on your clipboard automatically. Lumado stays local-only by default so you decide what leaves your Mac; if you want links, you connect your own S3/R2 bucket or self-host the open-source Lumado Docker server.',
+        q: 'Who hosts my shared files?',
+        a: 'Zight hosts shared links. With Lumado, paste a copy into another app, upload public files to your own S3 or R2 storage, or run the Lumado server for private links.',
       },
       {
-        q: 'Does Lumado have video redaction or AI summaries like Zight?',
-        a: 'No. Lumado redacts static screenshots (manually or via on-device Privacy Review) and generates on-device video captions on macOS 26+ (or manual SRT), but it does not redact moving objects in video or generate cloud AI summaries and SOP guides like Zight.',
+        q: 'Can Lumado redact video or generate AI summaries?',
+        a: 'No. Redaction works on still images. You can trim a recording and add captions. Zight offers video redaction, transcripts and summaries on eligible plans.',
       },
     ],
   },
@@ -712,20 +712,20 @@ export const competitors = [
     ],
     faqs: [
       {
-        q: 'Can Lumado replace Loom on Mac?',
-        a: 'For local MP4 recordings, bug-repro walkthroughs, webcam bubbles, click zoom, and annotated screenshots, yes — and without Loom’s 5-minute / 25-video free cap or $180/year fee. If you rely on Loom’s zero-setup cloud streaming links, Chrome extension, Windows support, or Loom AI summaries and filler-word removal, Loom remains stronger.',
+        q: 'Can I replace Loom on my Mac?',
+        a: 'Choose Lumado for local recordings, annotated screenshots and short GIFs. Loom is a better fit if you want hosted playback, viewer reactions and video summaries without running a server.',
       },
       {
-        q: 'How do screenshots in Lumado compare to Loom screenshots?',
-        a: 'Loom’s screenshot tool offers basic area/screen capture and simple shapes, with no scrolling capture, no OCR, and no dedicated PII redaction tool. Lumado is built screenshot-first with scrolling capture, Spotlight, 14 markup tools, on-device OCR, automatic PII detection, and before-and-after side-by-side comparison.',
+        q: 'How do the screenshot tools differ?',
+        a: 'Loom can share a screenshot by link. Lumado adds scrolling capture, Spotlight and a local privacy check. After a fix you can capture the same region and compare the two versions.',
       },
       {
-        q: 'Does Lumado have a 5-minute recording limit like Loom Starter?',
-        a: 'No. Lumado records MP4 video locally with no duration limit or video count limit (only animated GIF exports are capped at 60 seconds to keep file sizes practical).',
+        q: 'Does Lumado have a five-minute limit?',
+        a: 'Loom Starter allows 25 videos per person, up to five minutes each. Lumado has no plan limit on MP4 length. You need space to store the recording. Silent GIFs stop after 60 seconds.',
       },
       {
-        q: 'Can I share Lumado videos as web links with timestamped comments like Loom?',
-        a: 'Yes, if you deploy the open-source self-hosted Lumado server (Docker + PostgreSQL). It provides short links, password/expiry controls, threaded video-timestamp comments, and bot-filtered view stats. Unlike Loom, Lumado does not run a hosted SaaS service for you.',
+        q: 'Can viewers comment at a specific time?',
+        a: 'Yes. Loom hosts comments on its video pages. Lumado supports timestamped comments on the optional server you run. A public file link from S3 or R2 has no comment thread.',
       },
     ],
   },
