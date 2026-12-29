@@ -421,7 +421,9 @@ struct Workspace: View {
               ScrollView([.horizontal, .vertical]) {
                 canvas.frame(width: fitted.width * s.zoom, height: fitted.height * s.zoom)
                   .padding(8)
-              }.defaultScrollAnchor(.center)
+              }
+              .defaultScrollAnchor(.center)
+              .id(item.id)
             }
           }
           GeometryReader { proxy in
