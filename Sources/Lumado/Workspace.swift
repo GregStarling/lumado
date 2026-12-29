@@ -61,13 +61,6 @@ struct Workspace: View {
   @FocusState private var search: Bool
   @Namespace private var previewSpace
   private enum Inspection { case share, privacy }
-
-  private var pageFade: AnyTransition {
-    guard !reduceMotion else { return .identity }
-    return .asymmetric(
-      insertion: .opacity.animation(.easeOut(duration: 0.10).delay(0.055)),
-      removal: .opacity.animation(.easeIn(duration: 0.105)))
-  }
   private var inspection: Inspection? {
     if s.outgoing != nil { return .share }
     return s.reviewing ? .privacy : nil
@@ -77,12 +70,12 @@ struct Workspace: View {
       if let export = s.outgoing {
         DeliveryView(s: s, export: export, previewSpace: reduceMotion ? nil : previewSpace)
           .id(export.id)
-          .transition(pageFade)
+          .transition(.opacity)
       } else if s.reviewing {
         PrivacyReview(s: s, previewSpace: reduceMotion ? nil : previewSpace)
-          .transition(pageFade)
+          .transition(.opacity)
       } else {
-        libraryView.transition(pageFade)
+        libraryView.transition(.opacity)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
