@@ -1488,12 +1488,14 @@ footer a {
     height: 16px;
   }
   .matrix-scroll {
-    --label-width: clamp(116px, 34vw, 188px);
+    --label-width: clamp(108px, 31vw, 184px);
+    --visible: 4;
     overflow-x: auto;
-    scroll-padding-left: calc(var(--label-width) + 12px);
+    scroll-padding-left: var(--label-width);
+    scroll-snap-type: x proximity;
   }
   .matrix-scroll .matrix {
-    min-width: calc(var(--label-width) + 6 * 116px);
+    width: calc(var(--label-width) + (100% - var(--label-width)) * 6 / var(--visible));
     font-size: 14px;
   }
   .matrix-scroll .matrix thead {
@@ -1502,6 +1504,9 @@ footer a {
   }
   .matrix-scroll .matrix thead th {
     font-size: 15px;
+  }
+  .matrix-scroll .matrix thead th:not(:first-child) {
+    scroll-snap-align: start;
   }
   .matrix-scroll .matrix thead th:first-child,
   .matrix-scroll .matrix tbody th[scope='row'] {
@@ -1530,6 +1535,33 @@ footer a {
   .pillar-row {
     grid-template-columns: 1fr;
     gap: 24px;
+  }
+}
+@media (max-width: 706px) {
+  .matrix-scroll {
+    --visible: 3;
+  }
+}
+@media (max-width: 540px) {
+  .matrix-scroll {
+    --visible: 2;
+  }
+  .matrix-scroll .matrix thead th {
+    font-size: 14px;
+    padding: 10px 6px;
+  }
+  .matrix-scroll .matrix thead th:first-child {
+    padding-left: 0;
+  }
+  .matrix-scroll .matrix td {
+    padding: 10px 6px;
+  }
+  .matrix-scroll .st {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .matrix-scroll .st-text {
+    font-size: 14px;
   }
 }
 @media (max-width: 740px) {
