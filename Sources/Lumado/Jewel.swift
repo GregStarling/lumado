@@ -95,6 +95,29 @@ struct LumadoMark: View {
   }
 }
 
+struct SkyForm: FormStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        ForEach(sections: configuration.content) { section in
+          VStack(alignment: .leading, spacing: 7) {
+            if !section.header.isEmpty {
+              section.header.font(.system(size: 15, weight: .semibold))
+                .padding(.horizontal, 8)
+            }
+            VStack(alignment: .leading, spacing: 9) {
+              section.content
+            }.toggleStyle(SkyCheckbox())
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.horizontal, 15).padding(.vertical, 12).actionDeck()
+            section.footer
+          }
+        }
+      }.padding(18)
+    }
+  }
+}
+
 struct SkyCheckbox: ToggleStyle {
   @Environment(\.isEnabled) private var enabled
   @Environment(\.accessibilityReduceMotion) private var reduceMotion

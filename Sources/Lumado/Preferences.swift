@@ -82,10 +82,12 @@ struct PreferencesView: View {
   var body: some View {
     Form {
       Section("Capture") {
-        Picker("After a screenshot", selection: $after) {
-          Text("Floating preview").tag("preview")
-          Text("Open in editor").tag("editor")
-          Text("Copy automatically").tag("copy")
+        LabeledContent("After a screenshot") {
+          Picker("After a screenshot", selection: $after) {
+            Text("Floating preview").tag("preview")
+            Text("Open in editor").tag("editor")
+            Text("Copy automatically").tag("copy")
+          }.labelsHidden()
         }
         Toggle(
           "Open at login",
@@ -108,7 +110,7 @@ struct PreferencesView: View {
         if !issue.isEmpty { Text(issue).foregroundStyle(Color.reviewInk) }
         Text(
           "Lumado keeps editable originals and recognized text in your local library. Delete a version to remove its local files."
-        ).font(.caption).foregroundStyle(Color.secondaryInk)
+        ).font(.callout).foregroundStyle(Color.secondaryInk)
       }
       Section("Access on this Mac") {
         HStack {
@@ -151,14 +153,12 @@ struct PreferencesView: View {
       }
       Section {
         HStack {
-          Button("Sharing destinations…", action: sharing)
+          Button("Sharing destinations…", action: sharing).buttonStyle(.link)
           Spacer()
-          if let update { Button("Check for updates…", action: update) }
+          if let update { Button("Check for updates…", action: update).buttonStyle(.link) }
         }
       }
-    }.formStyle(.grouped)
-      .environment(\.defaultMinListRowHeight, 30)
-      .scrollContentBackground(.hidden)
+    }.formStyle(SkyForm())
       .frame(width: 510, height: 640).lumadoStage()
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status

@@ -8,13 +8,27 @@ struct SharePreferences: View {
   @State private var secret = ""
   @State private var issue: String?
 
+  private func field(_ title: String, _ value: Binding<String>, prompt: String? = nil,
+                     secure: Bool = false) -> some View {
+    HStack(spacing: 8) {
+      Text(title).frame(width: 145, alignment: .leading)
+      Group {
+        if secure {
+          SecureField(title, text: value, prompt: prompt.map { Text($0) })
+        } else {
+          TextField(title, text: value, prompt: prompt.map { Text($0) })
+        }
+      }.labelsHidden().textFieldStyle(.roundedBorder)
+    }
+  }
+
   private var credentialFields: some View {
     Section {
       if draft.destination == .s3 {
-        SecureField("Access key ID", text: $identifier)
-        SecureField("Secret access key", text: $secret)
+        field("Access key ID", $identifier, secure: true)
+        field("Secret access key", $secret, secure: true)
       } else {
-        SecureField("Personal access token", text: $secret, prompt: Text("glt_…"))
+        field("Personal access token", $secret, prompt: "glt_…", secure: true)
       }
       Text("Stored in Keychain. Leave blank to keep saved credentials.")
         .font(.callout).foregroundStyle(Color.secondaryInk)
@@ -40,13 +54,11 @@ struct SharePreferences: View {
       }
     case .s3:
       Section {
-        TextField(
-          "Endpoint", text: $draft.endpoint, prompt: Text("https://s3.us-east-1.amazonaws.com"))
-        TextField("Signing region", text: $draft.region)
-        TextField("Bucket", text: $draft.bucket)
-        TextField("Key prefix", text: $draft.prefix)
-        TextField(
-          "Public base URL", text: $draft.publicBase, prompt: Text("https://cdn.example.com"))
+        field("Endpoint", $draft.endpoint, prompt: "https://s3.us-east-1.amazonaws.com")
+        field("Signing region", $draft.region)
+        field("Bucket", $draft.bucket)
+        field("Key prefix", $draft.prefix)
+        field("Public base URL", $draft.publicBase, prompt: "https://cdn.example.com")
         Toggle("Request public-read ACL", isOn: $draft.publicACL)
         Text(ShareSettings.publicLinkNotice)
           .font(.callout).foregroundStyle(Color.secondaryInk)
@@ -54,7 +66,7 @@ struct SharePreferences: View {
       credentialFields
     case .server:
       Section {
-        TextField("Server URL", text: $draft.server, prompt: Text("https://lumado.example.com"))
+        field("Server URL", $draft.server, prompt: "https://lumado.example.com")
         Picker("New links", selection: $draft.isPrivate) {
           Text("Only me").tag(true)
           Text("Anyone with the link").tag(false)
@@ -81,7 +93,7 @@ struct SharePreferences: View {
         }
         destinationFields
       }
-      .formStyle(.grouped).scrollContentBackground(.hidden)
+      .formStyle(SkyForm())
       .onChange(of: draft.account) { clearSecrets() }
       .onChange(of: draft.destination) { clearSecrets() }
       if let issue {
