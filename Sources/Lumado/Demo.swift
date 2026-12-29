@@ -213,6 +213,7 @@ enum Fixture {
       try panelShot(DeliveryView(s: s, export: try s.delivery(item)).lumadoStage(), "Share")
     }
     try quick("MoreCaptures")
+    try quick("Matched", query: "Homepage")
     recorder.options.microphone = true
     recorder.show()
     try quick("Recorder")

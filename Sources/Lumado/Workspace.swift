@@ -548,10 +548,11 @@ private struct LibraryRow: View {
         }.frame(width: 49, height: 39).background(Color.primary.opacity(0.06)).clipShape(
           RoundedRectangle(cornerRadius: 5))
         VStack(alignment: .leading, spacing: 4) {
-          Text(item.title).font(.system(size: 13, weight: .medium)).foregroundStyle(
-            selected ? Color.ice : Color.primary
-          ).lineLimit(2).truncationMode(
-            .tail)
+          Text(item.title).multilineTextAlignment(.leading).font(.system(size: 13, weight: .medium))
+            .foregroundStyle(
+              selected ? Color.ice : Color.primary
+            ).lineLimit(2).truncationMode(
+              .tail)
           HStack(spacing: 8) {
             Text(item.created, format: .dateTime.month(.abbreviated).day())
             Text("v\(item.version)").fontWeight(.medium)

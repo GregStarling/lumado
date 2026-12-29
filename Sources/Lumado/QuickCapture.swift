@@ -19,6 +19,7 @@ struct QuickCapture: View {
   @FocusState private var searching: Bool
   @State var query = ""
   @State private var expanded = false
+  private let previewLimit = 4
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private var welcome: Bool {
     studio.welcoming && !access.state.screen && !recorder.showsSetup && recorder.phase == .setup
@@ -27,7 +28,8 @@ struct QuickCapture: View {
   private var secondary: Color { welcome ? .welcomeText : .mist }
   @State private var dragOver = false
   private var matchingCaptures: [Capture] {
-    Array(studio.items.lazy.filter { $0.matches(query) }.prefix(30))
+    // Keep the common unfiltered path a constant-time array copy.
+    query.isEmpty ? studio.items : studio.items.filter { $0.matches(query) }
   }
   private var recording: Bool { recorder.phase == .recording || recorder.phase == .paused }
   var body: some View {
@@ -123,8 +125,8 @@ struct QuickCapture: View {
           Text(query.isEmpty ? "Recent captures" : "Search results").font(
             .system(size: 15, weight: .semibold))
           Spacer()
-          if recent.count > 4 {
-            Button(expanded ? "Show less" : "+\(recent.count - 4) more") {
+          if recent.count > previewLimit {
+            Button(expanded ? "Show less" : "+\(recent.count - previewLimit) more") {
               expanded.toggle()
             }.buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 24).padding(.trailing, 8)
           }
@@ -152,7 +154,7 @@ struct QuickCapture: View {
       } else {
         ScrollView {
           LazyVStack(spacing: 2) {
-            ForEach(recent.prefix(expanded ? recent.count : 4)) { item in
+            ForEach(recent.prefix(expanded ? recent.count : previewLimit)) { item in
               RecentRow(studio: studio, item: item, perform: perform)
             }
           }.padding(.horizontal, 9)
@@ -240,7 +242,7 @@ struct QuickCapture: View {
       perform(action)
     } label: {
       Label(name, systemImage: symbol).font(.system(size: 12, weight: .medium))
-        .frame(minHeight: 26).contentShape(Rectangle())
+        .frame(minHeight: 28).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(name)
   }
 }
@@ -292,9 +294,9 @@ private struct RecentRow: View {
             }
           }.frame(width: 60, height: 40).background(.primary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 6))
-          VStack(alignment: .leading, spacing: 3) {
-            Text(item.title).lineLimit(1).truncationMode(.middle).font(
-              .system(size: 13, weight: .medium))
+          VStack(alignment: .leading, spacing: 2) {
+            Text(item.title).lineLimit(2).multilineTextAlignment(.leading)
+              .font(.system(size: 13, weight: .medium))
             HStack(spacing: 8) {
               Text(item.created, format: .dateTime.month(.abbreviated).day().hour().minute())
               Text(item.suffix.uppercased())
