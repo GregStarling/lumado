@@ -171,7 +171,7 @@ struct DeliveryView: View {
         Text(export.earlier == nil ? "Share \(export.label)" : "Share Before & After").font(
           .system(size: 23, weight: .semibold, design: .rounded))
         Spacer()
-        Button("Done") { s.outgoing = nil }.keyboardShortcut(.cancelAction)
+        Button("Done") { s.outgoing = nil }.buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
       }
       if let image = export.image {
         let display = Image(decorative: image, scale: 1)
@@ -195,9 +195,9 @@ struct DeliveryView: View {
               }.buttonStyle(.plain).foregroundStyle(count > 0 ? Color.reviewInk : Color.actionBlue).frame(minHeight: 24)
             }
           }
-          Text("Check both versions. Spotlight only dims the background. Use Redact to hide details.").font(.callout).foregroundStyle(Color.secondaryInk)
+          Text("Check both versions. **Spotlight** only dims the background. **Redact** hides details.").font(.callout).foregroundStyle(Color.secondaryInk)
         } else {
-          Button(s.reviewLabel) {
+          Button(s.reviewLabel, systemImage: "checkmark.shield") {
             s.outgoing = nil
             s.comparing = false
             s.review()
@@ -227,18 +227,18 @@ struct DeliveryView: View {
           ShareLink(item: file) { Label("Share via Mac", systemImage: "square.and.arrow.up") }
             .buttonStyle(PrimaryAction())
         }
-        Button(export.earlier == nil ? "Copy \(export.label)" : "Copy both") {
+        Button(export.earlier == nil ? "Copy \(export.label)" : "Copy both", systemImage: "doc.on.doc") {
           do {
             try export.copy(to: .general)
             s.notify("Copied to clipboard")
             s.outgoing = nil
           } catch { issue = error.localizedDescription }
         }
-        Button(export.earlier == nil ? "Save file…" : "Save both…") {
+        Button(export.earlier == nil ? "Save file…" : "Save both…", systemImage: "square.and.arrow.down") {
           do { try export.save() } catch { issue = error.localizedDescription }
         }
         Spacer()
-        Button(export.destination.destination != .local ? "Create link…" : "Set up links…") {
+        Button(export.destination.destination != .local ? "Create link…" : "Set up links…", systemImage: "link") {
           s.outgoing = nil
           if export.destination.destination != .local {
             s.shareExport(export)
@@ -246,7 +246,7 @@ struct DeliveryView: View {
             s.onLinkSettings()
           }
         }
-      }
+      }.buttonStyle(QuietAction())
       Text(export.linkSummary)
         .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
     }.padding(22).frame(width: 620)

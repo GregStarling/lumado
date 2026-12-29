@@ -157,7 +157,7 @@ struct PrivacyReview: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Check private details").font(.system(size: 23, weight: .semibold, design: .rounded))
-      Text("Scanned on this Mac. Check for missed details. Spotlight only dims the background. Use Redact to cover sensitive details with solid blocks.")
+      Text("Check for details the scan on this Mac might miss.\n**Spotlight** only dims the background. **Redact** covers details with solid blocks.")
         .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
       if let image = s.preview {
         GeometryReader { g in
@@ -171,15 +171,16 @@ struct PrivacyReview: View {
             Button {
               toggle(hit.id)
             } label: {
-              Rectangle().fill(active ? Color.amber.opacity(0.20) : Color.clear)
-                .border(active ? Color.amber : .gray, width: 2)
+              Rectangle().fill(active ? Color.amber.opacity(0.14) : Color.clear)
+                .border(active ? Color.reviewInk : Color.secondaryInk, width: active ? 1.5 : 1)
                 .overlay(alignment: .topLeading) {
                   Text("\(i+1)").font(.callout.bold()).frame(minWidth: 18, minHeight: 18)
-                    .foregroundStyle(Color.stageInk).background(active ? Color.amber : Color.gray.opacity(0.28))
+                    .foregroundStyle(.white).background(active ? Color.reviewInk : Color.secondaryInk)
                     .fixedSize().offset(x: rect.minX * frame.width >= 20 ? -18 : 0)
                     .allowsHitTesting(false)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Toggle \(hit.category) \(i+1)")
+              .accessibilityAddTraits(active ? .isSelected : [])
               .frame(width: rect.width * frame.width, height: rect.height * frame.height)
               .position(
                 x: frame.minX + rect.midX * frame.width,
@@ -208,11 +209,11 @@ struct PrivacyReview: View {
       }
       Divider()
       HStack {
-        Button("Cancel") { s.reviewing = false }.keyboardShortcut(.cancelAction)
-        Button("Manual redaction") {
+        Button("Cancel") { s.reviewing = false }.buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
+        Button("Manual redaction", systemImage: "rectangle.fill") {
           s.tool = .redact
           s.reviewing = false
-        }
+        }.buttonStyle(QuietAction())
         Spacer()
         Button("Redact \(chosen.count) selected") { s.accept(chosen) }.disabled(chosen.isEmpty)
           .buttonStyle(PrimaryAction())
