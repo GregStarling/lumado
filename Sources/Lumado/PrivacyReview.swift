@@ -156,9 +156,9 @@ struct PrivacyReview: View {
   var chosen: Set<UUID> { Set(s.findings.map(\.id)).subtracting(omitted) }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("Check private details").font(.title2.bold())
+      Text("Check private details").font(.system(size: 23, weight: .semibold, design: .rounded))
       Text("Scanned on this Mac. Check for missed details. Spotlight only dims the background. Use Redact to cover sensitive details with solid blocks.")
-        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Color.mist).fixedSize(horizontal: false, vertical: true)
       if let image = s.preview {
         GeometryReader { g in
           let frame = CGRect(origin: .zero, size: g.size).fit(
@@ -171,11 +171,11 @@ struct PrivacyReview: View {
             Button {
               toggle(hit.id)
             } label: {
-              Rectangle().fill(active ? Color.orange.opacity(0.36) : Color.clear)
-                .border(active ? Color.orange : .gray, width: 2)
+              Rectangle().fill(active ? Color.amber.opacity(0.35) : Color.clear)
+                .border(active ? Color.amber : .gray, width: 2)
                 .overlay(alignment: .topLeading) {
-                  Text("\(i+1)").font(.caption.bold()).padding(3).background(.black)
-                    .foregroundStyle(.white)
+                  Text("\(i+1)").font(.callout.bold()).frame(minWidth: 18, minHeight: 18)
+                    .foregroundStyle(Color.stageInk).background(active ? Color.amber : Color.mist)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Toggle \(hit.category) \(i+1)")
               .frame(width: rect.width * frame.width, height: rect.height * frame.height)
@@ -202,8 +202,9 @@ struct PrivacyReview: View {
                 isOn: Binding(get: { !omitted.contains(hit.id) }, set: { _ in toggle(hit.id) }))
             }
           }
-        }.frame(height: 60)
+        }.frame(height: min(60, CGFloat((s.findings.count + 3) / 4) * 30))
       }
+      Divider()
       HStack {
         Button("Cancel") { s.reviewing = false }.keyboardShortcut(.cancelAction)
         Button("Manual redaction") {
@@ -214,7 +215,7 @@ struct PrivacyReview: View {
         Button("Redact \(chosen.count) selected") { s.accept(chosen) }.disabled(chosen.isEmpty)
           .buttonStyle(PrimaryAction())
       }
-    }.padding(22).frame(width: 660).tint(.lumadoAccent)
+    }.padding(20).frame(width: 660)
   }
   func toggle(_ id: UUID) { if !omitted.insert(id).inserted { omitted.remove(id) } }
 }

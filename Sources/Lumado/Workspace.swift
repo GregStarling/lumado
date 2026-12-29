@@ -67,26 +67,20 @@ struct Workspace: View {
   @FocusState private var search: Bool
   private var inspecting: Bool { s.outgoing != nil || s.reviewing }
   var body: some View {
-    Group {
-      if inspecting {
-        ZStack {
-          Color(nsColor: .underPageBackgroundColor)
-          Group {
-            if let export = s.outgoing {
-              DeliveryView(s: s, export: export).id(export.id)
-            } else if s.reviewing {
-              PrivacyReview(s: s)
-            }
-          }.background(
-            Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16)
-          )
-          .shadow(color: .black.opacity(0.15), radius: 20, y: 6)
-        }
+    ZStack {
+      if let export = s.outgoing {
+        DeliveryView(s: s, export: export).id(export.id)
+          .transition(.asymmetric(insertion: .opacity, removal: .identity))
+      } else if s.reviewing {
+        PrivacyReview(s: s)
+          .transition(.asymmetric(insertion: .opacity, removal: .identity))
       } else {
-        libraryView
+        libraryView.transition(.opacity)
       }
     }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: inspecting)
+    .lumadoStage(welcome: s.items.isEmpty && !inspecting)
     .sheet(item: $s.captioning) { CaptionEditor(s: s, item: $0) }
   }
   private var libraryView: some View {
@@ -110,7 +104,6 @@ struct Workspace: View {
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: s.comparing)
     }
-    .lumadoStage(welcome: s.items.isEmpty)
     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: s.items.isEmpty)
     .overlay {
       if hovered {

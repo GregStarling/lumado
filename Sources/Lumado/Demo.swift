@@ -67,7 +67,7 @@ enum Fixture {
       window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       window.setContentSize(NSSize(width: width, height: height))
       host.frame = CGRect(x: 0, y: 0, width: width, height: height)
-      RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.28))
       host.layoutSubtreeIfNeeded()
       let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
       host.cacheDisplay(in: host.bounds, to: rep)
@@ -84,7 +84,7 @@ enum Fixture {
         styleMask: .borderless, backing: .buffered, defer: false)
       panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       panel.contentView = view
-      RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.28))
       view.layoutSubtreeIfNeeded()
       let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
       view.cacheDisplay(in: view.bounds, to: rep)
@@ -153,7 +153,10 @@ enum Fixture {
       if let image = comparison.image {
         try Raster.encode(image).write(to: url.appendingPathComponent("Comparison.png"))
       }
-      try panelShot(DeliveryView(s: s, export: comparison), "SendPair")
+      try panelShot(DeliveryView(s: s, export: comparison).lumadoStage(), "SendPair")
+      s.outgoing = comparison
+      try snap("ShareWindow", width: 820, height: 520)
+      s.outgoing = nil
       s.stacked = true
       try snap("Stacked", width: 820)
     }
@@ -175,8 +178,8 @@ enum Fixture {
       s.reviewing = true
       try snap("ReviewWindow", width: 820, height: 520)
       s.reviewing = false
-      try panelShot(PrivacyReview(s: s), "Privacy")
-      try panelShot(DeliveryView(s: s, export: try s.delivery(item)), "Share")
+      try panelShot(PrivacyReview(s: s).lumadoStage(), "Privacy")
+      try panelShot(DeliveryView(s: s, export: try s.delivery(item)).lumadoStage(), "Share")
     }
     try quick("MoreCaptures")
     recorder.options.microphone = true

@@ -169,7 +169,7 @@ struct DeliveryView: View {
     VStack(alignment: .leading, spacing: 14) {
       HStack {
         Text(export.earlier == nil ? "Share \(export.label)" : "Share Before & After").font(
-          .title2.bold())
+          .system(size: 23, weight: .semibold, design: .rounded))
         Spacer()
         Button("Done") { s.outgoing = nil }.keyboardShortcut(.cancelAction)
       }
@@ -180,7 +180,7 @@ struct DeliveryView: View {
           Text("Flattened PNG")
           Text("\(image.width) × \(image.height)").monospacedDigit()
           Text("No editable layers")
-        }.font(.caption).foregroundStyle(.secondary)
+        }.font(.callout).foregroundStyle(Color.mist)
         if let earlier = export.earlier {
           HStack(spacing: 16) {
             ForEach([earlier, export.item]) { item in
@@ -192,26 +192,26 @@ struct DeliveryView: View {
                 if s.selected != item.id { s.select(item) }
                 s.comparing = false
                 s.review()
-              }.buttonStyle(.link).foregroundStyle(Color.lumadoAccent)
+              }.buttonStyle(.plain).foregroundStyle(count > 0 ? Color.amber : Color.ice).frame(minHeight: 24)
             }
           }
-          Text("Check both versions. Spotlight only dims the background. Use Redact to hide details.").font(.caption).foregroundStyle(.secondary)
+          Text("Check both versions. Spotlight only dims the background. Use Redact to hide details.").font(.callout).foregroundStyle(Color.mist)
         } else {
           Button(s.reviewLabel) {
             s.outgoing = nil
             s.comparing = false
             s.review()
-          }.buttonStyle(.link).foregroundStyle(Color.lumadoAccent)
+          }.buttonStyle(.plain).foregroundStyle(s.findings.isEmpty ? Color.ice : Color.amber).frame(minHeight: 24)
         }
       } else if let file = export.file {
         if export.item.movie { MoviePlayer(url: file).frame(height: 240) }
         HStack(spacing: 8) {
           Label(export.item.title, systemImage: "doc")
-          Text(export.item.suffix.uppercased()).foregroundStyle(.secondary)
+          Text(export.item.suffix.uppercased()).foregroundStyle(Color.mist)
         }
-        Text("Shares the whole file, including its metadata.").foregroundStyle(.secondary)
+        Text("Shares the whole file, including its metadata.").foregroundStyle(Color.mist)
       }
-      if let issue { Text(issue).foregroundStyle(.red) }
+      if let issue { Text(issue).foregroundStyle(Color.amber) }
       Divider()
       HStack {
         if let image = export.image, let png {
@@ -220,6 +220,9 @@ struct DeliveryView: View {
           ) {
             Label("Share via Mac", systemImage: "square.and.arrow.up")
           }.buttonStyle(PrimaryAction())
+        } else if export.image != nil && issue == nil {
+          ProgressView().controlSize(.small).frame(width: 142, height: 32)
+            .accessibilityLabel("Preparing image")
         } else if let file = export.file {
           ShareLink(item: file) { Label("Share via Mac", systemImage: "square.and.arrow.up") }
             .buttonStyle(PrimaryAction())
@@ -245,8 +248,8 @@ struct DeliveryView: View {
         }
       }
       Text(export.linkSummary)
-        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }.padding(22).frame(width: 560).tint(.lumadoAccent)
+        .font(.callout).foregroundStyle(Color.mist).fixedSize(horizontal: false, vertical: true)
+    }.padding(22).frame(width: 620)
       .task {
         if let image = export.image {
           do { png = SharedPNG(data: try Raster.encode(image)) } catch {
