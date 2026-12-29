@@ -27,6 +27,17 @@ struct QuickCapture: View {
     query.isEmpty ? studio.items : studio.items.filter { $0.matches(query) }
   }
   private var recording: Bool { recorder.phase == .recording || recorder.phase == .paused }
+  private var captureHint: String {
+    switch recorder.phase {
+    case .recording: return "Choose Stop when you’re finished."
+    case .paused: return "Choose Show controls to resume."
+    default:
+      return access.state.screen
+        ? "Choose Screenshot, then drag to select an area."
+        : "Choose Screenshot to set up screen access."
+    }
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
@@ -88,8 +99,11 @@ struct QuickCapture: View {
       }.padding(.horizontal, 19).frame(height: 40)
       if recording {
         HStack {
-          Image(systemName: "record.circle.fill").foregroundStyle(Color.reviewInk)
-          Text(recorder.phase == .paused ? "Paused" : "Recording")
+          let paused = recorder.phase == .paused
+          Image(systemName: paused ? "pause.circle.fill" : "record.circle.fill")
+            .foregroundStyle(paused ? Color.secondaryInk : Color.reviewInk)
+            .accessibilityHidden(true)
+          Text(paused ? "Paused" : "Recording")
           Text(recorder.timerText).monospacedDigit()
           Spacer()
           Button("Show controls") { perform(.video) }.buttonStyle(QuietAction())
@@ -129,18 +143,16 @@ struct QuickCapture: View {
       if recent.isEmpty {
         VStack(spacing: 8) {
           if query.isEmpty {
-            LumadoMark(size: 164).padding(.bottom, 6)
+            LumadoMark(size: recording ? 128 : 156).padding(.bottom, 5)
           } else {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(Color.secondaryInk)
           }
           Text(query.isEmpty ? "Your captures will appear here" : "No matching captures")
-            .font(.system(size: 21, weight: .bold, design: .rounded))
+            .font(.system(size: 20, weight: .semibold, design: .rounded))
           if query.isEmpty {
-            Text(
-              access.state.screen
-                ? "Choose Screenshot, then drag to select an area."
-                : "Give Lumado screen access to start capturing."
-            ).foregroundStyle(Color.secondaryInk)
+            Text(captureHint).foregroundStyle(Color.secondaryInk)
+              .contentTransition(.opacity)
+              .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: captureHint)
             Button("Try a sample") {
               studio.addSample()
               perform(.library)
