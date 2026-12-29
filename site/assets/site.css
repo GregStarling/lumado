@@ -1211,16 +1211,23 @@ footer a {
   width: 27%;
 }
 .spec-table tbody th[scope='row'] {
-  width: 28%;
+  width: 25%;
   font-weight: 600;
+  font-size: 17px;
   padding-left: 0;
+  vertical-align: top;
 }
 .spec-table tbody td {
-  color: #2c3b52;
+  color: var(--muted);
   line-height: 1.55;
+  font-size: 16px;
+  text-wrap: pretty;
 }
 .spec-table tr > :nth-child(2) {
-  background: #f5f9ff;
+  background: white;
+}
+.spec-table tbody :is(th, td) {
+  padding-block: 20px;
 }
 .vs-hub,
 .more-vs,
@@ -1655,12 +1662,29 @@ footer a {
   .h2h-matrix .st small {
     font-size: 13px;
   }
-  .spec-table tbody th[scope='row'] {
-    width: 34%;
-    font-size: 14px;
+  .spec-table, .spec-table tbody, .spec-table tr {
+    display: block;
+  }
+  .spec-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .spec-table tbody tr {
+    padding: 20px 0;
+    border-top: 1px solid var(--rule);
+  }
+  .spec-table tbody th[scope='row'],
+  .spec-table tbody td {
+    padding: 0;
+    display: block;
+    border: 0;
+    width: auto;
   }
   .spec-table tbody td {
-    font-size: 14px;
+    margin-top: 6px;
   }
   .pillar-row {
     padding: 32px 0;

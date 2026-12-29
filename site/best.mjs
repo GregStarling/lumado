@@ -15,7 +15,7 @@ const pillars = [
     id: 'privacy-review',
     title: 'Check for private details',
     body:
-      'Run <b>Review privacy</b> on a screenshot. Lumado looks for email addresses, phone numbers, card numbers and IPv4 addresses on your Mac. Check the suggestions, select what to cover and apply <b>Redact</b>. Look for anything it missed before you share. Your original stays in the library.',
+      'Lumado scans screenshots on your Mac for possible email addresses, phone numbers, card numbers and IPv4 addresses. Open <b>Review privacy</b> to select the matches to redact. Check for anything it missed before you share. Your original stays in the library.',
     img: '/assets/privacy.webp',
     alt: 'Lumado local privacy review flagging an email address and phone number for opaque redaction',
   },
@@ -48,11 +48,11 @@ const pillars = [
 const specs = [
   ['Price and license', 'Free for personal and commercial use. The Mac app uses GPLv3 and the optional server uses AGPLv3.'],
   ['System requirements', 'Apple silicon and macOS 15 or later. Built with SwiftUI and AppKit.'],
-  ['Account and analytics', 'Capture, edit and search offline without an account or subscription. The app collects no analytics.'],
-  ['Capture modes', 'Select a region, window or display. Pin a capture above other windows. Scrolling stops at 24,000 pixels tall or 36 megapixels, whichever comes first.'],
+  ['Account and analytics', 'Capture, edit and search offline without an account or subscription. The Mac app collects no analytics.'],
+  ['Capture modes', 'Capture a region, a window or a display. Pin the image above other windows. The scrolling limit is 24,000 pixels tall or 36 megapixels, whichever comes first.'],
   ['Markup and privacy', '14 editor tools, including Select, Crop, Spotlight and Redact. Privacy suggestions need your review. Blur and pixelation can leave details readable.'],
-  ['Video and GIF', 'MP4 recording depends on available disk space. Lumado can try to recover an interrupted recording. Import or export SRT captions. On-device transcription requires a supported Mac running macOS 26 or later and a language model. GIFs are silent and limited to 60 seconds.'],
-  ['Optional link sharing', 'Use your own S3 or Cloudflare R2 storage for public links. Run the Lumado server with Docker and PostgreSQL for passwords, expiry dates, replacement uploads and timestamped comments.'],
+  ['Video and GIF', `Record an MP4 as disk space allows or a silent GIF up to 60 seconds. Lumado can <a href="${siteMeta.repo}/blob/v${siteMeta.version}/docs/recording.md">try to recover interrupted recordings</a>. Import or export SRT captions. Local transcription needs a supported Mac on macOS 26 or later and an installed model for the current language.`],
+  ['Optional link sharing', `Create public file links with your own S3 or Cloudflare R2 storage. <a href="${siteMeta.repo}/blob/v${siteMeta.version}/docs/sharing.md">Run the Lumado server</a> with Docker and PostgreSQL for private links, passwords, expiry dates, replacement uploads and timestamped comments.`],
 ]
 
 export function bestToolPage(header, download) {
@@ -86,7 +86,7 @@ export function bestToolPage(header, download) {
   <div class="section-head">
     <div>
       <h2 id="specs-title">Lumado at a glance</h2>
-      <p class="copy">Mac version ${siteMeta.version}. Read the source on <a href="${siteMeta.repo}">GitHub</a>.</p>
+      <p class="copy">Read the <a href="${siteMeta.repo}/tree/v${siteMeta.version}">source for Lumado ${siteMeta.version}</a> on GitHub.</p>
     </div>
     <a class="secondary" href="/compare">Compare six apps ${ic('next')}</a>
   </div>
