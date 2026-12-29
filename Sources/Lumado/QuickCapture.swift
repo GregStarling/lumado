@@ -16,7 +16,14 @@ struct QuickCapture: View {
   @ObservedObject var recorder: RecordingController
   @ObservedObject var access: MacAccess
   let perform: (Action) -> Void
-  @State private var query = ""
+  @State var query = ""
+  @State private var expanded = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private var welcome: Bool {
+    studio.items.isEmpty && !access.state.screen && !recorder.showsSetup && recorder.phase == .setup
+  }
+  private var accent: Color { welcome ? .sapphire : .ice }
+  private var secondary: Color { welcome ? Color(red: 0.24, green: 0.33, blue: 0.46) : .mist }
   @State private var dragOver = false
   private var recent: [Capture] {
     Array(studio.items.lazy.filter { $0.matches(query) }.prefix(30))
@@ -29,11 +36,11 @@ struct QuickCapture: View {
           Button(action: recorder.close) {
             Label("Quick Capture", systemImage: "chevron.left")
               .font(.system(size: 14, weight: .medium))
-          }.buttonStyle(.plain).foregroundStyle(Color.lumadoAccent)
+          }.buttonStyle(.plain).foregroundStyle(accent)
             .accessibilityLabel("Back to Quick Capture").keyboardShortcut(.cancelAction)
         } else {
-          LumadoMark(size: 22)
-          Text("Lumado").font(.system(size: 18, weight: .semibold))
+          LumadoMark(size: 25)
+          Text("Lumado").font(.system(size: 19, weight: .semibold, design: .rounded))
         }
         Spacer()
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
@@ -50,19 +57,21 @@ struct QuickCapture: View {
           Image(systemName: "ellipsis.circle").font(.system(size: 16)).frame(width: 24, height: 30)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
       }.padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 9)
-      HStack(spacing: 7) {
+      HStack(spacing: 3) {
         tool("Screenshot", "viewfinder", .screenshot, primary: !recorder.showsSetup)
         tool("Annotate", "pencil.tip", .annotate)
         tool("Record", "video", .video, primary: recorder.showsSetup && !recorder.options.gif)
         tool("GIF", "rectangle.stack", .gif, primary: recorder.showsSetup && recorder.options.gif)
-      }.padding(.horizontal, 14)
-      if recorder.showsSetup {
-        RecordPalette(model: recorder)
-      } else {
-        home
-      }
+      }.padding(5).actionDeck().padding(.horizontal, 14)
+      ZStack {
+        if recorder.showsSetup {
+          RecordPalette(model: recorder).transition(.opacity)
+        } else {
+          home.transition(.opacity)
+        }
+      }.animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: recorder.showsSetup)
     }.frame(width: 408, height: 510)
-      .background(Color(nsColor: .windowBackgroundColor)).tint(.lumadoAccent)
+      .lumadoStage(welcome: welcome)
   }
   private var home: some View {
     VStack(spacing: 0) {
@@ -76,10 +85,10 @@ struct QuickCapture: View {
         shortcut("5s Timer", "timer", .timedScreenshot)
           .help("Take a screenshot after a five-second countdown")
           .accessibilityLabel("Screenshot in 5 seconds")
-      }.padding(.horizontal, 21).padding(.vertical, 13)
+      }.padding(.horizontal, 19).frame(height: 40)
       if recording {
         HStack {
-          Image(systemName: "record.circle.fill").foregroundStyle(.red)
+          Image(systemName: "record.circle.fill").foregroundStyle(Color.amber)
           Text(recorder.phase == .paused ? "Paused" : "Recording")
           Text(recorder.timerText).monospacedDigit()
           Spacer()
@@ -87,7 +96,7 @@ struct QuickCapture: View {
           Button("Stop") { perform(.stop) }
         }.padding(.horizontal, 16).padding(.bottom, 10)
       }
-      Divider()
+      Divider().padding(.horizontal, 18)
       if !studio.items.isEmpty {
         HStack(spacing: 8) {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -102,32 +111,40 @@ struct QuickCapture: View {
           }
         }.padding(.horizontal, 10).frame(height: 30)
           .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-          .padding(.horizontal, 15).padding(.top, 13)
+          .padding(.horizontal, 15).padding(.top, 10)
         HStack {
           Text(query.isEmpty ? "Recent captures" : "Search results").font(.headline)
           Spacer()
-          Button("Open library") { perform(.library) }.buttonStyle(.link).foregroundStyle(
-            Color.lumadoAccent)
-        }.padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 6)
+          if recent.count > 4 {
+            Button(expanded ? "Show less" : "+\(recent.count - 4) more") {
+              expanded.toggle()
+            }.buttonStyle(.plain).foregroundStyle(accent)
+          }
+          Button("Open library") { perform(.library) }.buttonStyle(.plain).foregroundStyle(
+            accent)
+        }.padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 3)
       }
       if recent.isEmpty {
         VStack(spacing: 8) {
-          Image(systemName: query.isEmpty ? "photo.on.rectangle" : "magnifyingglass")
-            .font(.system(size: 29, weight: .light)).foregroundStyle(.secondary)
-          Text(query.isEmpty ? "Your captures will appear here" : "No matching captures").font(
-            .headline)
           if query.isEmpty {
-            Text("Choose Screenshot, then drag over an area.").foregroundStyle(.secondary)
+            Photographer(size: 117).padding(.bottom, 4)
+          } else {
+            Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(secondary)
+          }
+          Text(query.isEmpty ? "Take your first screenshot" : "No matching captures")
+            .font(.system(size: 20, weight: .semibold, design: .rounded))
+          if query.isEmpty {
+            Text("Choose Screenshot, then drag over an area.").foregroundStyle(secondary)
             Button("Try a sample") {
               studio.addSample()
               perform(.library)
-            }.buttonStyle(.link).foregroundStyle(Color.lumadoAccent)
+            }.buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 24)
           }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         ScrollView {
           LazyVStack(spacing: 2) {
-            ForEach(recent) { item in
+            ForEach(recent.prefix(expanded ? recent.count : 4)) { item in
               RecentRow(studio: studio, item: item, perform: perform)
             }
           }.padding(.horizontal, 9)
@@ -149,7 +166,7 @@ struct QuickCapture: View {
               perform(.setup)
             } label: {
               Label("Set up screen access", systemImage: "display")
-                .foregroundStyle(Color.lumadoAccent).fontWeight(.medium)
+                .foregroundStyle(accent).fontWeight(.medium)
             }.buttonStyle(.plain).accessibilityLabel("Set up screen access")
           }
         } else {
@@ -164,6 +181,7 @@ struct QuickCapture: View {
             false)
         }
       }
+      .onChange(of: query) { expanded = false }
       .onDrop(of: [.fileURL], isTargeted: $dragOver) { providers in
         for provider in providers {
           _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -181,38 +199,41 @@ struct QuickCapture: View {
     } label: {
       VStack(spacing: 7) {
         Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 23)
-          .foregroundStyle(primary ? Color.white : Color.lumadoAccent)
+          .foregroundStyle(primary && !recorder.showsSetup ? Color.white : accent)
         Text(name).font(.system(size: 12, weight: .semibold))
       }
-      .frame(maxWidth: .infinity).frame(height: 68)
-      .foregroundStyle(primary ? Color.white : Color.primary)
+      .frame(maxWidth: .infinity).frame(height: 60)
+      .foregroundStyle(primary ? (recorder.showsSetup ? accent : Color.white) : Color.primary)
       .contentShape(Rectangle())
-    }.buttonStyle(QuickToolStyle(primary: primary)).accessibilityLabel(name)
+    }.buttonStyle(QuickToolStyle(primary: primary && !recorder.showsSetup, selected: primary && recorder.showsSetup, accent: accent)).accessibilityLabel(name)
       .accessibilityAddTraits(recorder.showsSetup && primary ? .isSelected : [])
   }
   private func shortcut(_ name: String, _ symbol: String, _ action: Action) -> some View {
     Button {
       perform(action)
     } label: {
-      Label(name, systemImage: symbol).font(.system(size: 12, weight: .medium)).contentShape(
-        Rectangle())
+      Label(name, systemImage: symbol).font(.system(size: 12, weight: .medium))
+        .frame(minHeight: 26).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(name)
   }
 }
 
 private struct QuickToolStyle: ButtonStyle {
   let primary: Bool
+  let selected: Bool
+  let accent: Color
   @State private var hovering = false
   func makeBody(configuration: Configuration) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
     configuration.label
-      .background(
-        primary ? Color.lumado : Color(nsColor: .controlBackgroundColor),
-        in: RoundedRectangle(cornerRadius: 11)
-      )
-      .overlay(
-        RoundedRectangle(cornerRadius: 11).stroke(
-          hovering ? Color.lumadoAccent : Color.primary.opacity(0.09))
-      )
+      .background {
+        if primary {
+          shape.fill(Color.sapphire.gradient)
+            .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
+        } else if selected || hovering {
+          shape.fill(accent.opacity(selected ? 0.15 : 0.08))
+        }
+      }
       .brightness(configuration.isPressed ? -0.10 : (hovering && primary ? 0.05 : 0))
       .onHover { hovering = $0 }
   }
@@ -246,7 +267,7 @@ private struct RecentRow: View {
               Text(item.created, format: .dateTime.month(.abbreviated).day().hour().minute())
               Text(item.suffix.uppercased())
               Text("v\(item.version)")
-            }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }.font(.system(size: 11)).foregroundStyle(Color.mist).lineLimit(1)
           }
           Spacer(minLength: 0)
         }.contentShape(Rectangle())
@@ -265,12 +286,12 @@ private struct RecentRow: View {
         if item.region != nil { Button("Recapture region") { perform(.recapture(item)) } }
         if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
       } label: {
-        Image(systemName: "ellipsis").frame(width: 20, height: 26)
+        Image(systemName: "ellipsis").frame(width: 24, height: 26)
       }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
         "More actions for \(item.display)")
-    }.padding(.horizontal, 9).frame(height: 54)
+    }.padding(.horizontal, 9).frame(height: 53)
       .background(
-        hovering ? Color.lumadoAccent.opacity(0.09) : Color.clear,
+        hovering ? Color.ice.opacity(0.09) : Color.clear,
         in: RoundedRectangle(cornerRadius: 8)
       )
       .onHover { hovering = $0 }

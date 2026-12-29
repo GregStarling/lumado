@@ -76,9 +76,9 @@ enum Fixture {
     }
     let recorder = RecordingController(directory: temp) { _ in }
     let access = MacAccess(read: { AccessState() })
-    func quick(_ name: String, dark: Bool = false) throws {
+    func quick(_ name: String, dark: Bool = false, query: String = "") throws {
       let view = NSHostingView(
-        rootView: QuickCapture(studio: s, recorder: recorder, access: access, perform: { _ in }))
+        rootView: QuickCapture(studio: s, recorder: recorder, access: access, perform: { _ in }, query: query))
       let panel = NSWindow(
         contentRect: CGRect(x: 0, y: 0, width: 408, height: 510),
         styleMask: .borderless, backing: .buffered, defer: false)
@@ -128,6 +128,7 @@ enum Fixture {
       ]))
     try quick("QuickCapture")
     try quick("QuickDark", dark: true)
+    try quick("NoResults", query: "unmatched query")
     try snap("Editor")
     try snap("Compact", width: 820, dark: true)
     s.comparing = true

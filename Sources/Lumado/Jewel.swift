@@ -1,0 +1,73 @@
+import SwiftUI
+
+extension Color {
+  static let sapphire = Color(red: 0.125, green: 0.335, blue: 0.846)
+  static let ice = Color(red: 0.52, green: 0.82, blue: 1)
+  static let amber = Color(red: 1, green: 0.77, blue: 0.46)
+  static let mist = Color(red: 0.71, green: 0.78, blue: 0.88)
+}
+
+/// One backdrop behind the content. Only the empty first-run screen uses daylight.
+private struct Stage: ViewModifier {
+  let welcome: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  func body(content: Content) -> some View {
+    content
+      .tint(welcome ? .sapphire : .ice)
+      .monospacedDigit()
+      .background {
+        LinearGradient(
+          colors: [Color(red: 0.07, green: 0.14, blue: 0.26),
+                   Color(red: 0.031, green: 0.061, blue: 0.133)],
+          startPoint: .top, endPoint: .bottom)
+          .overlay {
+            EllipticalGradient(colors: [.blue.opacity(0.19), .clear],
+                               center: UnitPoint(x: 0.09, y: 0), endRadiusFraction: 0.89)
+          }
+          .overlay {
+            if welcome {
+              LinearGradient(colors: [Color(red: 0.87, green: 0.94, blue: 1),
+                                      Color(red: 0.98, green: 0.99, blue: 1)],
+                             startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+          }
+          .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: welcome)
+          .ignoresSafeArea()
+      }
+      .environment(\.colorScheme, welcome ? .light : .dark)
+  }
+}
+
+extension View {
+  func lumadoStage(welcome: Bool = false) -> some View {
+    modifier(Stage(welcome: welcome))
+  }
+
+  func actionDeck() -> some View {
+    let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+    return background {
+      shape.fill(.white.opacity(0.075))
+        .overlay(shape.strokeBorder(.primary.opacity(0.13), lineWidth: 0.75))
+    }
+  }
+}
+
+struct Photographer: View {
+  private static let image: NSImage? = {
+    let file = Bundle.main.url(forResource: "Photographer", withExtension: "png")
+      ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("Resources/Photographer.png")
+    return NSImage(contentsOf: file)
+  }()
+  let size: CGFloat
+  var body: some View {
+    if let image = Self.image {
+      Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+        .frame(width: size, height: size)
+        .shadow(color: .black.opacity(0.15), radius: size * 0.055, y: size * 0.05)
+        .accessibilityHidden(true)
+    } else {
+      LumadoMark(size: size)
+    }
+  }
+}
