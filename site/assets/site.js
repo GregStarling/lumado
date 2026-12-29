@@ -148,7 +148,10 @@ if (captures.length && typeof HTMLDialogElement !== 'undefined') {
     if (event.target === pan) viewer.close()
     else setZoom(!pan.classList.contains('large'), ...pointInImage(event, event.target))
   }
-  viewer.addEventListener('close', () => pan.replaceChildren())
+  // The close event can arrive after the next screenshot has already opened.
+  viewer.addEventListener('close', () => {
+    if (!viewer.open) pan.replaceChildren()
+  })
   for (const link of captures) {
     link.setAttribute('aria-haspopup', 'dialog')
     link.addEventListener('click', (event) => {

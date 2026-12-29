@@ -7,6 +7,7 @@ import { readFileSync, existsSync, statSync } from 'node:fs'
 import { resolve, extname } from 'node:path'
 import { once } from 'node:events'
 import { siteMeta } from './data.mjs'
+import { captureURL } from './screenshots/images.mjs'
 const require = createRequire(new URL('../server/package.json', import.meta.url))
 const { chromium } = require('playwright'),
   axe = require('axe-core')
@@ -86,7 +87,20 @@ async function audit(page, width, expectedPath) {
     const ldNodes = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) =>
       JSON.parse(s.textContent),
     )
+    const graph = ldNodes.flatMap((data) => data['@graph'] || [])
+    const faq = graph.find((item) => item['@type'] === 'FAQPage')
+    const app = graph.find((item) => item['@type'] === 'SoftwareApplication')
     return {
+      faq: faq?.mainEntity.map((item) => [item.name, item.acceptedAnswer.text]),
+      displayed: [...document.querySelectorAll('.help details')].map((el) => [
+        el.querySelector('summary').textContent,
+        el.querySelector('p').textContent,
+      ]),
+      version: app?.softwareVersion,
+      captures: [...document.querySelectorAll('.open-capture')].map((link) => {
+        const img = link.querySelector('img')
+        return [img.getAttribute('src'), link.getAttribute('href')]
+      }),
       width: document.documentElement.scrollWidth,
       primary: document.querySelectorAll('.download').length,
       canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || null,
@@ -107,6 +121,18 @@ async function audit(page, width, expectedPath) {
     `Unexpected canonical on ${expectedPath}`,
   )
   assert.ok(checks.ldCount >= 1, `Missing JSON-LD on ${expectedPath}`)
+  assert.equal(checks.version, version)
+  assert.ok(checks.displayed.length > 0)
+  assert.deepEqual(
+    checks.faq,
+    checks.displayed,
+    `FAQ schema differs from answers on ${expectedPath}`,
+  )
+  for (const [src, href] of checks.captures) {
+    const name = src.match(/^\/assets\/([a-z]+)\.webp/)?.[1]
+    assert.equal(src, captureURL(name))
+    assert.equal(href, src)
+  }
   assert.deepEqual(checks.failures, [], `axe violations on ${expectedPath} at ${width}px`)
   assert.equal(await page.locator('.download').getAttribute('href'), dmg)
   for (const url of [release, dmg + '.sha256']) {
@@ -117,6 +143,41 @@ async function audit(page, width, expectedPath) {
       assert.equal(await page.locator(`#updates a[href="${url}"]`).count(), 1)
     }
   }
+}
+
+async function checkViewer(page) {
+  const link = page.locator('.example.active .open-capture')
+  await link.focus()
+  await page.keyboard.press('Enter')
+  const viewer = page.locator('.viewer[open]')
+  await viewer.locator('img').evaluate((image) => image.decode())
+  assert.equal(await viewer.locator('img').getAttribute('src'), await link.getAttribute('href'))
+  const zoom = viewer.locator('.viewer-bar > button')
+  const before = await zoom.innerText()
+  await zoom.click()
+  assert.equal(await zoom.innerText(), before === 'Zoom in' ? 'Fit image' : 'Zoom in')
+  assert.deepEqual(
+    await page.evaluate(async () => (await window.axe.run()).violations.map((v) => v.id)),
+    [],
+  )
+  await page.keyboard.press('Escape')
+  await viewer.waitFor({ state: 'hidden' })
+  assert.ok(await link.evaluate((el) => document.activeElement === el))
+
+  // Close and immediately reopen. A delayed close event must not clear the new image.
+  await page.evaluate(() => {
+    const open = () => document.querySelector('.example.active .open-capture').click()
+    open()
+    document.querySelector('.viewer').close()
+    document.getElementById('next').click()
+    open()
+  })
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.equal(await viewer.locator('img').getAttribute('src'), captureURL('chart'))
+  await viewer.getByRole('button', { name: 'Close' }).click()
+  await page.locator('#prev').click()
 }
 
 const allRoutes = [
@@ -151,6 +212,13 @@ try {
       await page.locator('#next').click()
     }
     assert.equal(positions.size, 1)
+    assert.equal(await page.locator('.example:not([inert])').count(), 1)
+    await page.locator('#next').focus()
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await page.locator('.step').textContent(), '6 / 6')
+    await page.keyboard.press('ArrowRight')
+    assert.match(await page.locator('.controls [role="status"]').textContent(), /coding agents/)
+    if (width === 390 || width === 1360) await checkViewer(page)
     for (const link of await page.locator('.choices a').all()) {
       await link.click()
       const href = await link.getAttribute('href')
@@ -219,6 +287,12 @@ try {
   await p.locator('#prev').click()
   assert.equal(await p.locator('.inner .active').innerText(), 'coding agents')
 
+  await p.locator('#toggle').click()
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await p.clock.runFor(8100)
+  assert.equal(await p.locator('#toggle').getAttribute('aria-label'), 'Play examples')
+  assert.equal(await p.locator('.inner .active').innerText(), 'coding agents')
+
   await p.goto(base + '/compare')
   await p.locator('.vs-hub a[href="/compare/zight"]').click()
   await p.waitForURL(base + '/compare/zight')
@@ -240,12 +314,18 @@ try {
 
   assert.equal((await p.goto(base + '/missing-page-test')).status(), 404)
   assert.equal(await p.locator('h1').innerText(), 'Page not found')
+  assert.deepEqual(
+    await p.evaluate(async () => (await window.axe.run()).violations.map((v) => v.id)),
+    [],
+  )
   assert.equal(await p.locator('meta[name="robots"]').getAttribute('content'), 'noindex')
   assert.equal(await p.locator('.download').getAttribute('href'), dmg)
   await p.locator('main a[href="/#help"]').click()
   await p.waitForURL(base + '/#help')
   assert.deepEqual(errors, [])
-  console.log('Passed automatic rotation, pause, manual navigation, SEO/AEO endpoints, 404 and console checks')
+  console.log(
+    'Passed automatic rotation, pause, manual navigation, SEO/AEO endpoints, 404 and console checks',
+  )
 } finally {
   await browser.close()
   if (!prod) server.close()
