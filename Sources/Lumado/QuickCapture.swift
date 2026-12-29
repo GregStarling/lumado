@@ -99,7 +99,7 @@ struct QuickCapture: View {
       Divider().padding(.horizontal, 18)
       if !studio.items.isEmpty {
         HStack(spacing: 8) {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+          Image(systemName: "magnifyingglass").foregroundStyle(Color.secondaryInk)
           TextField("Search captures", text: $query)
             .textFieldStyle(.plain).focused($searching).accessibilityLabel("Search captures")
           if !query.isEmpty {
@@ -111,10 +111,7 @@ struct QuickCapture: View {
             }.buttonStyle(.plain).accessibilityLabel("Clear search")
           }
         }.padding(.horizontal, 10).frame(height: 30)
-          .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-          .overlay {
-            if searching { RoundedRectangle(cornerRadius: 8).stroke(Color.sapphire, lineWidth: 1.5) }
-          }
+          .searchSurface(focused: searching)
           .padding(.horizontal, 18).padding(.top, 11)
         HStack {
           Text(query.isEmpty ? "Recent captures" : "Search results").font(

@@ -199,7 +199,7 @@ struct Workspace: View {
       }.buttonStyle(.plain).frame(height: 26).foregroundStyle(Color.sapphire)
       if !s.items.isEmpty {
         HStack {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+          Image(systemName: "magnifyingglass").foregroundStyle(Color.secondaryInk)
           TextField("Search captures", text: $s.query).textFieldStyle(.plain).focused($search)
             .accessibilityLabel("Search captures")
           if !s.query.isEmpty {
@@ -209,10 +209,7 @@ struct Workspace: View {
               Image(systemName: "xmark.circle.fill").frame(width: 24, height: 24)
             }.buttonStyle(.plain).accessibilityLabel("Clear search")
           }
-        }.padding(8).background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-          .overlay {
-            if search { RoundedRectangle(cornerRadius: 8).stroke(Color.actionBlue, lineWidth: 1.5) }
-          }
+        }.padding(8).searchSurface(focused: search)
         HStack {
           Text("Library").font(.system(size: 15, weight: .semibold))
           Spacer()

@@ -28,15 +28,27 @@ extension View {
       .environment(\.colorScheme, .light)
   }
 
+  func searchSurface(focused: Bool) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+    return background(.white.opacity(0.75), in: shape)
+      .overlay {
+        shape.strokeBorder(
+          focused ? Color.sapphire : Color.actionBlue.opacity(0.22),
+          lineWidth: focused ? 1.5 : 0.75
+        ).allowsHitTesting(false)
+      }
+  }
+
   func actionDeck() -> some View {
     let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
     return background {
       shape.fill(
         LinearGradient(
-          colors: [.white.opacity(0.115), .white.opacity(0.048)],
+          colors: [.white.opacity(0.79), .white.opacity(0.42)],
           startPoint: .top, endPoint: .bottom)
       )
-      .overlay(shape.strokeBorder(.primary.opacity(0.13), lineWidth: 0.75))
+      .overlay(shape.strokeBorder(Color.actionBlue.opacity(0.14), lineWidth: 0.75))
+      .shadow(color: Color.actionBlue.opacity(0.075), radius: 6, y: 3)
     }
   }
 }
