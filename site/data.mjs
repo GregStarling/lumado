@@ -522,7 +522,6 @@ export const competitors = [
   {
     slug: 'cleanshot-x',
     name: 'CleanShot X',
-    shortDesc: 'Polished paid Mac utility with CleanShot Cloud, decorative backgrounds, and desktop hiding.',
     title: 'Lumado vs. CleanShot X for Mac | Pricing and features',
     shortDesc: 'Mac screenshots with presentation backgrounds and hosted links.',
     summary:
@@ -530,18 +529,18 @@ export const competitors = [
     pricingSummary:
       'Basic includes a year of updates and 1 GB of storage. Renew updates for $19 a year. Pro costs $10 per person per month billed annually.',
     lumadoWins: [
-      'Free ($0) and open source (GPLv3 Mac app, AGPLv3 self-hosted server) with no annual update renewal fee.',
-      'Automatic on-device Privacy Review scans screenshots for emails, phone numbers, card numbers, and IPv4 addresses and redacts them with solid opaque blocks in one step.',
-      'Built-in Recapture + Side-by-Side (or Stacked) Before & After export lets you verify a UI fix in one labeled image — ideal for coding agents and design reviews.',
-      'On-device captions on supported macOS 26 Macs plus an SRT subtitle editor and burned-in MP4 captions.',
-      'Own your hosting with direct BYO S3 / Cloudflare R2 uploads or a self-hosted Docker server with passwords, expiry, and timestamped comments.',
+      'Capture and record offline without an account, a subscription or an update fee. The Mac app is open source.',
+      'Review suggested matches for private details on your Mac. Choose which ones to cover with solid blocks.',
+      'Recapture the same region after a change. Copy both versions into one labeled image.',
+      'Edit SRT subtitles or burn captions into an MP4. Local transcription needs a supported Mac on macOS 26 or later and an installed language model.',
+      'Upload public files to S3 or R2, or run the Lumado server for passwords, expiry dates and comments.',
     ],
     rivalWins: [
-      'CleanShot Cloud gives you instant hosted share links right out of the box (1 GB on Basic, unlimited on Pro) without running a server or configuring S3.',
-      'Background Tool wraps screenshots in gradient wallpapers, rounded corners, and padding for social posts and changelogs.',
-      'Automatically hides messy desktop icons during capture and supports Intel Macs as well as Apple silicon.',
-      'Mature Studio Mode video editor with keypress visualization and 4K recording polish, plus Setapp availability.',
-      'CleanShot Pro adds custom domains, branding, and centralized team access management.',
+      'Share links through CleanShot Cloud. Basic includes 1 GB of storage. Pro includes unlimited storage.',
+      'Frame a screenshot with a background, padding and rounded corners.',
+      'Hide desktop icons during capture. CleanShot X also supports Intel Macs.',
+      'Show keystrokes during recording and edit video in Studio mode. CleanShot Cloud supports 4K video. The app is also available through Setapp.',
+      'Use Pro for custom domains, branding and team management.',
     ],
     faqs: [
       {
@@ -565,7 +564,6 @@ export const competitors = [
   {
     slug: 'shottr',
     name: 'Shottr',
-    shortDesc: 'Ultra-fast Mac screenshot and pixel-measurement tool — no video or GIF recording.',
     title: 'Lumado vs. Shottr for Mac | Pricing and features',
     shortDesc: 'Measure pixels and sample colors on a Mac.',
     summary:
@@ -573,18 +571,18 @@ export const competitors = [
     pricingSummary:
       'Basic includes commercial use. The optional Friends Club license costs $30.',
     lumadoWins: [
-      'Full MP4 screen recording (system audio, mic, circular camera bubble, click zoom, cursor halo, trimming, and crash recovery) and animated GIF recording — Shottr is stills only.',
-      'Free for both personal and commercial work with zero license nag dialogs and open-source GPLv3 / AGPLv3 code.',
-      'Automatic on-device Privacy Review finds emails, phone numbers, Luhn-valid card numbers, and IPv4 addresses for one-click solid redaction.',
-      'Built-in Recapture + Before/After side-by-side comparison export makes verifying UI fixes fast.',
-      'Optional self-hosted Docker server adds password-protected links, expiry, revision replacement on the same URL, and threaded comments.',
+      'Record an MP4 with a microphone, system audio, a camera bubble and click zoom. Record a silent GIF up to 60 seconds.',
+      'Use the same free Mac app for personal and commercial work without license reminders.',
+      'Review suggestions for email addresses, phone numbers, card numbers and IPv4 addresses. Choose the details to redact.',
+      'Recapture the same region and export a labeled comparison of the two versions.',
+      'Host links with passwords, expiry dates and comments on your own server.',
     ],
     rivalWins: [
-      'Dedicated pixel measurement ruler and live screen color eyedropper (press Tab to copy color codes) — ideal for UI designers and front-end pixel auditing.',
-      'Decorative window backgrounds with rounded corners and gradient padding.',
-      'Includes optional Shottr Cloud hosting alongside BYO S3/R2.',
-      'Runs on both Intel and Apple silicon Macs with an ultra-small memory footprint.',
-      'Automatic scrolling capture option in addition to manual stitching, plus built-in QR code reading.',
+      'Measure spacing with a pixel ruler or copy a color value with the eyedropper.',
+      'Put a screenshot on a gradient background with shadows and rounded corners.',
+      'Choose Shottr’s public upload service or your own S3-compatible storage.',
+      'Capture screenshots on Intel Macs as well as Apple silicon.',
+      'Use automatic scrolling capture or stitch images manually. Read a QR code from the screen.',
     ],
     faqs: [
       {
@@ -608,7 +606,6 @@ export const competitors = [
   {
     slug: 'snagit',
     name: 'Snagit',
-    shortDesc: 'Cross-platform Mac and Windows documentation suite with SOP templates ($39/yr).',
     title: 'Lumado vs. Snagit for Mac | Pricing and features',
     shortDesc: 'Screenshots and step-by-step guides for Mac and Windows.',
     summary:
@@ -616,18 +613,18 @@ export const competitors = [
     pricingSummary:
       'Individual requires a TechSmith account. Business costs $48 per user per year and supports license reassignment.',
     lumadoWins: [
-      'Costs $0 instead of a recurring $39–$48/year subscription — saving $195 over five years per user.',
-      'Works 100% offline with zero account creation or 90-day online license re-validation.',
-      'Native Apple silicon Swift app built directly on ScreenCaptureKit — fast to launch from the menu bar or Dock.',
-      'Built-in Recapture + Side-by-Side Before & After comparison export and Spotlight callout tool.',
-      'Open-source code (GPLv3 / AGPLv3) with BYO S3/R2 and self-hosted server options for private links and timestamped comments.',
+      'Use all local tools without an annual fee. At the current Individual price, five years of Snagit would cost $195 before tax.',
+      'Take screenshots and record offline without signing in to an account.',
+      'Record a region or display using ScreenCaptureKit on your Mac. Trim a copy and keep the original.',
+      'Use Spotlight to mark a detail. Recapture a region and copy a labeled before-and-after image.',
+      'Inspect the open-source app and server. For links, use S3, Cloudflare R2 or a server you run.',
     ],
     rivalWins: [
-      'Full cross-platform support on both Windows and macOS (including Intel Macs), plus TechSmith Fuse mobile imports.',
-      'Step Capture automatically turns multi-click workflows into formatted step-by-step documentation guides.',
-      'Rich template library, Simplify UI graphics tool, stamps, and deep Camtasia ecosystem integration.',
-      'Automatic scrolling capture across long pages and wide spreadsheets.',
-      'Enterprise Business licensing with transferable software keys, SSO/IT deployment, and Screencast hosting.',
+      'Use Snagit on Windows and Mac. TechSmith no longer updates its Fuse mobile import app, so compatibility varies.',
+      'Use Step Capture to turn a series of clicks into instructions with screenshots.',
+      'Make guides with templates, stamps and simplified graphics. Continue editing video in Camtasia.',
+      'Capture long pages and wide spreadsheets with scrolling capture.',
+      'Manage license assignments on a Business plan. Share work through Screencast.',
     ],
     faqs: [
       {
@@ -651,7 +648,6 @@ export const competitors = [
   {
     slug: 'zight',
     name: 'Zight',
-    shortDesc: 'Cloud-first Mac, Windows, and Chrome visual sharing with paid AI and redaction ($119.40/yr).',
     title: 'Lumado vs. Zight for Mac | Pricing and features',
     shortDesc: 'Hosted screenshots and video links with a free sharing plan.',
     summary:
@@ -659,18 +655,18 @@ export const competitors = [
     pricingSummary:
       'Create includes screenshot redaction at $9.95 a month billed yearly. Collaborate is $144 a year per person.',
     lumadoWins: [
-      'Free ($0) with no 5-minute video cap, no 720p ceiling, and no $119.40/year subscription.',
-      'Automatic on-device screenshot Privacy Review and solid opaque redaction are included free — Zight gates built-in redaction behind paid tiers.',
-      'Local-first by default: captures never leave your Mac unless you paste, save, or configure your own S3/R2 bucket or self-hosted Docker server.',
-      'On-device OCR text extraction and searchable local capture history.',
-      'Built-in Recapture + Side-by-Side Before & After comparison export for code reviews, QA, and coding agents.',
+      'Record local MP4s beyond five minutes, subject to disk space. Resolution depends on the capture area and encoder. GIFs run up to a minute.',
+      'Apply solid redactions to a screenshot for free. Review suggested matches and cover anything the scan missed.',
+      'Keep originals and editable marks on your Mac. You control the storage or server for optional links.',
+      'Search past screenshots by text recognized on your Mac.',
+      'Recapture a region after a fix and show both versions together.',
     ],
     rivalWins: [
-      'Zero-setup hosted share links generated instantly on capture — even on the free Share plan.',
-      'Works across macOS, Windows, Chrome (extension), iOS, and Android.',
-      'Zight AI automatically creates transcripts, summaries, and step-by-step SOP guides from recordings.',
-      'Includes video redaction (Protect), client Request Links (let customers send you recordings without an account), and automated Playbooks.',
-      'Enterprise Scale tier offers SAML SSO, centralized team workspaces, and HIPAA compliance with a signed BAA.',
+      'Share hosted links even on the free Share plan. No storage setup is required.',
+      'Use Mac, Windows, Chrome, iOS or Android.',
+      'Generate transcripts, summaries and guides from recordings on eligible plans.',
+      'Request a recording from a customer. Paid options include video redaction and automated guides.',
+      'Use Scale for SAML single sign-on and group permissions. Contact Zight about a business associate agreement for health data.',
     ],
     faqs: [
       {
@@ -694,7 +690,6 @@ export const competitors = [
   {
     slug: 'loom',
     name: 'Loom',
-    shortDesc: 'Cloud async video messaging platform with AI transcripts, chapters, and filler removal ($180/yr).',
     title: 'Lumado vs. Loom for Mac | Pricing and features',
     shortDesc: 'Video messages with hosted playback and viewer reactions.',
     summary:
@@ -702,18 +697,18 @@ export const competitors = [
     pricingSummary:
       'Business costs $15 per month billed yearly or $18 monthly. Business + AI costs $20 a month billed yearly ($240 a year).',
     lumadoWins: [
-      'Saves $180–$240/year per user — unlimited MP4 length and full native display resolution locally at $0.',
-      'Built as a full screenshot and markup studio: scrolling screenshots, Spotlight, numbered steps, on-device OCR, solid opaque redaction, automatic PII detection, and before-and-after recapture comparison.',
-      'Native animated GIF recording (up to 60 seconds with two-pass palette quality) and local click-zoom presentation effects.',
-      'Local-first privacy: recordings stay as standard MP4 files on your Mac (with crash recovery) instead of uploading straight to a SaaS cloud.',
-      'Optional self-hosted Lumado server gives your team private links, password gates, expiry, and timestamped video comments on your own infrastructure.',
+      'Record an MP4 without a plan limit on length or number of recordings. Disk space and the selected area affect what you can capture.',
+      'Capture long pages, point to a detail with Spotlight and redact selected text on stills. Recapture a region to check a change.',
+      'Make a silent GIF up to 60 seconds with a choice of frame rate and width.',
+      'Keep MP4 files on your Mac, trim a copy and edit captions. On supported Macs with macOS 26 or later and an installed language model, transcribe locally.',
+      'Run your own server for private or password-protected links, expiry dates and timestamped comments.',
     ],
     rivalWins: [
-      'Instant cloud streaming links the moment you stop recording — viewers watch in any browser without downloading files or self-hosting a server.',
-      'Loom AI (Business + AI) automatically writes titles, summaries, and chapters, strips "ums" and silences, edits video by editing transcript text, and creates Jira tasks/docs.',
-      'Full cross-platform support: macOS, Windows, Chrome extension, iOS, and Android.',
-      'Automatic cloud speech transcription in 50+ languages right out of the box (even on Starter).',
-      'Built-in viewer engagement (emoji reactions, CTAs, Atlassian/Slack/Jira integrations) and Enterprise SSO/SCIM.',
+      'Send a playback link that opens in a browser. Loom hosts and streams the video.',
+      'Use Business + AI for titles, summaries, chapters, transcript editing and filler word removal. Turn a walkthrough into Jira work items.',
+      'Record on Mac, Windows, Chrome, iOS or Android.',
+      'Get automatic transcripts and captions in supported languages, including on Starter.',
+      'Collect emoji reactions and comments. Connect to Slack or Jira. Enterprise adds single sign-on and user provisioning.',
     ],
     faqs: [
       {

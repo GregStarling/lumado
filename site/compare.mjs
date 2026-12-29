@@ -245,11 +245,11 @@ export function headToHead(comp, header, download) {
 <section class="split-pros" aria-labelledby="pros-title">
   <h2 id="pros-title" class="sr">Strengths of each app</h2>
   <div class="pro-col pro-lumado">
-    <h3>Where Lumado wins</h3>
+    <h3>Reasons to choose Lumado</h3>
     <ul>${comp.lumadoWins.map((item) => `<li>${item}</li>`).join('')}</ul>
   </div>
   <div class="pro-col pro-rival">
-    <h3>Where ${comp.name} is better</h3>
+    <h3>Reasons to choose ${comp.name}</h3>
     <ul>${comp.rivalWins.map((item) => `<li>${item}</li>`).join('')}</ul>
   </div>
 </section>
