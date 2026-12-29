@@ -205,7 +205,7 @@ export function headToHead(comp, header, download) {
   <div class="snap-card snap-lumado">
     <h2>Lumado <span>${lumadoApp.plan}</span></h2>
     <div class="snap-price"><strong>${lumadoApp.price}</strong><span>${lumadoApp.period}</span></div>
-    <p>All local tools are free for personal and commercial use. If you create links, your own storage or server may cost extra.</p>
+    <p>Free for personal and commercial use. Your storage provider may charge for hosting links.</p>
     <a class="source" href="${siteMeta.repo}#editing-a-capture">Lumado features ${ic('next')}</a>
   </div>
   <div class="snap-card">

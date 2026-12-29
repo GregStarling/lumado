@@ -1289,66 +1289,68 @@ footer a {
 .snap-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  margin-bottom: 16px;
+  gap: 5%;
 }
 .snap-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  background: #f8fafd;
-  border-radius: 20px;
-  padding: 28px 30px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  grid-template-rows: auto auto auto 1fr;
+  border-top: 2px solid var(--rule);
+  padding-top: 22px;
 }
 .snap-lumado {
-  background: #edf4ff;
+  border-color: var(--blue);
 }
-.snap-card h2 span {
-  margin-left: 5px;
-  font-size: 16px;
+.snap-card h2 {
+  font-size: clamp(20px, 1.9vw, 26px);
+  letter-spacing: -0.035em;
+}
+.snap-card h2 span, .snap-price span {
+  display: block;
+  margin-top: 4px;
+  font-size: 15px;
   font-weight: 450;
   letter-spacing: -0.01em;
   color: var(--muted);
-}
-.snap-card h2 {
-  font-size: 22px;
-  letter-spacing: -0.03em;
+  line-height: 1.35;
 }
 .snap-lumado h2,
 .snap-lumado .snap-price strong {
   color: var(--blue);
 }
 .snap-price {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin: 8px 0 12px;
+  text-align: right;
+  line-height: 1.1;
 }
 .snap-price strong {
-  font-size: clamp(32px, 3vw, 42px);
+  font-size: clamp(26px, 2.3vw, 33px);
   font-weight: 660;
-  letter-spacing: -0.038em;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
-.snap-price span {
-  font-size: 15px;
-  color: var(--muted);
-}
 .snap-card p {
+  grid-column: span 2;
   font-size: 16px;
   line-height: 1.55;
-  color: #334155;
+  margin-top: 17px;
+  letter-spacing: -0.012em;
+  color: var(--muted);
+  text-wrap: pretty;
 }
-.snap-meta {
-  margin-top: 7px;
-  font-weight: 560;
+.snap-card .snap-meta {
+  margin-top: 6px;
+  font-weight: 570;
+  color: var(--navy);
 }
 .snap-card .source {
+  grid-column: span 2;
+  grid-row: 4;
+  align-self: end;
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: auto;
-  padding-top: 10px;
   min-height: 44px;
   font-size: 15px;
   font-weight: 560;
@@ -1360,6 +1362,10 @@ footer a {
 }
 .snap-card .source:hover {
   text-decoration: underline;
+}
+.h2h .matrix-section {
+  margin-top: 32px;
+  padding-top: 42px;
 }
 .split-pros {
   display: grid;
@@ -1473,7 +1479,16 @@ footer a {
     grid-template-columns: 1fr;
     gap: 20px;
   }
-  .snap-card,
+  .snap-card {
+    padding-top: 15px;
+  }
+  .snap-card p {
+    margin-top: 12px;
+  }
+  .snap-price span,
+  .snap-card h2 span {
+    font-size: 14px;
+  }
   .pro-col {
     padding: 22px 20px;
   }

@@ -48,7 +48,7 @@ export const apps = [
     plan: 'Basic',
     price: '$12',
     period: 'One time',
-    free: 'Personal use with reminders',
+    free: 'Free for personal use with reminders',
     detail:
       'Basic covers commercial use and removes reminders.',
     url: 'https://shottr.cc/purchase.html',
@@ -76,7 +76,7 @@ export const apps = [
     plan: 'Create',
     price: '$119.40',
     period: 'Per year',
-    free: 'Share plan',
+    free: 'Share is free',
     detail:
       '$9.95 a month billed yearly. Includes screenshot redaction.',
     url: 'https://zight.com/pricing',
@@ -90,7 +90,7 @@ export const apps = [
     plan: 'Business',
     price: '$180',
     period: 'Per year',
-    free: 'Starter plan',
+    free: 'Starter is free',
     detail: '$15 a month billed yearly or $18 on monthly billing.',
     url: 'https://www.loom.com/pricing',
     featureUrl: 'https://www.loom.com/',
