@@ -1612,3 +1612,27 @@ footer a {
     max-height: 70cqw;
   }
 }
+
+@media (min-width: 970px) {
+  .hero {
+    grid-template-columns: 37% 60%;
+    gap: 3%;
+    padding: clamp(56px, 5.1vw, 82px) 0 clamp(74px, 6.1vw, 94px);
+  }
+  .hero h1 {
+    font-size: min(4.63vw, 63px);
+  }
+  .lead p {
+    max-width: 19em;
+    font-size: clamp(17px, 1.55vw, 21px);
+  }
+}
+@media (max-width: 740px) {
+  .frame {
+    margin-inline: -2.75vw;
+  }
+  .example figcaption {
+    font-size: 15px;
+    margin-top: 17px;
+  }
+}
