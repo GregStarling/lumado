@@ -186,6 +186,29 @@ async function checkViewer(page) {
   await page.locator('#prev').click()
 }
 
+async function checkTableLinks(page) {
+  const links = page.locator('.matrix-scroll thead a')
+  assert.equal(await links.count(), 6)
+  await links.first().focus()
+  const order = [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0]
+  for (const [step, index] of order.entries()) {
+    if (step > 0) await page.keyboard.press(index > order[step - 1] ? 'Tab' : 'Shift+Tab')
+    const link = links.nth(index)
+    const visible = await link.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const edge = el.closest('tr').firstElementChild.getBoundingClientRect().right
+      const right = el.closest('.matrix-scroll').getBoundingClientRect().right
+      return (
+        document.activeElement === el &&
+        box.height >= 44 &&
+        box.left >= edge - 1 &&
+        box.right <= right + 1
+      )
+    })
+    assert.ok(visible, `Hidden or undersized table link for ${await link.innerText()}`)
+  }
+}
+
 const allRoutes = [
   '/best-screen-capture-tool',
   '/compare/cleanshot-x',
@@ -248,6 +271,7 @@ try {
     await audit(page, width, '/compare')
     assert.ok((await page.locator('.matrix tbody tr:not(.group-row)').count()) >= 30)
     assert.equal(await page.locator('.vs-hub .vs-row').count(), 5)
+    if (width <= 1040) await checkTableLinks(page)
     if (width <= 1040) {
       assert.equal(await page.locator('.mobile-prices summary').count(), 6)
       for (const row of await page.locator('.mobile-prices summary').all()) await row.click()
