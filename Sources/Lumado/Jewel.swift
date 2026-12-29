@@ -39,6 +39,15 @@ extension View {
     }
   }
 
+  @ViewBuilder
+  func actionStyle(primary: Bool) -> some View {
+    if primary {
+      buttonStyle(PrimaryAction())
+    } else {
+      buttonStyle(QuietAction())
+    }
+  }
+
   func commandSurface(radius: CGFloat) -> some View {
     let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
     return background {
@@ -189,17 +198,21 @@ struct DeckButton: ButtonStyle {
 }
 
 struct QuietAction: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var hovered = false
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.system(size: 13, weight: .medium))
       .foregroundStyle(Color.secondaryInk)
+      .opacity(enabled ? 1 : 0.54)
       .padding(.horizontal, 7).frame(height: 30)
       .background(
-        Color.sapphire.opacity(configuration.isPressed ? 0.14 : hovered ? 0.07 : 0),
+        Color.sapphire.opacity(configuration.isPressed ? 0.14 : hovered && enabled ? 0.07 : 0),
         in: RoundedRectangle(cornerRadius: 8)
       )
       .contentShape(Rectangle())
       .onHover { hovered = $0 }
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.11), value: hovered)
   }
 }
 

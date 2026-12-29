@@ -236,7 +236,8 @@ struct AccessGuide: View {
       HStack {
         Text("You can change access anytime.").font(.caption).foregroundStyle(Color.secondaryInk)
         Spacer()
-        Button("Done", action: done).buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
+        Button("Done", action: done).actionStyle(primary: access.state.screen)
+          .keyboardShortcut(.cancelAction)
       }
     }.padding(22).frame(width: 370).fixedSize(horizontal: false, vertical: true)
       .lumadoStage()

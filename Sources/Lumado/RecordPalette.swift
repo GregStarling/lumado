@@ -169,8 +169,13 @@ struct RecordPalette: View {
                                 Spacer()
                                 Button("Discard…", role: .destructive) { model.discard(item) }
                                     .buttonStyle(.link).foregroundStyle(Color.reviewInk)
-                                Button("Recover") { model.recover(item) }
-                                    .buttonStyle(PrimaryAction())
+                                let recover = Button("Recover") { model.recover(item) }
+                                if model.recovering.count == 1 {
+                                    recover.buttonStyle(PrimaryAction())
+                                } else {
+                                    recover.buttonStyle(.link).foregroundStyle(Color.actionBlue)
+                                        .fontWeight(.semibold).frame(minHeight: 30)
+                                }
                             }
                         }
                     }

@@ -107,16 +107,24 @@ struct CaptionEditor: View {
       VideoPlayer(player: player).frame(height: 220)
       HStack {
         Button("Transcribe on this Mac") { transcribe() }
+          .actionStyle(primary: text.isEmpty)
           .disabled(task != nil || duration == 0 || !text.isEmpty)
-        Button("Open SRT…") { loadSubtitles() }.disabled(
+        Button("Open SRT…") { loadSubtitles() }.buttonStyle(QuietAction()).disabled(
           task != nil || duration == 0 || !text.isEmpty)
       }
-      Text("Use one line per caption with start and end times, like 0.5 2.0 Open the record menu.")
+      Text("Enter one caption per line. Put the start and end times in seconds before the text.")
         .font(.callout).foregroundStyle(Color.secondaryInk)
       TextEditor(text: $text).font(.system(.body, design: .monospaced))
-        .scrollContentBackground(.hidden).frame(height: 100).padding(4).background(
-          .white.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)
-        )
+        .scrollContentBackground(.hidden).frame(height: 100).padding(7)
+        .background(.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(alignment: .topLeading) {
+          if text.isEmpty {
+            Text("0.5 2.0 Open the record menu.")
+              .font(.system(.body, design: .monospaced)).foregroundStyle(Color.secondaryInk)
+              .padding(.vertical, 7).padding(.horizontal, 12)
+              .allowsHitTesting(false).accessibilityHidden(true)
+          }
+        }
         .accessibilityLabel("Timed captions").disabled(task != nil)
       if let errorText {
         Text(errorText).foregroundStyle(Color.reviewInk).fixedSize(horizontal: false, vertical: true)
@@ -131,8 +139,8 @@ struct CaptionEditor: View {
           Text(status)
         } else {
           Button("Save subtitles…") { saveSubtitles() }.buttonStyle(QuietAction()).disabled(text.isEmpty)
-          Button("Save captioned copy") { render() }.disabled(text.isEmpty).buttonStyle(
-            PrimaryAction())
+          Button("Save captioned copy") { render() }
+            .actionStyle(primary: !text.isEmpty).disabled(text.isEmpty)
         }
       }
     }.padding(20).frame(width: 610).lumadoStage()
