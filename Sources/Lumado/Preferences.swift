@@ -25,6 +25,7 @@ import SwiftUI
     self.bindings = bindings ?? Self.keys
     let saved = defaults.stringArray(forKey: "shortcuts")
     choices = saved?.count == 5 ? saved! : ["1", "2", "3", "R", "G"]
+    if self.bindings.isEmpty { return }
     var type = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
     InstallEventHandler(

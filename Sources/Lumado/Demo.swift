@@ -109,6 +109,17 @@ enum Fixture {
     func guide(_ name: String, dark: Bool = false) throws {
       try panelShot(AccessGuide(access: access, done: {}), name, dark: dark)
     }
+    let suite = "Lumado.Fixture." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let keys = Shortcuts(defaults: defaults, bindings: [])
+    try panelShot(PreferencesView(shortcuts: keys, sharing: {}, update: nil, login: .notRegistered,
+                                  access: access, setup: {}).defaultAppStorage(defaults), "Settings")
+    let sharing = SharingController(directory: temp) { _, _ in }
+    try panelShot(SharePreferences(controller: sharing, draft: ShareSettings())
+      .frame(width: 560, height: 650), "Destinations")
+    try panelShot(ShareList(controller: sharing).frame(width: 560, height: 380), "Uploads")
+    try panelShot(TeamSetup(controller: sharing), "Connect")
     try guide("Access")
     try guide("AccessDark", dark: true)
     try quick("QuickEmpty")
@@ -130,6 +141,9 @@ enum Fixture {
     try quick("QuickDark", dark: true)
     try quick("NoResults", query: "unmatched query")
     try snap("Editor")
+    if let item = s.current, let image = s.preview {
+      try panelShot(QuickLookCard(s: s, item: item, image: image, close: {}), "Preview")
+    }
     try snap("Compact", width: 820, dark: true)
     try snap("Minimum", width: 820, height: 520)
     s.comparing = true
@@ -158,6 +172,9 @@ enum Fixture {
     if let item = s.current {
       let hits = try PrivacyScan.read(contacts).suggestions
       s.scans[item.id] = hits
+      s.reviewing = true
+      try snap("ReviewWindow", width: 820, height: 520)
+      s.reviewing = false
       try panelShot(PrivacyReview(s: s), "Privacy")
       try panelShot(DeliveryView(s: s, export: try s.delivery(item)), "Share")
     }

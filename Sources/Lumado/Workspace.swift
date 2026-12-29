@@ -91,7 +91,10 @@ struct Workspace: View {
   }
   private var libraryView: some View {
     HStack(spacing: 0) {
-      sidebar.frame(width: 214)
+      GeometryReader { geometry in
+        sidebar(compact: geometry.size.height < 610)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }.frame(width: 214)
       Divider()
       Group {
         if let item = s.current {
@@ -105,6 +108,7 @@ struct Workspace: View {
           empty
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: s.comparing)
     }
     .lumadoStage(welcome: s.items.isEmpty)
     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: s.items.isEmpty)
@@ -145,23 +149,25 @@ struct Workspace: View {
     .background(Button("") { search = true }.keyboardShortcut("f").hidden())
   }
   private func captureButton(
-    _ title: String, _ symbol: String, _ description: String,
+    _ title: String, _ symbol: String, _ description: String, compact: Bool,
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      HStack(spacing: 5) {
-        Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 15)
+      let layout = compact ? AnyLayout(HStackLayout(spacing: 5)) : AnyLayout(VStackLayout(spacing: 6))
+      layout {
+        Image(systemName: symbol).font(.system(size: compact ? 13 : 18, weight: .medium))
+          .frame(width: compact ? 15 : 24, height: 21)
           .foregroundStyle(Color.lumadoAccent)
-        Text(title).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+        Text(title).font(.system(size: compact ? 11.5 : 12, weight: .medium)).lineLimit(1)
       }
-      .frame(maxWidth: .infinity).frame(height: 35)
+      .frame(maxWidth: .infinity).frame(height: compact ? 35 : 53)
       .foregroundStyle(Color.primary)
       .contentShape(Rectangle())
     }
     .buttonStyle(DeckButton()).accessibilityLabel(description).help(description)
   }
-  var sidebar: some View {
-    VStack(alignment: .leading, spacing: 7) {
+  private func sidebar(compact: Bool) -> some View {
+    VStack(alignment: .leading, spacing: compact ? 7 : 11) {
       HStack(spacing: 8) {
         LumadoMark(size: 24)
         Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
@@ -170,14 +176,14 @@ struct Workspace: View {
       }.padding(.horizontal, 5)
       VStack(spacing: 2) {
         HStack(spacing: 2) {
-          captureButton("Screenshot", "viewfinder", "Capture region") {
+          captureButton("Screenshot", "camera.viewfinder", "Capture region", compact: compact) {
             s.onCapture(nil, nil)
           }
-          captureButton("Window", "macwindow", "Capture window") { s.onWindow() }
+          captureButton("Window", "macwindow", "Capture window", compact: compact) { s.onWindow() }
         }
         HStack(spacing: 2) {
-          captureButton("Full Screen", "display", "Capture display") { s.onFull() }
-          captureButton("Record", "record.circle", "Record screen or GIF") { s.onRecord() }
+          captureButton("Full Screen", "display", "Capture display", compact: compact) { s.onFull() }
+          captureButton("Record", "video.fill", "Record screen or GIF", compact: compact) { s.onRecord() }
         }
       }.padding(5).actionDeck()
       Button {
@@ -391,7 +397,7 @@ struct Workspace: View {
   func compareColumn(_ img: CGImage, version: Int) -> some View {
     VStack {
       Image(decorative: img, scale: 1).resizable().scaledToFit()
-      Text("Version \(version)").font(.headline)
+      Text("Version \(version)").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.mist)
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
   func tools(compact: Bool) -> some View {
@@ -487,7 +493,7 @@ struct Workspace: View {
         } else if item.region != nil && s.previous == nil {
           Text("Recapture adds a new version")
         } else if s.indexingJobs[item.id] != nil && s.indexing {
-          Text("Reading text…")
+          Text("\(img.width) × \(img.height)")
         } else {
           HStack(spacing: 12) {
             Text("\(img.width) × \(img.height)").monospacedDigit()
