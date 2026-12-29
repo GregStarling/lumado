@@ -2,17 +2,17 @@ import { ic } from './icons.mjs'
 
 // Each fictional page was opened and marked up in the Mac editor for this release.
 const examples = [
-  ['coding agents', 'booking', 'Move the button so it doesn’t cover the total.',
+  ['coding agents', 'booking', 'Move the button beside the price.',
     'The Book now button covers part of the price. A red oval marks the overlap in Lumado.'],
   ['teammates', 'chart', 'Why did bookings dip on Thursday?',
     'Thursday’s shorter bar is circled on a weekly bookings chart.'],
-  ['clients', 'fixed', 'The full price now fits beside the button.',
+  ['clients', 'fixed', 'The full price is visible now.',
     'The second version of the booking summary shows the entire price beside Book now.'],
   ['friends', 'meet', 'Let’s meet here by the water.',
     'A circle marks a spot on the left bank of a mountain lake.'],
-  ['designers', 'trail', 'Can we move this closer to the title?',
+  ['designers', 'trail', 'Move this closer to the title.',
     'An arrow points to the View trail map button under the title.'],
-  ['coworkers', 'receipt', 'Here’s the receipt with the account number covered.',
+  ['coworkers', 'receipt', 'Here’s the receipt for our trip.',
     'A solid redaction covers the account field on a sample receipt.'],
 ]
 
