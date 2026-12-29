@@ -2,22 +2,6 @@ import AVKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct LumadoMark: View {
-  static let mark: NSImage = {
-    let url =
-      Bundle.main.url(forResource: "Lumado", withExtension: "svg")
-      ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().appendingPathComponent("server/public/mark.svg")
-    return NSImage(contentsOf: url) ?? NSImage(named: NSImage.applicationIconName)!
-  }()
-  var size: CGFloat = 24
-  var body: some View {
-    Image(nsImage: Self.mark)
-      .resizable()
-      .frame(width: size, height: size)
-      .accessibilityHidden(true)
-  }
-}
 struct PrimaryAction: ButtonStyle {
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -171,7 +155,7 @@ struct Workspace: View {
   private func sidebar(compact: Bool) -> some View {
     VStack(alignment: .leading, spacing: compact ? 7 : 11) {
       HStack(spacing: 8) {
-        LumadoMark(size: 24)
+        LumadoMark(size: 30)
         Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
         Spacer()
         Glyph("square.and.arrow.down", "Import file") { s.onImport() }
@@ -254,7 +238,7 @@ struct Workspace: View {
   }
   var empty: some View {
     VStack(spacing: 15) {
-      Photographer(size: 180).padding(.bottom, 5)
+      LumadoMark(size: 180).padding(.bottom, 5)
       Text("Your first capture").font(.system(size: 29, weight: .semibold, design: .rounded))
       Text(
         "Select a region, paste an image, or drop a file here.\nYour library stays on this Mac until you share."

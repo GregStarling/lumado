@@ -78,24 +78,20 @@ extension View {
   }
 }
 
-struct Photographer: View {
-  private static let image: NSImage? = {
+struct LumadoMark: View {
+  static let mark: NSImage = {
     let file =
       Bundle.main.url(forResource: "Photographer", withExtension: "png")
       ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appendingPathComponent("Resources/Photographer.png")
-    return NSImage(contentsOf: file)
+    return NSImage(contentsOf: file) ?? NSImage(named: NSImage.applicationIconName)!
   }()
   let size: CGFloat
   var body: some View {
-    if let image = Self.image {
-      Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-        .frame(width: size, height: size)
-        .shadow(color: Color.actionBlue.opacity(0.15), radius: size * 0.032, y: size * 0.03)
-        .accessibilityHidden(true)
-    } else {
-      LumadoMark(size: size)
-    }
+    Image(nsImage: Self.mark).resizable().interpolation(.high).scaledToFit()
+      .frame(width: size, height: size)
+      .shadow(color: Color.actionBlue.opacity(0.15), radius: size * 0.032, y: size * 0.03)
+      .accessibilityHidden(true)
   }
 }
 

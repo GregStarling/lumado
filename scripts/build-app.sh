@@ -20,7 +20,6 @@ dir=$(mktemp -d "$PWD/.build/pack.XXXXXX")
 app="$dir/Lumado.app"
 root="$app/Contents"
 mkdir -p "$root/"{MacOS,Frameworks,Helpers,Resources} "$dir/Lumado.iconset"
-cp server/public/mark.svg "$root/Resources/Lumado.svg"
 cp Resources/Photographer.png "$root/Resources/"
 cp Resources/Info.plist "$root/"
 cp "$bin/Lumado" "$root/MacOS/"

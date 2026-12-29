@@ -134,7 +134,7 @@ struct ShareList: View {
       Divider()
       if controller.jobs.isEmpty {
         VStack(spacing: 9) {
-          Photographer(size: 96).padding(.bottom, 5)
+          LumadoMark(size: 96).padding(.bottom, 5)
           Text("No uploads").font(.system(size: 20, weight: .semibold, design: .rounded))
           Text("Share a capture to track its progress and find its link here.")
             .foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)

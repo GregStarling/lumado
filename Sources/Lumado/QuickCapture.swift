@@ -37,7 +37,7 @@ struct QuickCapture: View {
           }.buttonStyle(.plain).foregroundStyle(Color.sapphire)
             .accessibilityLabel("Back to Quick Capture").keyboardShortcut(.cancelAction)
         } else {
-          LumadoMark(size: 25)
+          LumadoMark(size: 30)
           Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
         }
         Spacer()
@@ -129,7 +129,7 @@ struct QuickCapture: View {
       if recent.isEmpty {
         VStack(spacing: 8) {
           if query.isEmpty {
-            Photographer(size: 146).padding(.bottom, 4)
+            LumadoMark(size: 146).padding(.bottom, 4)
           } else {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(Color.secondaryInk)
           }
