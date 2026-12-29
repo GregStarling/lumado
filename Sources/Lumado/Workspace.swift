@@ -92,25 +92,25 @@ struct Workspace: View {
     .sheet(item: $s.captioning) { CaptionEditor(s: s, item: $0) }
   }
   private var libraryView: some View {
-    HStack(spacing: 0) {
-      GeometryReader { geometry in
+    GeometryReader { geometry in
+      HStack(spacing: 0) {
         sidebar(compact: geometry.size.height < 610)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-      }.frame(width: 214)
-      Divider()
-      Group {
-        if let item = s.current {
-          VStack(spacing: 0) {
-            header(item)
-            Divider()
-            content(item)
-            footer(item)
+          .frame(width: min(244, max(214, geometry.size.width - 730)))
+        Divider()
+        Group {
+          if let item = s.current {
+            VStack(spacing: 0) {
+              header(item, roomy: geometry.size.width >= 1030)
+              Divider()
+              content(item)
+              footer(item)
+            }
+          } else {
+            empty
           }
-        } else {
-          empty
-        }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: s.comparing)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+          .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: s.comparing)
+      }
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: s.items.isEmpty)
     .overlay {
@@ -160,7 +160,7 @@ struct Workspace: View {
         Image(systemName: symbol).font(.system(size: compact ? 13 : 18, weight: .medium))
           .frame(width: compact ? 15 : 24, height: 21)
           .foregroundStyle(Color.sapphire)
-        Text(title).font(.system(size: compact ? 11.5 : 12, weight: .medium)).lineLimit(1)
+        Text(title).font(.system(size: compact ? 11.5 : 12, weight: .semibold)).lineLimit(1)
       }
       .frame(maxWidth: .infinity).frame(height: compact ? 35 : 53)
       .foregroundStyle(Color.primary)
@@ -213,7 +213,7 @@ struct Workspace: View {
         HStack {
           Text("Library").font(.system(size: 15, weight: .semibold))
           Spacer()
-          Text(String(s.items.count)).font(.callout.monospacedDigit())
+          Text(String(s.items.count)).font(.callout.monospacedDigit()).foregroundStyle(Color.secondaryInk)
         }.padding(.horizontal, 6).padding(.top, 4)
         ScrollView {
           LazyVStack(spacing: 4) {
@@ -273,13 +273,14 @@ struct Workspace: View {
       }
     }
   }
-  func header(_ item: Capture) -> some View {
+  func header(_ item: Capture, roomy: Bool) -> some View {
     HStack(spacing: 6) {
       Button {
         name = item.title
         isRenaming = true
       } label: {
-        Text(item.title).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.leading)
+        Text(item.title).font(.system(size: roomy ? 16 : 14, weight: .semibold))
+          .multilineTextAlignment(.leading)
           .lineLimit(2).truncationMode(.tail)
       }.buttonStyle(.plain).help("Rename " + item.title).accessibilityLabel("Rename \(item.title)")
       Text("v\(item.version)").font(.callout.weight(.medium)).foregroundStyle(Color.secondaryInk)
@@ -287,13 +288,23 @@ struct Workspace: View {
       Spacer(minLength: 0)
       if item.movie { Button("Captions…") { s.captioning = item } }
       if item.region != nil {
-        Button("Recapture") {
+        Button {
           s.onCapture(item.region, item)
+        } label: {
+          if roomy { Label("Recapture", systemImage: "camera.viewfinder") }
+          else { Text("Recapture") }
         }.buttonStyle(QuietAction()).help("Recapture this region as a new version")
       }
       if s.previous != nil {
-        Button(s.comparing ? "Edit" : "Compare") { s.comparing.toggle() }
-          .buttonStyle(QuietAction())
+        Button {
+          s.comparing.toggle()
+        } label: {
+          if roomy {
+            Label(s.comparing ? "Edit" : "Compare", systemImage: s.comparing ? "pencil" : "rectangle.split.2x1")
+          } else {
+            Text(s.comparing ? "Edit" : "Compare")
+          }
+        }.buttonStyle(QuietAction())
           .accessibilityLabel(
             s.comparing ? "Edit current version" : "Compare with previous version")
       }
@@ -349,7 +360,7 @@ struct Workspace: View {
         Image(systemName: "ellipsis.circle").frame(width: 24, height: 28)
       }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
         "More actions")
-    }.padding(.horizontal, 15).frame(height: 54).controlSize(.regular)
+    }.padding(.horizontal, roomy ? 21 : 15).frame(height: 54).controlSize(.regular)
   }
   @ViewBuilder func content(_ item: Capture) -> some View {
     if let img = s.preview {
@@ -426,7 +437,7 @@ struct Workspace: View {
                 Image(systemName: tool.icon).font(.system(size: 15, weight: .medium))
                 Text("Spotlight").font(.system(size: 12, weight: .medium))
               }.fixedSize().padding(.horizontal, 7).frame(height: 30)
-                .foregroundStyle(s.tool == tool ? Color.white : Color.primary)
+                .foregroundStyle(s.tool == tool ? Color.white : Color.secondaryInk)
                 .background(
                   s.tool == tool ? Color.actionBlue : Color.clear,
                   in: RoundedRectangle(cornerRadius: 7)
@@ -525,7 +536,7 @@ struct Workspace: View {
       } else {
         Text(s.notice.isEmpty ? "Saved locally" : s.notice)
       }
-    }.font(.callout).foregroundStyle(Color.secondaryInk).padding(.horizontal, 18).frame(height: 38)
+    }.font(.callout).foregroundStyle(Color.secondaryInk).padding(.horizontal, 20).frame(height: 38)
   }
 }
 private struct LibraryRow: View {
@@ -560,7 +571,7 @@ private struct LibraryRow: View {
           }.font(.system(size: 11.5)).foregroundStyle(Color.secondaryInk)
         }
         Spacer(minLength: 0)
-      }.padding(.horizontal, 7).padding(.vertical, 6).background(
+      }.padding(.horizontal, 6).padding(.vertical, 6).background(
         selected
           ? Color.sapphire.opacity(0.115)
           : (hovering ? Color.actionBlue.opacity(0.08) : Color.clear),
