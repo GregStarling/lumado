@@ -40,7 +40,7 @@ struct QuickCapture: View {
             .accessibilityLabel("Back to Quick Capture").keyboardShortcut(.cancelAction)
         } else {
           LumadoMark(size: 25)
-          Text("Lumado").font(.system(size: 19, weight: .semibold, design: .rounded))
+          Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
         }
         Spacer()
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
@@ -62,7 +62,7 @@ struct QuickCapture: View {
         tool("Annotate", "pencil.tip", .annotate)
         tool("Record", "video", .video, primary: recorder.showsSetup && !recorder.options.gif)
         tool("GIF", "rectangle.stack", .gif, primary: recorder.showsSetup && recorder.options.gif)
-      }.padding(5).actionDeck().padding(.horizontal, 14)
+      }.padding(4).actionDeck().padding(.horizontal, 14)
       ZStack {
         if recorder.showsSetup {
           RecordPalette(model: recorder).transition(.opacity)
@@ -113,7 +113,7 @@ struct QuickCapture: View {
           .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
           .padding(.horizontal, 15).padding(.top, 10)
         HStack {
-          Text(query.isEmpty ? "Recent captures" : "Search results").font(.headline)
+          Text(query.isEmpty ? "Recent captures" : "Search results").font(.system(size: 16, weight: .semibold))
           Spacer()
           if recent.count > 4 {
             Button(expanded ? "Show less" : "+\(recent.count - 4) more") {
@@ -122,16 +122,16 @@ struct QuickCapture: View {
           }
           Button("Open library") { perform(.library) }.buttonStyle(.plain).foregroundStyle(
             accent)
-        }.padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 3)
+        }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 4)
       }
       if recent.isEmpty {
         VStack(spacing: 8) {
           if query.isEmpty {
-            Photographer(size: 117).padding(.bottom, 4)
+            Photographer(size: 152).padding(.bottom, 4)
           } else {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(secondary)
           }
-          Text(query.isEmpty ? "Take your first screenshot" : "No matching captures")
+          Text(query.isEmpty ? "Your captures will appear here" : "No matching captures")
             .font(.system(size: 20, weight: .semibold, design: .rounded))
           if query.isEmpty {
             Text("Choose Screenshot, then drag over an area.").foregroundStyle(secondary)
@@ -197,12 +197,12 @@ struct QuickCapture: View {
     Button {
       perform(action)
     } label: {
-      VStack(spacing: 7) {
-        Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 23)
+      HStack(spacing: 5) {
+        Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(height: 19)
           .foregroundStyle(primary && !recorder.showsSetup ? Color.white : accent)
-        Text(name).font(.system(size: 12, weight: .semibold))
+        Text(name).font(.system(size: 12, weight: .medium))
       }
-      .frame(maxWidth: .infinity).frame(height: 60)
+      .padding(.horizontal, 8).fixedSize().frame(maxWidth: .infinity).frame(height: 36)
       .foregroundStyle(primary ? (recorder.showsSetup ? accent : Color.white) : Color.primary)
       .contentShape(Rectangle())
     }.buttonStyle(QuickToolStyle(primary: primary && !recorder.showsSetup, selected: primary && recorder.showsSetup, accent: accent)).accessibilityLabel(name)
@@ -259,7 +259,7 @@ private struct RecentRow: View {
               )
               .foregroundStyle(.secondary)
             }
-          }.frame(width: 55, height: 38).background(.primary.opacity(0.06))
+          }.frame(width: 67, height: 43).background(.primary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 6))
           VStack(alignment: .leading, spacing: 3) {
             Text(item.title).lineLimit(1).truncationMode(.tail).fontWeight(.medium)
@@ -267,7 +267,7 @@ private struct RecentRow: View {
               Text(item.created, format: .dateTime.month(.abbreviated).day().hour().minute())
               Text(item.suffix.uppercased())
               Text("v\(item.version)")
-            }.font(.system(size: 11)).foregroundStyle(Color.mist).lineLimit(1)
+            }.font(.system(size: 11.5)).foregroundStyle(Color.mist).lineLimit(1)
           }
           Spacer(minLength: 0)
         }.contentShape(Rectangle())
@@ -289,7 +289,7 @@ private struct RecentRow: View {
         Image(systemName: "ellipsis").frame(width: 24, height: 26)
       }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
         "More actions for \(item.display)")
-    }.padding(.horizontal, 9).frame(height: 53)
+    }.padding(.horizontal, 9).frame(height: 59)
       .background(
         hovering ? Color.ice.opacity(0.09) : Color.clear,
         in: RoundedRectangle(cornerRadius: 8)
