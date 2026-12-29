@@ -13,7 +13,8 @@ document.addEventListener('keydown', (e) => {
 })
 const examples = document.querySelector('.frame')
 if (examples) {
-  examples.querySelector('.controls').hidden = false
+  const controls = examples.querySelector('.controls')
+  controls.hidden = false
   const words = [...document.querySelectorAll('.inner span')],
     scenes = [...document.querySelectorAll('.example')]
   const reduce = matchMedia('(prefers-reduced-motion:reduce)'),
@@ -34,8 +35,17 @@ if (examples) {
         el.classList.toggle('leaving', el.classList.contains('active') && index !== n)
         el.classList.toggle('active', index === n)
         el.setAttribute('aria-hidden', String(index !== n))
+        el.inert = index !== n
       })
+    controls.querySelector('.step').textContent = `${index + 1} / ${scenes.length}`
     schedule()
+  }
+  function stepBy(amount) {
+    play(false)
+    show(amount)
+    const caption = scenes[index].querySelector('figcaption').textContent
+    controls.querySelector('[role="status"]').textContent =
+      `Example ${index + 1} of ${scenes.length} for ${words[index].textContent}. ${caption}`
   }
   function play(enabled) {
     running = enabled
@@ -47,16 +57,19 @@ if (examples) {
     if (event.target.closest('.open-capture')) play(false)
   })
   button.onclick = () => play(!running)
-  document.querySelector('#next').onclick = () => {
-    play(false)
-    show(1)
-  }
-  document.querySelector('#prev').onclick = () => {
-    play(false)
-    show(-1)
-  }
+  controls.querySelector('#next').onclick = () => stepBy(1)
+  controls.querySelector('#prev').onclick = () => stepBy(-1)
+  controls.addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      stepBy(event.key === 'ArrowLeft' ? -1 : 1)
+    }
+  })
   document.addEventListener('visibilitychange', schedule)
-  reduce.addEventListener('change', () => play(!reduce.matches))
+  reduce.addEventListener('change', () => {
+    if (reduce.matches) play(false)
+  })
   play(running)
   const links = [...document.querySelectorAll('.choices a')]
   const panels = links.map((link) => document.getElementById(link.hash.slice(1)))
