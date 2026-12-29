@@ -92,30 +92,29 @@ ${tableSections(apps)}
 </section>`
 }
 
+export function comparisonLinks(exclude) {
+  const links = competitors.filter((c) => c.slug !== exclude).map((c) => {
+    const app = apps.find((a) => a.id === c.slug)
+    return `<a class="vs-row" href="/compare/${c.slug}">
+      <strong>${c.name}</strong>
+      <span class="vs-desc">${c.shortDesc}</span>
+      <span class="vs-price">${app.price} <small>${app.period.toLowerCase()}</small></span>
+      <span class="vs-go" aria-hidden="true">${ic('next')}</span>
+    </a>`
+  })
+  return `<div class="vs-list">${links.join('')}</div>`
+}
+
 function headToHeadHub() {
   return `<section class="vs-hub" id="head-to-head" aria-labelledby="hub-title">
 <div class="section-head">
   <div>
-    <h2 id="hub-title">Head-to-head comparisons</h2>
-    <p class="copy">Choose an app to compare its price, tools and limits with Lumado.</p>
+    <h2 id="hub-title">Compare with Lumado</h2>
+    <p class="copy">Lumado costs $0. Choose an app to see how its free and paid options compare.</p>
   </div>
   <a class="secondary" href="/best-screen-capture-tool">Why Lumado ${ic('next')}</a>
 </div>
-<div class="vs-list">
-${competitors
-  .map((c) => {
-    const app = apps.find((a) => a.id === c.slug)
-    return `<a class="vs-row" href="/compare/${c.slug}">
-  <span class="vs-main">
-    <strong>Lumado vs. ${c.name}</strong>
-    <span class="vs-desc">${c.shortDesc}</span>
-  </span>
-  <span class="vs-price">$0 vs. ${app.price}<small>${app.period}</small></span>
-  <span class="vs-go" aria-hidden="true">${ic('next')}</span>
-</a>`
-  })
-  .join('')}
-</div>
+${comparisonLinks()}
 </section>`
 }
 
@@ -181,7 +180,6 @@ ${faqSection('Comparison questions', compareFaqs)}
 export function headToHead(comp, header, download) {
   const rivalApp = apps.find((a) => a.id === comp.slug)
   const lumadoApp = apps[0]
-  const others = competitors.filter((c) => c.slug !== comp.slug)
 
   return `${header}<main class="wrap comparison h2h" id="main">
 <nav class="crumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/compare">Compare</a></li><li aria-current="page">Lumado vs. ${comp.name}</li></ol></nav>
@@ -248,25 +246,11 @@ ${faqSection('Common questions', comp.faqs)}
   <div class="section-head">
     <div>
       <h2 id="more-vs-title">Compare another app</h2>
-      <p class="copy">Choose an app or <a href="/compare">compare all six</a>.</p>
+      <p class="copy">See how each app compares with Lumado at $0 or <a href="/compare">view all six</a>.</p>
     </div>
     <a class="secondary" href="/best-screen-capture-tool">Why Lumado ${ic('next')}</a>
   </div>
-  <div class="vs-list">
-    ${others
-      .map((o) => {
-        const app = apps.find((a) => a.id === o.slug)
-        return `<a class="vs-row" href="/compare/${o.slug}">
-      <span class="vs-main">
-        <strong>Lumado vs. ${o.name}</strong>
-        <span class="vs-desc">${o.shortDesc}</span>
-      </span>
-      <span class="vs-price">$0 vs. ${app.price}<small>${app.period}</small></span>
-      <span class="vs-go" aria-hidden="true">${ic('next')}</span>
-    </a>`
-      })
-      .join('')}
-  </div>
+  ${comparisonLinks(comp.slug)}
 </section>
 </main>`
 }

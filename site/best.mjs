@@ -1,6 +1,6 @@
-import { faqSection } from './compare.mjs'
+import { comparisonLinks, faqSection } from './compare.mjs'
 import { ic } from './icons.mjs'
-import { apps, competitors, honestGaps, bestToolFaqs, siteMeta } from './data.mjs'
+import { honestGaps, bestToolFaqs, siteMeta } from './data.mjs'
 
 const pillars = [
   {
@@ -113,25 +113,11 @@ export function bestToolPage(header, download) {
   <div class="section-head">
     <div>
       <h2 id="compare-links-title">Compare with another app</h2>
-      <p class="copy">Check first-year prices, free options and differences in how each app works.</p>
+      <p class="copy">Compare Lumado at $0 with the first-year prices and free options below.</p>
     </div>
     <a class="secondary" href="/compare">Compare all 6 apps ${ic('next')}</a>
   </div>
-  <div class="vs-list">
-    ${competitors
-      .map((c) => {
-        const app = apps.find((a) => a.id === c.slug)
-        return `<a class="vs-row" href="/compare/${c.slug}">
-      <span class="vs-main">
-        <strong>Lumado vs. ${c.name}</strong>
-        <span class="vs-desc">${c.shortDesc}</span>
-      </span>
-      <span class="vs-price">$0 vs. ${app.price}<small>${app.period}</small></span>
-      <span class="vs-go" aria-hidden="true">${ic('next')}</span>
-    </a>`
-      })
-      .join('')}
-  </div>
+  ${comparisonLinks()}
 </section>
 
 ${faqSection('Common questions', bestToolFaqs, 'Cost, privacy and alternatives for Mac.')}
