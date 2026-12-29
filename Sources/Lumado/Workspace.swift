@@ -246,7 +246,7 @@ struct Workspace: View {
       .font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
       .multilineTextAlignment(.center).lineSpacing(4)
       HStack {
-        Button("Choose a file…") { s.onImport() }
+        Button("Choose a file…", systemImage: "folder") { s.onImport() }.buttonStyle(QuietAction())
         Button("Select a region") { s.onCapture(nil, nil) }.buttonStyle(PrimaryAction())
       }.controlSize(.large)
       HStack(spacing: 18) {

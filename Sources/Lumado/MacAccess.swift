@@ -219,8 +219,10 @@ struct AccessGuide: View {
           .font(.callout).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(Color.stageInk).lineSpacing(2)
-        .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+        .padding(14).background {
+          RoundedRectangle(cornerRadius: 12).fill(.white)
+            .shadow(color: Color.stageInk.opacity(0.08), radius: 7, y: 2)
+        }
       }
       Divider()
       Text("Optional for video").font(.headline)
@@ -234,7 +236,7 @@ struct AccessGuide: View {
       HStack {
         Text("You can change access anytime.").font(.caption).foregroundStyle(Color.secondaryInk)
         Spacer()
-        Button("Done", action: done).keyboardShortcut(.cancelAction)
+        Button("Done", action: done).buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
       }
     }.padding(22).frame(width: 370).fixedSize(horizontal: false, vertical: true)
       .lumadoStage()

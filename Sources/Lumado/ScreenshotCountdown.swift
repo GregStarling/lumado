@@ -83,7 +83,7 @@ struct CountdownBar: View {
       }.frame(width: 30, height: 30).accessibilityHidden(true)
       Text("Screenshot").font(.headline)
         .accessibilityLabel("Screenshot in \(timer.remaining) seconds")
-      Button("Cancel", action: cancel)
+      Button("Cancel", action: cancel).buttonStyle(QuietAction())
     }.padding(.horizontal, 16).frame(height: 58).fixedSize().lumadoStage()
   }
 }

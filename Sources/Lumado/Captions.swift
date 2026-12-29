@@ -100,9 +100,9 @@ struct CaptionEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text("Captions").font(.title2.bold())
+        Text("Captions").font(.system(size: 22, weight: .semibold, design: .rounded))
         Spacer()
-        Text(String(format: "%.2f seconds", duration)).monospacedDigit()
+        Text(String(format: "%.2f seconds", duration)).monospacedDigit().foregroundStyle(Color.secondaryInk)
       }
       VideoPlayer(player: player).frame(height: 220)
       HStack {
@@ -111,7 +111,7 @@ struct CaptionEditor: View {
         Button("Open SRT…") { loadSubtitles() }.disabled(
           task != nil || duration == 0 || !text.isEmpty)
       }
-      Text("One line per caption: start end text (e.g. 0.5 2.0 Open the record menu).")
+      Text("Use one line per caption with start and end times, like 0.5 2.0 Open the record menu.")
         .font(.callout).foregroundStyle(Color.secondaryInk)
       TextEditor(text: $text).font(.system(.body, design: .monospaced))
         .scrollContentBackground(.hidden).frame(height: 100).padding(4).background(
@@ -124,13 +124,13 @@ struct CaptionEditor: View {
       HStack {
         Button(task == nil ? "Close" : "Cancel") {
           if let task { task.cancel() } else { s.captioning = nil }
-        }.keyboardShortcut(.cancelAction)
+        }.buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
         Spacer()
         if task != nil {
           ProgressView().controlSize(.small)
           Text(status)
         } else {
-          Button("Save subtitles…") { saveSubtitles() }.disabled(text.isEmpty)
+          Button("Save subtitles…") { saveSubtitles() }.buttonStyle(QuietAction()).disabled(text.isEmpty)
           Button("Save captioned copy") { render() }.disabled(text.isEmpty).buttonStyle(
             PrimaryAction())
         }

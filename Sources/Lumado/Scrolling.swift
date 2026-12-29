@@ -329,7 +329,7 @@ struct ScrollBar: View {
         )
         .frame(width: 265, height: 32, alignment: .leading)
         HStack {
-          Button("Cancel") { session.finish(false) }
+          Button("Cancel") { session.finish(false) }.buttonStyle(QuietAction())
           Spacer()
           Button(session.warning ? "Keep last match" : "Finish") { session.requestFinish() }
             .disabled(session.finishing)

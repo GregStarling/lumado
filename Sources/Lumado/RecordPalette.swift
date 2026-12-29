@@ -141,7 +141,7 @@ struct RecordPalette: View {
                     Button("Cancel") {
                         if model.phase == .exporting { model.cancelExport() }
                         else { model.stop() }
-                    }.keyboardShortcut(.cancelAction)
+                    }.buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
                 }
             }
         }
@@ -165,17 +165,18 @@ struct RecordPalette: View {
                             Label(item.options.gif ? "Animated GIF" : "Video", systemImage: "film").font(.headline)
                             Text(date?.formatted() ?? item.directory.lastPathComponent).foregroundStyle(Color.secondaryInk)
                             HStack {
-                                Button("Open folder") { model.reveal(item) }
+                                Button("Open folder", systemImage: "folder") { model.reveal(item) }.buttonStyle(QuietAction())
                                 Spacer()
                                 Button("Discard…", role: .destructive) { model.discard(item) }
+                                    .buttonStyle(.link).foregroundStyle(Color.reviewInk)
                                 Button("Recover") { model.recover(item) }
-                                    .buttonStyle(.borderless).foregroundStyle(Color.actionBlue)
+                                    .buttonStyle(PrimaryAction())
                             }
                         }
                     }
                 }.padding(3)
-            }.frame(height: min(295, CGFloat(model.recovering.count) * 110))
-            HStack { Spacer(); Button("Later", action: model.close).keyboardShortcut(.cancelAction) }
+            }.frame(height: min(295, CGFloat(model.recovering.count) * 106))
+            HStack { Spacer(); Button("Later", action: model.close).buttonStyle(QuietAction()).keyboardShortcut(.cancelAction) }
         }.padding(20).frame(width: 456)
     }
 
@@ -183,16 +184,16 @@ struct RecordPalette: View {
         VStack(alignment: .leading, spacing: 16) {
             VideoPlayer(player: model.player).frame(height: 274)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-            Grid(alignment: .leading) {
+            Grid(alignment: .leading, verticalSpacing: 10) {
                 GridRow {
-                    Text("Start")
+                    Text("Start").fontWeight(.medium)
                     Slider(value: $model.trimStart, in: 0...model.duration)
                         .accessibilityLabel("Start of clip")
                         .onChange(of: model.trimStart) { _, seconds in model.preview(seconds) }
                     Text(String(format: "%.2f s", model.trimStart)).monospacedDigit()
                 }
                 GridRow {
-                    Text("End")
+                    Text("End").fontWeight(.medium)
                     Slider(value: $model.trimEnd, in: 0...model.duration)
                         .accessibilityLabel("End of clip")
                         .onChange(of: model.trimEnd) { _, seconds in model.preview(seconds) }
@@ -204,7 +205,7 @@ struct RecordPalette: View {
                 Text(model.trimEnd > model.trimStart ? "Your original will be kept." : "Choose a later end time.")
                     .foregroundStyle(Color.secondaryInk)
                 Spacer()
-                Button("Cancel", action: model.close).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: model.close).buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
                 Button("Save trimmed copy", action: model.saveTrim)
                     .buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
                     .disabled(model.trimEnd <= model.trimStart)

@@ -56,7 +56,7 @@ struct QuickCapture: View {
         }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
       }.padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 9)
       HStack(spacing: 3) {
-        tool("Screenshot", "camera.viewfinder", .screenshot, primary: !recorder.showsSetup)
+        tool("Screenshot", "camera.viewfinder", .screenshot, primary: !recorder.showsSetup && !recording)
         tool("Annotate", "pencil.and.scribble", .annotate)
         tool("Record", "video.fill", .video, primary: recorder.showsSetup && !recorder.options.gif)
         tool(
@@ -92,9 +92,9 @@ struct QuickCapture: View {
           Text(recorder.phase == .paused ? "Paused" : "Recording")
           Text(recorder.timerText).monospacedDigit()
           Spacer()
-          Button("Show controls") { perform(.video) }
-          Button("Stop") { perform(.stop) }
-        }.padding(.horizontal, 16).padding(.bottom, 10)
+          Button("Show controls") { perform(.video) }.buttonStyle(QuietAction())
+          Button("Stop", systemImage: "stop.fill") { perform(.stop) }.buttonStyle(PrimaryAction())
+        }.padding(.horizontal, 18).padding(.bottom, 7)
       }
       Divider().padding(.horizontal, 18)
       if !studio.items.isEmpty {
@@ -112,7 +112,7 @@ struct QuickCapture: View {
           }
         }.padding(.horizontal, 10).frame(height: 30)
           .searchSurface(focused: searching)
-          .padding(.horizontal, 18).padding(.top, 11)
+          .padding(.horizontal, 18).padding(.top, recording ? 7 : 11)
         HStack {
           Text(query.isEmpty ? "Recent captures" : "Search results").font(
             .system(size: 15, weight: .semibold))
@@ -124,7 +124,7 @@ struct QuickCapture: View {
           }
           Button("Open library") { perform(.library) }.buttonStyle(.plain).foregroundStyle(Color.sapphire)
             .frame(minHeight: 24)
-        }.frame(height: 26).padding(.horizontal, 18).padding(.top, 7).padding(.bottom, 3)
+        }.frame(height: 26).padding(.horizontal, 18).padding(.top, recording ? 4 : 7).padding(.bottom, 3)
       }
       if recent.isEmpty {
         VStack(spacing: 8) {
@@ -145,9 +145,9 @@ struct QuickCapture: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         ScrollView {
-          LazyVStack(spacing: 2) {
+          LazyVStack(spacing: recording ? 1 : 2) {
             ForEach(recent.prefix(expanded ? recent.count : previewLimit)) { item in
-              RecentRow(studio: studio, item: item, perform: perform)
+              RecentRow(studio: studio, item: item, perform: perform, compact: recording)
             }
           }.padding(.horizontal, 9)
         }
@@ -265,6 +265,7 @@ private struct RecentRow: View {
   @ObservedObject var studio: Studio
   let item: Capture
   let perform: (QuickCapture.Action) -> Void
+  let compact: Bool
   @State private var hovering = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var body: some View {
@@ -284,7 +285,7 @@ private struct RecentRow: View {
             }
           }.frame(width: 60, height: 40).background(.primary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 6))
-          VStack(alignment: .leading, spacing: 2) {
+          VStack(alignment: .leading, spacing: compact ? 0 : 2) {
             Text(item.title).lineLimit(2).multilineTextAlignment(.leading)
               .font(.system(size: 13, weight: .medium))
             HStack(spacing: 8) {
@@ -315,7 +316,7 @@ private struct RecentRow: View {
         }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
           "More actions for \(item.display)")
       }.foregroundStyle(hovering ? Color.actionBlue : Color.secondaryInk)
-    }.padding(.horizontal, 9).frame(height: 55)
+    }.padding(.horizontal, 9).frame(height: compact ? 47 : 55)
       .background(
         hovering ? Color.actionBlue.opacity(0.09) : Color.clear,
         in: RoundedRectangle(cornerRadius: 8)
