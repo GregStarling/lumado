@@ -34,7 +34,7 @@ export const git =
 export const apple =
   '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.05 12.54c-.03-2.83 2.32-4.21 2.43-4.28-1.33-1.94-3.39-2.2-4.13-2.22-1.74-.19-3.42 1.04-4.31 1.04-.91 0-2.26-1.03-3.74-1C5.4 6.11 3.6 7.21 2.63 8.94c-2.01 3.48-.51 8.6 1.42 11.42.96 1.38 2.09 2.93 3.56 2.87 1.43-.05 1.97-.91 3.69-.91 1.7 0 2.19.91 3.68.88 1.53-.02 2.49-1.38 3.42-2.77 1.11-1.56 1.55-3.14 1.56-3.22-.03-.01-2.88-1.1-2.91-4.67ZM14.22 4.2C15 3.23 15.54 1.92 15.39.59c-1.14.05-2.56.79-3.38 1.74-.73.84-1.38 2.19-1.21 3.47 1.28.1 2.61-.64 3.42-1.6Z"/></svg>'
 export const brand =
-  '<span class="brand"><img src="/assets/mark.svg" width="38" height="38" alt="">Lumado</span>'
+  '<span class="brand"><img src="/assets/bird.png" width="38" height="38" alt="">Lumado</span>'
 export const toolbar =
   '<div class="bar">' +
   ['pointer', 'arrow', 'slant', 'box', 'dot', 'text', 'redact', 'crop', 'undo', 'redo']

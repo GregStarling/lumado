@@ -91,9 +91,9 @@ testroot=$(mktemp -d)
 mkdir "$testroot/volume" "$testroot/renders"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$testroot/volume" "$stage/Lumado.dmg"
 test "$(readlink "$testroot/volume/Applications")" = /Applications
-node scripts/beta/check-guide.cjs "$testroot/volume/Beta Guide/Start Here.html"
-cmp docs/scroll-check.html "$testroot/volume/Beta Guide/scroll-check.html"
-(cd "$testroot/volume/Beta Guide/Source and licenses" && shasum -a 256 -c SHA256SUMS)
+node scripts/beta/check-guide.cjs "$testroot/volume/Lumado Guide/Start Here.html"
+cmp docs/scroll-check.html "$testroot/volume/Lumado Guide/scroll-check.html"
+(cd "$testroot/volume/Lumado Guide/Source and licenses" && shasum -a 256 -c SHA256SUMS)
 ditto "$testroot/volume/Lumado.app" "$testroot/Lumado.app"
 hdiutil detach "$testroot/volume"
 codesign --verify --deep --strict --all-architectures "$testroot/Lumado.app"

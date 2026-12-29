@@ -1,5 +1,5 @@
 export const siteMeta = {
-  version: '1.0.1',
+  version: '1.0.2',
   repo: 'https://github.com/GregStarling/lumado',
   site: 'https://lumado.app',
   checkedDate: 'December 28, 2026',
@@ -562,7 +562,7 @@ export const competitors = [
       },
       {
         q: 'Does Lumado work on Intel Macs like CleanShot X?',
-        a: 'No. Lumado 1.0.1 targets Apple silicon Macs on macOS 15 or later only. CleanShot X supports both Intel and Apple silicon Macs.',
+        a: 'No. Lumado 1.0.2 targets Apple silicon Macs on macOS 15 or later only. CleanShot X supports both Intel and Apple silicon Macs.',
       },
     ],
   },
@@ -771,7 +771,7 @@ export const compareFaqs = [
   },
   {
     q: 'Does Lumado work on Windows or Intel Macs?',
-    a: 'No. Lumado 1.0.1 runs exclusively on Apple silicon Macs with macOS 15 (Sequoia) or later. If you need Windows support, consider Snagit, Zight, or Loom. If you need an Intel Mac app, CleanShot X and Shottr both support Intel Macs.',
+    a: 'No. Lumado 1.0.2 runs exclusively on Apple silicon Macs with macOS 15 (Sequoia) or later. If you need Windows support, consider Snagit, Zight, or Loom. If you need an Intel Mac app, CleanShot X and Shottr both support Intel Macs.',
   },
   {
     q: 'Why does Lumado not include instant hosted cloud links?',

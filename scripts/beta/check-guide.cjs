@@ -25,6 +25,7 @@ async function main() {
         }})
       })
       await page.goto(pathToFileURL(process.argv[2] || 'docs/beta.html').href)
+      await page.locator('header img').evaluate((img) => img.decode())
       await page.evaluate(source)
       const check = async () => {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -33,6 +34,9 @@ async function main() {
         assert.deepEqual(issues, [])
       }
       await check()
+      await page.getByText('Upgrading from 1.0.1 or Glint?').click()
+      await check()
+      await page.getByText('Upgrading from 1.0.1 or Glint?').click()
       await page.click('#begin')
       const position = await page.locator('#card').boundingBox()
       await page.click('#tasks summary')

@@ -2,21 +2,27 @@
 
 Take a screenshot, mark the part that matters, and paste it into a chat with your coding agent or teammates. Recapture the same area and compare the fix side by side. Lumado works offline without an account.
 
-**[Download Lumado 1.0.1 for Mac](https://github.com/GregStarling/lumado/releases/download/v1.0.1/Lumado-1.0.1.dmg)**
+**[Download Lumado 1.0.2 for Mac](https://github.com/GregStarling/lumado/releases/download/v1.0.2/Lumado-1.0.2.dmg)**
 
 Free for Apple silicon Macs with macOS 15 or later. The signed and notarized installer includes an offline guide. Optional sharing through your own server or storage provider may incur hosting costs.
 
-[Website](https://lumado.app/) &nbsp; [Compare prices](https://lumado.app/compare) &nbsp; [Release notes and checksum](https://github.com/GregStarling/lumado/releases/tag/v1.0.1)
+[Website](https://lumado.app/) &nbsp; [Compare prices](https://lumado.app/compare) &nbsp; [Release notes and checksum](https://github.com/GregStarling/lumado/releases/tag/v1.0.2)
 
 Quit any running copy of Lumado. Open the disk image, drag **Lumado** into **Applications** and open it from there. Choose **Set up screen access** to capture your screen, or try the sample in an empty library without granting permission. The **Lumado Guide** folder on the disk image includes an offline walkthrough, sample pages and source code.
 
 Updates are manual. Download the latest signed disk image and replace the app in Applications while Lumado is closed. Your local library is stored separately. See the [verification report](docs/verification.md) for test coverage and open checks.
 
+## Upgrading from 1.0.1 or Glint
+
+Quit both apps before replacing Lumado in Applications. On first launch, Lumado copies your earlier captures, edits, versions, search text, links, and recoverable recordings into its library. It also imports shortcuts, screenshot behavior, and sharing settings. If you’ve already used a newer local build, its captures and settings take priority.
+
+The original library stays in `~/Library/Application Support/Glint` as a backup. New captures go to `~/Library/Application Support/Lumado`. The import runs once. If it can’t finish, keep both folders, check available space and file access, then reopen Lumado to retry.
+
+Check screen access and **Open at login** after upgrading. If you use hosted sharing, reconnect in **Sharing**. Tokens and storage keys stay in the old Keychain entry. Check your destination and choose **Retry** in **Uploads** to resume a paused transfer.
+
 ## Quick Capture
 
-These instructions describe the 1.0.2 source build. The public 1.0.1 download has the earlier Quick Capture layout and uses a different library folder. Keep your existing library and export any captures you need before switching builds. The new build leaves the earlier folder untouched and uses its own settings and sharing credentials.
-
-Open **Lumado** from Applications or the Dock. While Lumado is running, click the viewfinder in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Lumado in Menu Bar**. The panel opens beneath the icon. To import a file, release it when the viewfinder highlights or drop it into Quick Capture. To keep Lumado on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
+Open **Lumado** from Applications or the Dock. While Lumado is running, click the camera bird in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Lumado in Menu Bar**. The panel opens beneath the icon. To import a file, release it when the bird highlights or drop it into Quick Capture. To keep Lumado on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
 
 - **Screenshot** freezes the screen. Drag over part of it or click once to take that whole display. Right-click or press Escape to cancel. The floating preview lets you edit, copy, save, pin or share.
 - **Annotate** uses the same selection and opens the editor with the arrow ready. This skips the usual after-capture action.

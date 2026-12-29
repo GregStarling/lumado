@@ -27,7 +27,7 @@ const save = (name, data) => {
 
 mkdirSync('dist', { recursive: true })
 cpSync('assets', 'dist/assets', { recursive: true })
-cpSync('../server/public/mark.svg', 'dist/assets/mark.svg')
+cpSync('../docs/bird.png', 'dist/assets/bird.png')
 
 const nav = `<a href="/#features">Features</a><a href="/best-screen-capture-tool">Why Lumado</a><a href="/compare">Compare</a><a href="/#help">Help</a><a href="${repo}">${git}GitHub</a>`
 const header = `<header><a class="brand-link" href="/" aria-label="Lumado home">${brand}</a>
@@ -57,7 +57,7 @@ function page(path, title, desc, content, opts = {}) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><meta name="description" content="${safeDesc}">
 ${path === '/404' ? '<meta name="robots" content="noindex">' : '<link rel="canonical" href="' + url + '">'}
-<meta name="theme-color" content="#f8fbff"><link rel="icon" type="image/svg+xml" href="/assets/mark.svg"><link rel="apple-touch-icon" href="/assets/icon.png">
+<meta name="theme-color" content="#f8fbff"><link rel="icon" type="image/png" href="/assets/icon.png"><link rel="apple-touch-icon" href="/assets/icon.png">
 <meta property="og:type" content="${ogType}"><meta property="og:site_name" content="Lumado"><meta property="og:title" content="${safeTitle}"><meta property="og:description" content="${safeDesc}"><meta property="og:url" content="${url}">
 <meta property="og:image" content="${site}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${escapeAttr(ogAlt)}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safeTitle}"><meta name="twitter:description" content="${safeDesc}"><meta name="twitter:image" content="${site}/assets/social.jpg">
@@ -73,7 +73,7 @@ const features = [
     'quickcapture',
     'Capture',
     'Grab the part that matters.',
-    'Click Lumado in the menu bar or Dock. Choose a region, a window, or the whole screen. For a long conversation, choose Scroll and move down in overlapping steps.',
+    'Click Lumado in the menu bar or Dock. Choose a region, a window, or the whole screen. Use the five-second timer to capture an open menu, or choose Scroll for a long conversation.',
     'Quick Capture with Screenshot, Annotate, Record, GIF, Window, Full Screen and Scroll controls',
   ],
   [
@@ -136,7 +136,7 @@ const questions = [
   [
     'updates',
     'How do I get updates?',
-    `Quit Lumado and replace the copy in Applications with the <a href="${repo}/releases/latest">latest signed release</a>. Your local library is stored separately. If a download fails, try the disk image listed on the release page.`,
+    `Quit Lumado and replace the copy in Applications with the <a href="${repo}/releases/latest">latest signed release</a>. On the first launch after 1.0.1, Lumado copies your captures, edits and settings and keeps the original library as a backup. Check screen access and reconnect hosted sharing if you use it. <a href="${repo}#upgrading-from-101-or-glint">Read the upgrade guide</a>.`,
   ],
 ]
 

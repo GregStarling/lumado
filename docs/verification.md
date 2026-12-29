@@ -2,11 +2,26 @@
 
 ## Lumado 1.0.2, build 16
 
-Quick Capture now shows video and GIF settings inline. The five-second timer waits before freezing the screen. This build uses `app.lumado.desktop` and `~/Library/Application Support/Lumado/lumado.sqlite`. The public 1.0.1 disk image predates the identifier change. Its separate library and preferences are not automatically imported.
+Quick Capture shows video and GIF settings inline. The five-second timer waits before freezing the screen. The Apple silicon app uses `app.lumado.desktop` and `~/Library/Application Support/Lumado/lumado.sqlite`. Installation is manual.
 
-The default Swift suite passed all 84 tests. The timer test observed 5, 4, 3, 2 and 1, checked cancellation and duplicate requests, and simulated access being revoked before the freeze. The isolated accessibility walkthrough switched from Record to GIF and back to the home view in the same Quick Capture window. The package check found seven arm64 executables. The offline guide passed at widths of 320, 960 and 1,140 pixels.
+### Upgrade from the public installer
 
-For a hands-on check, choose **5s Timer** and open a menu in another app. Confirm that the frozen screen includes the menu and omits the countdown. Drag a region, then repeat with a single click for a whole display. Try Cancel during the countdown. In Record and GIF, check Escape during area selection and close setup with the red button. Live screen capture, device recording and an upgrade from the public image were not exercised by the automated checks.
+The public 1.0.1 disk image has SHA-256 `014442b864890d14f122a98c33a5684895296d4be61a97bdd9467e5d811a6de1`. Its signed application uses `app.glint.desktop`. The local build 15 rebuild described below already had the new identifier, so it cannot represent a public upgrade.
+
+The public app’s isolated fixture generated four original images, thumbnails, searchable metadata, a version pair and an editable Spotlight mark. The import test opened those originals byte for byte, rendered the edits and compared the earlier folder before and after import. To replay it, point `LUMADO_101_FIXTURE` at an isolated copy of the sample directory containing `glint.sqlite` from the 1.0.1 fixture. Run `swift test --filter LibraryMigrationTests`. The real-installer test skips without that input.
+
+Separate tests covered merging with an existing Lumado library, interrupted recordings, committed SQLite WAL rows, shortcut and window preferences, upload history, paused transfers, repeat launches, a missing original, symbolic links, empty or corrupt databases and concurrent launches. A failed import leaves the active library untouched. Old credentials stay in Keychain. Users with hosted sharing reconnect and explicitly retry pending uploads.
+
+### Candidate checks
+
+- The integrated local run passed 102 Swift tests and 18 server tests using disposable PostgreSQL, disk and RustFS. The browser workflow, 60 web accessibility scans, failure recovery and two separate Mac invitation tests passed. The signed package passed the Mac accessibility walkthrough. Its seven executables are arm64. The offline guide passed at 320, 960 and 1,140 pixels.
+- A test-owned window supplied six 1,920 × 1,080 screenshots and a 15-second silent video across three segments. Two five-frame scrolling tests produced editable 1,280 × 2,400 images. Synthetic tests checked GIF recovery, pause and resume, trimming, audio timing, countdown cancellation and permission rechecks.
+- The separate display diagnostic passed with an explicit allowlist. A single small included panel originally appeared at the output origin. A display-sized transparent test panel now places the marker inside the expected 192 × 192 crop of a 3,024 × 1,964 frame. Only the test panel was included.
+- The disposable updater installed, relaunched and retained its sample library, edits and settings. It uses test identities and a loopback feed. Automatic updates remain disabled in the distributed app.
+
+### Hands-on checks
+
+On a test Mac, install over the public build and check the library, edited versions, shortcuts, login after restart and permission recovery. Choose **5s Timer**, open a menu in another app and check that the menu appears without the countdown. Try a region, a whole display, a separate window and cancellation. Record a camera bubble with microphone and system sound through pause and resume. Check playback and sync. These hardware and interactive checks are separate from the isolated tests above.
 
 ## Lumado 1.0.1, build 15 · local rebuild
 
@@ -157,7 +172,7 @@ Open Lumado from the Dock or Applications and use [the offline Mac check](mac-ch
 | macOS | The user confirmed Open at login was enabled. Repeated denial was tested in simulation. | Open at login showed as enabled on this Mac during RC 3 testing. Confirm startup at a normal login. Real permission denial and revocation are still unverified. |
 | Recording | The user verified recording and playback with both sound sources, camera and two pauses. | The new copy reported microphone and camera access would be requested when needed. Live recording was not repeated. The measured sync figures below use synthetic cues. |
 
-An earlier display test restricted to an explicit window allowlist failed its pixel check in three attempts. Ordinary display capture with the production filter was later confirmed by the user. The isolated diagnostic remains unresolved. No personal media was inspected.
+An earlier display test restricted to an explicit window allowlist failed its pixel check in three attempts. Ordinary display capture with the production filter was later confirmed by the user. The updated diagnostic passed on build 16, as described above. No personal media was inspected.
 
 ## RC 1 results
 
@@ -217,7 +232,7 @@ for seconds in 3 3 3 3 2; do sleep "$seconds"; ps -p "$pid" -o rss=,etime=; done
 wait "$pid"
 ```
 
-The unresolved allowlist experiment is a separate diagnostic. Run `swift test -Xswiftc -DLUMADO_LIVE_WINDOW -Xswiftc -DLUMADO_DISPLAY_DIAGNOSTIC --filter LiveWindowTests.testIsolatedDisplayMarker` to reproduce it. It draws a small synthetic marker briefly. No full desktop or ambient sound is included.
+The allowlist experiment is a separate diagnostic. Run `swift test -Xswiftc -DLUMADO_LIVE_WINDOW -Xswiftc -DLUMADO_DISPLAY_DIAGNOSTIC --filter LiveWindowTests.testIsolatedDisplayMarker` to reproduce it. It draws a small synthetic marker briefly. No full desktop or ambient sound is included.
 
 ## Distribution and other limits
 

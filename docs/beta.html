@@ -2,10 +2,10 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Lumado for Mac · Getting started</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f8fafc;color:#0f172a;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+*{box-sizing:border-box}body{overflow-wrap:anywhere;margin:0;background:#f8fafc;color:#0f172a;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 main{max-width:724px;padding:36px 24px 60px;margin:auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 header{padding-bottom:20px;border-bottom:1px solid #cbd5e1}header strong{font-size:20px;display:flex;align-items:center;gap:9px}
 .tag,small,footer{font-size:13px;color:#475569}h1,h2{letter-spacing:-.035em;line-height:1.14}h1{font-size:clamp(32px,5vw,43px);margin:34px 0 14px}h2{font-size:25px;margin:32px 0 8px}
@@ -30,26 +30,13 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 @media(max-height:420px){dialog[open]{overflow:auto}#tasks{overflow:visible}}
 </style>
 <main>
-<header><strong><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="33" height="33" viewBox="0 0 48 48">
-<defs>
-<linearGradient id="bg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-<stop offset="0%" stop-color="#141e36"/>
-<stop offset="100%" stop-color="#0b1222"/>
-</linearGradient>
-<linearGradient id="lens" x1="23" y1="11" x2="37" y2="25" gradientUnits="userSpaceOnUse">
-<stop offset="0%" stop-color="#60a5fa"/>
-<stop offset="100%" stop-color="#2563eb"/>
-</linearGradient>
-</defs>
-<rect aria-hidden="true" width="33" height="33" rx="13" fill="url(#bg)"/>
-<rect x="0.75" y="0.75" width="46.5" height="46.5" rx="12.25" fill="none" stroke="#93c5fd" stroke-opacity="0.18" stroke-width="1.5"/>
-<path d="M13 11V31C13 33.76 15.24 36 18 36H37" fill="none" stroke="#f8fafc" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="30" cy="18" r="6.8" fill="url(#lens)"/>
-<circle cx="30" cy="18" r="2.2" fill="#f0f7ff"/>
-</svg> Lumado</strong><span class="tag">1.0.2 · Build 16 · macOS 15 or later</span></header>
+<header><strong><img src="bird.png" width="40" height="40" alt=""> Lumado</strong><span class="tag">1.0.2 · Build 16 · macOS 15 or later</span></header>
 <h1>Show me what changed.</h1>
 <p>Try the sample below to capture a change, compare two versions and share the result.</p>
 <p>Open the disk image, drag Lumado to Applications, then open it from there. You don’t need an account. Captures start on your Mac.</p>
+<details><summary>Upgrading from 1.0.1 or Glint?</summary>
+<p>Quit both apps before replacing Lumado. When it opens, it copies your earlier captures, versions, edits, and settings. Existing Lumado items take priority. Keep <code>~/Library/Application Support/Glint</code> as a backup. New captures go to <code>~/Library/Application Support/Lumado</code>.</p>
+<p>Check screen access and Open at login. For hosted links, reconnect in Sharing and choose Retry in Uploads for each paused file. Old credentials stay in Keychain. If the import fails, keep both folders, check storage and permissions, and reopen Lumado to try again.</p></details>
 <details><summary>Need help opening Lumado or granting access?</summary>
 <p>If your Mac blocks the app, stop and note the exact message. Keep your security settings on.</p>
 <p>For screen capture, choose <strong>Set up screen access</strong>. In System Settings, go to Privacy &amp; Security → Screen &amp; System Audio Recording. Enable Lumado in the top list. If missing, drag Lumado’s tile into that list or use + to choose it from Applications. Reopen Lumado if macOS asks. Microphone and camera are optional.</p>
