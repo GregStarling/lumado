@@ -535,8 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     MenuBar.configure(status, rightArea: NSScreen.screens.first?.auxiliaryTopRightArea)
     if let button = status.button {
-      let icon = NSImage(systemSymbolName: "viewfinder.circle.fill", accessibilityDescription: "Lumado")
-      button.image = icon?.withSymbolConfiguration(.init(pointSize: 17, weight: .medium)) ?? icon
+      button.image = MenuBar.icon
       button.setAccessibilityLabel("Lumado")
       button.toolTip = "Lumado Quick Capture — drop files to import"
       button.target = self

@@ -2,6 +2,19 @@ import AppKit
 
 @MainActor
 enum MenuBar {
+  static let icon: NSImage? = {
+    let url = Bundle.main.url(forResource: "MenuBird", withExtension: "svg")
+      ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Resources/MenuBird.svg")
+    if let bird = NSImage(contentsOf: url) {
+      bird.isTemplate = true
+      return bird
+    }
+    return NSImage(systemSymbolName: "viewfinder.circle.fill", accessibilityDescription: "Lumado")?
+      .withSymbolConfiguration(.init(pointSize: 17, weight: .medium))
+  }()
+
+
   static let name = "LumadoCapture"
   static func positionKey(_ name: String) -> String { "NSStatusItem Preferred Position " + name }
 
