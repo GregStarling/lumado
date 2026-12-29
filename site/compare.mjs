@@ -14,27 +14,25 @@ function renderStatus(cell) {
 
 function priceGrid() {
   const heading = (p) =>
-    p.slug
-      ? `<a href="/compare/${p.slug}">${p.name}</a><small>${p.plan}</small>`
-      : `<a href="/best-screen-capture-tool">${p.name}</a><small>${p.plan}</small>`
+    `<a href="${p.url}" aria-label="${p.name} ${p.slug ? 'pricing' : 'release'}">${p.name}</a><small>${p.plan}</small>`
   const price = (p) => `<strong>${p.price}</strong><small>${p.period}</small>`
   const free = (p) => (p.freeUrl ? `<a href="${p.freeUrl}">${p.free}</a>` : p.free)
-  const cells = (tag, value) => apps.map((p) => `<${tag}>${value(p)}</${tag}>`).join('')
+  const cells = (tag, value) => apps.map((p) => `<${tag}${tag === 'th' ? ' scope="col"' : ''}>${value(p)}</${tag}>`).join('')
   return `<table class="grid"><caption class="sr">First-year prices for one user in US dollars, before taxes</caption>
 <thead><tr><th scope="col">App and plan</th>${cells('th', heading)}</tr></thead>
 <tbody><tr class="cost"><th scope="row">First year</th>${cells('td', price)}</tr>
 <tr><th scope="row">Free option</th>${cells('td', free)}</tr>
 <tr><th scope="row">What to know</th>${cells('td', (p) => p.detail)}</tr>
-<tr class="source-row"><th scope="row">Deep dive</th>${cells('td', (p) =>
+<tr class="source-row"><th scope="row">Compare</th>${cells('td', (p) =>
     p.slug
       ? `<a class="vs-inline" href="/compare/${p.slug}" aria-label="Compare Lumado vs. ${p.name}">vs. ${p.name} ${ic('next')}</a>`
       : `<a class="vs-inline" href="/best-screen-capture-tool">Why Lumado ${ic('next')}</a>`,
   )}</tr></tbody>
 </table>
-<div class="mobile-prices"><h2>First-year price</h2>${apps
+<div class="mobile-prices"><h2>First-year prices</h2>${apps
     .map(
       (p) =>
-        `<details><summary><span>${p.name}<small>${p.plan}</small>${p.mobile ? '<small class="mobile-note">' + p.mobile + '</small>' : ''}</span><span>${price(p)}</span></summary><p>${p.detail}</p><p>Free option <b>${free(p)}</b></p><div class="mobile-links">${p.slug ? `<a class="source" href="/compare/${p.slug}">Compare Lumado vs. ${p.name}</a>` : `<a class="source" href="/best-screen-capture-tool">Why Lumado</a>`}<a class="source" href="${p.url}">Official ${p.name} pricing</a></div></details>`,
+        `<details><summary><span>${p.name}<small>${p.plan}</small>${p.mobile ? '<small class="mobile-note">' + p.mobile + '</small>' : ''}</span><span>${price(p)}</span></summary><p>${p.detail}</p><p>Free option · ${free(p)}</p><div class="mobile-links">${p.slug ? `<a class="source" href="/compare/${p.slug}">Lumado vs. ${p.name}</a>` : `<a class="source" href="/best-screen-capture-tool">Why Lumado</a>`}<a class="source" href="${p.url}">${p.slug ? p.name + ' pricing' : 'Release notes'}</a></div></details>`,
     )
     .join('')}</div>`
 }
