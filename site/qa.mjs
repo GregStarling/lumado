@@ -6,12 +6,21 @@ import { createServer } from 'node:http'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { resolve, extname } from 'node:path'
 import { once } from 'node:events'
+import { siteMeta } from './data.mjs'
 const require = createRequire(new URL('../server/package.json', import.meta.url))
 const { chromium } = require('playwright'),
   axe = require('axe-core')
 const root = fileURLToPath(new URL('dist/', import.meta.url))
 const { hosting } = JSON.parse(readFileSync(new URL('firebase.json', import.meta.url)))
 const prod = process.argv[2]
+
+// A Windows release could become GitHub's latest release independently of the Mac app.
+const { repo, version, dmg, release } = siteMeta
+assert.equal(dmg, `${repo}/releases/download/v${version}/Lumado-${version}.dmg`)
+assert.equal(release, `${repo}/releases/tag/v${version}`)
+const macRedirect = hosting.redirects.find((rule) => rule.source === '/download')
+assert.equal(macRedirect?.type, 302)
+assert.equal(macRedirect.destination, dmg)
 
 function resolveCleanUrl(route) {
   if (route === '/') return resolve(root, 'index.html')
@@ -99,10 +108,15 @@ async function audit(page, width, expectedPath) {
   )
   assert.ok(checks.ldCount >= 1, `Missing JSON-LD on ${expectedPath}`)
   assert.deepEqual(checks.failures, [], `axe violations on ${expectedPath} at ${width}px`)
-  assert.equal(
-    await page.locator('.download').getAttribute('href'),
-    hosting.redirects[0].destination,
-  )
+  assert.equal(await page.locator('.download').getAttribute('href'), dmg)
+  for (const url of [release, dmg + '.sha256']) {
+    assert.equal(await page.locator(`footer a[href="${url}"]`).count(), 1)
+  }
+  if (expectedPath === '/') {
+    for (const url of [dmg, release]) {
+      assert.equal(await page.locator(`#updates a[href="${url}"]`).count(), 1)
+    }
+  }
 }
 
 const allRoutes = [

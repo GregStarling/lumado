@@ -12,7 +12,7 @@ node site/qa.mjs
 node site/qa.mjs https://lumado.app
 ```
 
-For a release, update the version in `data.mjs` and the download redirect in `firebase.json`. Compare the published DMG with the signed original and verify its checksum. Check the annual and one-time prices in `compare.mjs` against the linked vendor pages. Loom’s calculator defaults to monthly billing. Select one user and annual billing.
+For a Mac release, update the version in `data.mjs` and the `/download` redirect in `firebase.json`. Pin Mac links to the Mac tag so a Windows release can ship independently. Compare the published DMG with the signed original and verify its checksum before deploying the site. Check the annual and one-time prices in `compare.mjs` against the linked vendor pages. Loom’s calculator defaults to monthly billing. Select one user and annual billing.
 
 ## Hosting
 

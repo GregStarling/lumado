@@ -136,7 +136,7 @@ const questions = [
   [
     'updates',
     'How do I get updates?',
-    `Quit Lumado and replace the copy in Applications with the <a href="${repo}/releases/latest">latest signed release</a>. On the first launch after 1.0.1, Lumado copies your captures, edits and settings and keeps the original library as a backup. Check screen access and reconnect hosted sharing if you use it. <a href="${repo}#upgrading-from-101-or-glint">Read the upgrade guide</a>.`,
+    `Quit Lumado, open the <a href="${dmg}">Mac disk image</a> and replace the copy in Applications. See the <a href="${release}">Mac ${version} release notes and checksum</a>. On the first launch after 1.0.1, Lumado copies your captures, edits and settings and keeps the original library as a backup. Check screen access and reconnect hosted sharing if you use it. <a href="${repo}/blob/v${version}/README.md#upgrading-from-101-or-glint">Read the upgrade guide</a>.`,
   ],
 ]
 
