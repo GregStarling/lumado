@@ -239,19 +239,16 @@ final class RecordSelectionWindow: NSWindow {
             if !region.isEmpty {
                 NSColor.clear.setFill()
                 region.fill(using: .copy)
-                NSColor.white.setStroke()
-                NSBezierPath(rect: region).stroke()
+                SelectionOverlay.outline(region)
                 label = "\(Int(region.width)) × \(Int(region.height))"
             }
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold),
-                .foregroundColor: NSColor.white
+                .foregroundColor: SelectionOverlay.ink
             ]
             let size = label.size(withAttributes: attributes)
             let point = CGPoint(x: bounds.midX - size.width / 2, y: bounds.maxY - 80)
-            NSColor.black.withAlphaComponent(0.85).setFill()
-            NSBezierPath(roundedRect: CGRect(origin: point, size: size).insetBy(dx: -14, dy: -9),
-                         xRadius: 12, yRadius: 12).fill()
+            SelectionOverlay.plate(CGRect(origin: point, size: size).insetBy(dx: -14, dy: -9))
             label.draw(at: point, withAttributes: attributes)
         }
     }

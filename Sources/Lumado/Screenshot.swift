@@ -303,8 +303,7 @@ final class RegionPicker: NSView {
       ctx.clip(to: selection)
       ctx.draw(image, in: bounds)
       ctx.restoreGState()
-      NSColor.white.setStroke()
-      NSBezierPath(rect: selection).stroke()
+      SelectionOverlay.outline(selection)
     }
     if (scrollMode || clickForDisplay) && anchor == nil {
       let help =
@@ -312,15 +311,11 @@ final class RegionPicker: NSView {
         ? "Select the scrolling content — Esc to cancel"
         : "Drag to select, click for full screen, or Esc to cancel") as NSString
       let attributes: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor.white,
+        .font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: SelectionOverlay.ink,
       ]
       let size = help.size(withAttributes: attributes)
       let origin = CGPoint(x: bounds.midX - size.width / 2, y: bounds.maxY - 80)
-      NSColor.black.withAlphaComponent(0.84).setFill()
-      NSBezierPath(
-        roundedRect: CGRect(origin: origin, size: size).insetBy(dx: -15, dy: -10),
-        xRadius: 12, yRadius: 12
-      ).fill()
+      SelectionOverlay.plate(CGRect(origin: origin, size: size).insetBy(dx: -15, dy: -10))
       help.draw(at: origin, withAttributes: attributes)
     }
     let sx = CGFloat(image.width) / bounds.width
@@ -328,23 +323,18 @@ final class RegionPicker: NSView {
     let px = Int(point.x * sx)
     let py = Int((bounds.height - point.y) * sy)
     let pos = CGPoint(
-      x: point.x + 200 < bounds.width ? point.x + 18 : point.x - 200,
+      x: point.x + 204 <= bounds.width ? point.x + 18 : point.x - 200,
       y: point.y > 124 ? point.y - 116 : point.y + 18)
-    NSColor.black.withAlphaComponent(0.88).setFill()
-    NSBezierPath(
-      roundedRect: CGRect(origin: pos, size: CGSize(width: 186, height: 102)), xRadius: 10,
-      yRadius: 10
-    ).fill()
+    SelectionOverlay.plate(CGRect(origin: pos, size: CGSize(width: 186, height: 102)))
     let lens = CGRect(x: pos.x + 6, y: pos.y + 34, width: 174, height: 62)
     ctx.saveGState()
-    ctx.clip(to: lens)
+    NSBezierPath(roundedRect: lens, xRadius: 7, yRadius: 7).addClip()
     ctx.interpolationQuality = .none
     ctx.translateBy(x: lens.midX - point.x * sx * 6, y: lens.midY - point.y * sy * 6)
     ctx.scaleBy(x: sx * 6, y: sy * 6)
     ctx.draw(image, in: bounds)
     ctx.restoreGState()
-    NSColor.white.setStroke()
-    NSBezierPath(rect: CGRect(x: lens.midX - 3, y: lens.midY - 3, width: 6, height: 6)).stroke()
+    SelectionOverlay.outline(CGRect(x: lens.midX - 3, y: lens.midY - 3, width: 6, height: 6))
     let label =
       anchor == nil
       ? "\(px), \(py)   Esc" : "\(Int(selection.width*sx)) × \(Int(selection.height*sy)) px"
@@ -352,7 +342,7 @@ final class RegionPicker: NSView {
       at: CGPoint(x: pos.x + 12, y: pos.y + 10),
       withAttributes: [
         .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-        .foregroundColor: NSColor.white,
+        .foregroundColor: SelectionOverlay.ink,
       ])
   }
   override func mouseMoved(with event: NSEvent) {

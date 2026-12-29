@@ -1,6 +1,8 @@
 import SwiftUI
 
 extension Color {
+  static let skyStart = Color(red: 0.87, green: 0.94, blue: 1)
+  static let skyEnd = Color(red: 0.98, green: 0.99, blue: 1)
   static let stageInk = Color(red: 0.031, green: 0.061, blue: 0.133)
   static let secondaryInk = Color(red: 0.24, green: 0.33, blue: 0.46)
   static let actionBlue = Color(red: 0.06, green: 0.31, blue: 0.70)
@@ -20,10 +22,7 @@ extension View {
       .foregroundStyle(Color.stageInk)
       .background {
         LinearGradient(
-          colors: [
-            Color(red: 0.87, green: 0.94, blue: 1),
-            Color(red: 0.98, green: 0.99, blue: 1),
-          ], startPoint: .topLeading, endPoint: .bottomTrailing
+          colors: [.skyStart, .skyEnd], startPoint: .topLeading, endPoint: .bottomTrailing
         ).ignoresSafeArea()
       }
       .environment(\.colorScheme, .light)
@@ -75,6 +74,35 @@ extension View {
       .overlay(shape.strokeBorder(Color.actionBlue.opacity(0.14), lineWidth: 0.75))
       .shadow(color: Color.actionBlue.opacity(0.075), radius: 6, y: 3)
     }
+  }
+}
+
+// AppKit draws these overlays over the actual desktop. Only the readouts use our gradient.
+@MainActor enum SelectionOverlay {
+  static let ink = NSColor(Color.stageInk)
+  private static let blue = NSColor(Color.sapphire)
+  private static let sky = NSGradient(starting: NSColor(Color.skyStart), ending: NSColor(Color.skyEnd))!
+
+  static func plate(_ rect: CGRect) {
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    let path = NSBezierPath(roundedRect: rect, xRadius: 12, yRadius: 12)
+    ink.withAlphaComponent(0.45).setStroke()
+    path.lineWidth = 2
+    path.stroke()
+    path.addClip()
+    sky.draw(from: CGPoint(x: rect.minX, y: rect.maxY),
+             to: CGPoint(x: rect.maxX, y: rect.minY), options: [])
+  }
+
+  static func outline(_ rect: CGRect) {
+    guard !rect.isEmpty else { return }
+    blue.setStroke()
+    let outside = NSBezierPath(rect: rect.insetBy(dx: -1.5, dy: -1.5))
+    outside.lineWidth = 2
+    outside.stroke()
+    NSColor.white.setStroke()
+    NSBezierPath(rect: rect.insetBy(dx: -0.5, dy: -0.5)).stroke()
   }
 }
 
