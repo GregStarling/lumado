@@ -425,14 +425,14 @@ h3 {
   font-size: clamp(23px, 2.2vw, 30px);
 }
 .showcase {
-  padding: 54px 0 104px;
+  padding: 64px 0 80px;
 }
 .choices {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 34px;
-  margin: 28px 0 38px;
+  margin: 20px 0 32px;
   border-bottom: 1px solid #d7e0ed;
 }
 .choices a {
@@ -453,8 +453,8 @@ h3 {
 }
 .feature {
   display: grid;
-  grid-template-columns: 31% 63%;
-  gap: 6%;
+  grid-template-columns: 37% 60%;
+  gap: 3%;
   align-items: center;
   margin-top: 24px;
 }
@@ -468,19 +468,24 @@ h3 {
   letter-spacing: -0.016em;
   margin-top: 16px;
 }
+.feature b,
+.help b {
+  font-weight: 600;
+  color: var(--navy);
+}
 .feature figure {
   margin: 0;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #d7e7ff, #eef3fb);
-  border-radius: 26px;
-  aspect-ratio: 1.59;
+  background: #f2f5f8;
+  border-radius: 18px;
+  aspect-ratio: 1.54;
   overflow: hidden;
   container-type: inline-size;
 }
 .feature img {
-  max-height: 54cqw;
-  max-width: 90%;
+  max-height: 57cqw;
+  max-width: 94%;
   height: auto;
   width: auto;
   border-radius: 1.6cqw;
@@ -604,8 +609,8 @@ footer a {
 }
 @media (max-width: 970px) {
   .feature {
-    grid-template-columns: 36% 59%;
-    gap: 5%;
+    grid-template-columns: 42% 54%;
+    gap: 4%;
   }
   .feature p {
     font-size: 16px;
@@ -636,10 +641,10 @@ footer a {
   .feature figure {
     width: 100%;
     border-radius: 16px;
-    aspect-ratio: 1.2;
+    aspect-ratio: 1.05;
   }
   .feature img {
-    max-height: 72cqw;
+    max-height: 86cqw;
     border-radius: 2.2cqw;
   }
   .feature p {

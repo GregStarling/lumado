@@ -72,42 +72,42 @@ const features = [
   [
     'quickcapture',
     'Capture',
-    'Grab the part that matters.',
-    'Click Lumado in the menu bar or Dock. Choose a region, a window, or the whole screen. Use the five-second timer to capture an open menu, or choose Scroll for a long conversation.',
+    'Capture an open menu',
+    'Open Lumado from the menu bar or Dock. Click <b>5s Timer</b>, open the menu and wait for the screen to freeze. Drag around the part you want. You can also capture a window, a full display or a scrolling page.',
     'Quick Capture with Screenshot, Annotate, Record, GIF, Window, Full Screen and Scroll controls',
   ],
   [
     'spotlight',
     'Annotate',
-    'Point to the exact detail.',
-    'Draw an arrow, add a note, or use Spotlight to dim everything outside your selection. Copy the result and paste it into a chat that accepts images.',
+    'Highlight one detail',
+    'Choose <b>Spotlight</b> and drag around a headline or button. The rest of the image dims. Add an arrow or a note, then choose <b>Copy</b> and paste the image into your chat.',
     'The Lumado editor with a spotlight around a headline',
   ],
   [
     'privacy',
     'Redact',
-    'Cover private details before you paste.',
-    'Review privacy looks for email addresses, phone numbers, card numbers, and IP addresses on your Mac. Check its suggestions, then use Redact to cover anything it missed.',
+    'Hide private details',
+    'Open <b>Review privacy</b> to check suggested matches for emails, phone numbers, card numbers and IPv4 addresses. Choose what to cover. Use <b>Redact</b> for anything the scan missed.',
     'A local privacy review suggesting an email and phone number to redact',
   ],
   [
     'comparison',
     'Compare',
-    'Check the fix in the same frame.',
-    'Choose Recapture to grab the same region again. Compare the two versions side by side and copy them as one image. Check both versions for private details first.',
+    'Check the fix',
+    'Choose <b>Recapture</b> to take another screenshot of a saved region. Use <b>Compare</b> to see both versions side by side or stacked. Check each for private details before you choose <b>Copy both</b>.',
     'A pair of labeled screenshots comparing a design before and after a change',
   ],
   [
     'recorder',
     'Record',
-    'Show how to reproduce it.',
-    'Record a short GIF or an MP4 when a still image misses the problem. Add system audio, your microphone, or a camera bubble when you need them.',
+    'Record the steps',
+    'Choose <b>Record</b> for an MP4. Include system audio, your microphone or a camera bubble, and zoom in on clicks. Choose <b>GIF</b> for a silent clip up to 60 seconds.',
     'Lumado recorder with area, sound, camera and pointer options',
   ],
 ]
 
 const featureSection = `<section class="wrap showcase" id="features" aria-labelledby="feature-title">
-<h2 id="feature-title">A closer look at Lumado</h2>
+<h2 id="feature-title">How Lumado works</h2>
 <div class="choices" aria-label="Capture tools" role="group">${features.map(([id, name], i) => `<a href="#tool-${id}" ${i === 0 ? 'aria-current="true"' : ''}>${name}</a>`).join('')}</div>
 ${features.map(([id, name, title, copy, alt]) => `<article id="tool-${id}" class="feature"><div><h3>${title}</h3><p>${copy}</p></div><figure><img src="/assets/${id}.webp" alt="${alt}" loading="lazy"></figure></article>`).join('')}
 </section>`
