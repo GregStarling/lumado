@@ -120,30 +120,30 @@ const questions = [
   ],
   [
     'access',
-    'What if my first screenshot won’t capture?',
-    `Open <b>System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b>. If Lumado is missing, drag its tile from the setup guide to the list. Turn it on and reopen the app. You can also try the built-in sample without granting access.`,
+    'Why can’t I take a screenshot?',
+    `In System Settings, open <b>Privacy &amp; Security</b>, then <b>Screen &amp; System Audio Recording</b>. Turn on Lumado and reopen it. If it’s missing, drag its tile from the setup guide into the list. In an empty library, <b>Try a sample</b> works without screen access.`,
   ],
   [
     'paste',
-    'Does Lumado send screenshots to my coding agent?',
-    `No. Choose <b>Copy</b> after you mark up the screenshot, then paste it into the chat yourself. You can also save a PNG and attach it where pasting isn’t supported. The service you choose handles the image you send.`,
+    'Does Lumado send images to my coding agent?',
+    `No. Choose <b>Copy</b> and paste the edited image into your chat, or save a PNG and attach it yourself. Once you send it, the chat service handles that copy.`,
   ],
   [
     'privacy',
-    'Where are my captures stored?',
-    `Your library, editable originals, and recognized text stay on your Mac by default. Redacting a copy leaves its original in the library. Share via Mac sends a copy to the app you select. Hosted links require <a href="${repo}/blob/main/docs/sharing.md">your own server or storage</a>. This site uses no analytics scripts or tracking cookies.`,
+    'Where does Lumado save my captures?',
+    `Lumado keeps your originals, edits and recognized text on your Mac by default. Redacting a screenshot leaves the original in your library. <b>Share via Mac</b> sends a copy to the app you choose. Links require <a href="${repo}/blob/v${version}/docs/sharing.md">your own server or storage</a>. Object storage links are public. This site uses no analytics scripts or tracking cookies.`,
   ],
   [
     'updates',
     'How do I get updates?',
-    `Quit Lumado, open the <a href="${dmg}">Mac disk image</a> and replace the copy in Applications. See the <a href="${release}">Mac ${version} release notes and checksum</a>. On the first launch after 1.0.1, Lumado copies your captures, edits and settings and keeps the original library as a backup. Check screen access and reconnect hosted sharing if you use it. <a href="${repo}/blob/v${version}/README.md#upgrading-from-101-or-glint">Read the upgrade guide</a>.`,
+    `Updates are manual. Quit Lumado and Glint, open the <a href="${dmg}">Mac disk image</a> and replace Lumado in Applications. See the <a href="${release}">${version} release notes and checksum</a>. On first launch, Lumado imports your 1.0.1 or Glint library and keeps the original. Check screen access and Open at login. Reconnect hosted sharing if you use it. <a href="${repo}/blob/v${version}/README.md#upgrading-from-101-or-glint">Read the upgrade guide</a>.`,
   ],
 ]
 
-const help = `<section class="wrap help" id="help"><div><h2>Getting started</h2><a href="${repo}#quick-capture">Read the guide ${ic('next')}</a></div><div>${questions.map(([id, q, a]) => `<details id="${id}"><summary>${q}</summary><p>${a}</p></details>`).join('')}</div></section>`
+const help = `<section class="wrap help" id="help"><div><h2>Getting started</h2><a href="${repo}/blob/v${version}/README.md#quick-capture">Read the Mac guide ${ic('next')}</a></div><div>${questions.map(([id, q, a]) => `<details id="${id}"><summary>${q}</summary><p>${a}</p></details>`).join('')}</div></section>`
 
 const home = `<main id="main"><div class="masthead">${header}<section class="hero">${headline}${frame}</section></div>${featureSection}
-<section class="price-band"><div class="wrap"><div><h2>The full Mac app is free.</h2><p>No account or subscription required. See <a href="/best-screen-capture-tool">why Lumado stands out</a> or inspect all 33 features side by side.</p></div><a class="secondary" href="/compare">Compare tools ${ic('next')}</a></div></section>
+<section class="price-band"><div class="wrap"><div><h2>Free for personal and commercial use</h2><p>The <a href="/best-screen-capture-tool">full Mac app</a> works offline without an account. Optional hosting may cost extra.</p></div><a class="secondary" href="/compare">Compare six apps ${ic('next')}</a></div></section>
 ${help}</main>`
 
 const homeSchema = graph(

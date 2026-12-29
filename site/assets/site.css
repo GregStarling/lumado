@@ -502,10 +502,13 @@ h3 {
   align-items: center;
   gap: 30px;
   justify-content: space-between;
-  padding: 72px 0;
+  padding: 54px 0;
+}
+.price-band h2 {
+  font-size: clamp(27px, 2.45vw, 35px);
 }
 .price-band p {
-  margin-top: 12px;
+  margin-top: 10px;
 }
 .secondary,
 .help > div > a {
@@ -524,7 +527,8 @@ h3 {
   border-radius: 13px;
   min-height: 52px;
   padding: 10px 22px;
-  border: 1px solid #9bb3e5;
+  border: 1px solid #91afde;
+  background: #ffffff80;
 }
 .secondary:hover {
   background: #fff;
@@ -532,15 +536,18 @@ h3 {
 }
 .help {
   display: grid;
-  grid-template-columns: 36% 1fr;
-  gap: 6%;
-  padding: 100px 0;
+  grid-template-columns: 37% 60%;
+  gap: 3%;
+  padding: 78px 0;
 }
 .help > div > a {
-  margin-top: 12px;
+  margin-top: 8px;
+}
+.help details:first-child {
+  border-top: 1px solid var(--rule);
 }
 .help details {
-  border-bottom: 1px solid #dae3f1;
+  border-bottom: 1px solid var(--rule);
 }
 summary {
   list-style: none;
@@ -556,7 +563,7 @@ summary::-webkit-details-marker {
   justify-content: space-between;
   font-weight: 560;
   letter-spacing: -0.022em;
-  padding: 21px 0;
+  padding: 19px 0;
   gap: 25px;
 }
 .help summary:after {
@@ -658,10 +665,10 @@ footer a {
     gap: 23px;
   }
   .price-band .wrap {
-    padding: 45px 0;
+    padding: 38px 0;
   }
   .price-band p {
-    font-size: 17px;
+    font-size: 16px;
   }
   .help > div {
     width: 100%;
