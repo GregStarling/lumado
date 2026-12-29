@@ -55,9 +55,9 @@ struct Glyph: View {
       Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(
         width: compact ? 24 : 28, height: 30
       )
-      .foregroundStyle(active ? Color.stageInk : Color.primary)
+      .foregroundStyle(active ? Color.white : Color.primary)
       .background(
-        active ? Color.ice : Color.primary.opacity(hovered ? 0.08 : 0),
+        active ? Color.actionBlue : Color.primary.opacity(hovered ? 0.08 : 0),
         in: RoundedRectangle(cornerRadius: 8)
       )
       .contentShape(Rectangle())
@@ -73,7 +73,6 @@ struct Workspace: View {
   @State private var hovered = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var search: Bool
-  private var accent: Color { s.welcoming ? .sapphire : .ice }
   private var inspecting: Bool { s.outgoing != nil || s.reviewing }
   var body: some View {
     ZStack {
@@ -89,7 +88,7 @@ struct Workspace: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: inspecting)
-    .lumadoStage(welcome: s.welcoming)
+    .lumadoStage()
     .sheet(item: $s.captioning) { CaptionEditor(s: s, item: $0) }
   }
   private var libraryView: some View {
@@ -116,7 +115,7 @@ struct Workspace: View {
     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: s.items.isEmpty)
     .overlay {
       if hovered {
-        RoundedRectangle(cornerRadius: 12).stroke(accent, lineWidth: 4).allowsHitTesting(false)
+        RoundedRectangle(cornerRadius: 12).stroke(Color.sapphire, lineWidth: 4).allowsHitTesting(false)
       }
     }
     .onDrop(of: [.fileURL], isTargeted: $hovered) { providers in
@@ -160,7 +159,7 @@ struct Workspace: View {
       layout {
         Image(systemName: symbol).font(.system(size: compact ? 13 : 18, weight: .medium))
           .frame(width: compact ? 15 : 24, height: 21)
-          .foregroundStyle(accent)
+          .foregroundStyle(Color.sapphire)
         Text(title).font(.system(size: compact ? 11.5 : 12, weight: .medium)).lineLimit(1)
       }
       .frame(maxWidth: .infinity).frame(height: compact ? 35 : 53)
@@ -197,7 +196,7 @@ struct Workspace: View {
         s.onScroll()
       } label: {
         Label("Scrolling screenshot", systemImage: "arrow.up.and.down").frame(maxWidth: .infinity)
-      }.buttonStyle(.plain).frame(height: 26).foregroundStyle(accent)
+      }.buttonStyle(.plain).frame(height: 26).foregroundStyle(Color.sapphire)
       if !s.items.isEmpty {
         HStack {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -210,9 +209,9 @@ struct Workspace: View {
               Image(systemName: "xmark.circle.fill").frame(width: 24, height: 24)
             }.buttonStyle(.plain).accessibilityLabel("Clear search")
           }
-        }.padding(8).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+        }.padding(8).background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
           .overlay {
-            if search { RoundedRectangle(cornerRadius: 8).stroke(Color.ice, lineWidth: 1.5) }
+            if search { RoundedRectangle(cornerRadius: 8).stroke(Color.actionBlue, lineWidth: 1.5) }
           }
         HStack {
           Text("Library").font(.system(size: 15, weight: .semibold))
@@ -223,7 +222,7 @@ struct Workspace: View {
           LazyVStack(spacing: 4) {
             ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item) }
             if !s.query.isEmpty && !s.items.contains(where: { $0.matches(s.query) }) {
-              Text("No captures found").foregroundStyle(Color.mist).padding()
+              Text("No captures found").foregroundStyle(Color.secondaryInk).padding()
             }
           }
         }
@@ -263,7 +262,7 @@ struct Workspace: View {
       Text(
         "Select a region, paste an image, or drop a file here.\nYour library stays on this Mac until you share."
       )
-      .font(.system(size: 14)).foregroundStyle(s.welcoming ? Color.welcomeText : Color.mist)
+      .font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
       .multilineTextAlignment(.center).lineSpacing(4)
       HStack {
         Button("Choose a file…") { s.onImport() }
@@ -271,9 +270,9 @@ struct Workspace: View {
       }.controlSize(.large)
       HStack(spacing: 18) {
         Button("Try a sample") { s.addSample() }.buttonStyle(.link).foregroundStyle(
-          accent)
+          Color.sapphire)
         Button("Permissions and shortcuts") { s.onSettings() }.buttonStyle(.link).foregroundStyle(
-          accent)
+          Color.sapphire)
       }
     }
   }
@@ -286,7 +285,7 @@ struct Workspace: View {
         Text(item.title).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.leading)
           .lineLimit(2).truncationMode(.tail)
       }.buttonStyle(.plain).help("Rename " + item.title).accessibilityLabel("Rename \(item.title)")
-      Text("v\(item.version)").font(.callout.weight(.medium)).foregroundStyle(Color.mist)
+      Text("v\(item.version)").font(.callout.weight(.medium)).foregroundStyle(Color.secondaryInk)
         .fixedSize()
       Spacer(minLength: 0)
       if item.movie { Button("Captions…") { s.captioning = item } }
@@ -409,7 +408,7 @@ struct Workspace: View {
     VStack {
       Image(decorative: img, scale: 1).resizable().scaledToFit()
       Text("Version \(version)").font(.system(size: 13, weight: .medium)).foregroundStyle(
-        Color.mist)
+        Color.secondaryInk)
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
   }
   func tools(compact: Bool) -> some View {
@@ -426,9 +425,9 @@ struct Workspace: View {
                 Image(systemName: tool.icon).font(.system(size: 15, weight: .medium))
                 Text("Spotlight").font(.system(size: 12, weight: .medium))
               }.fixedSize().padding(.horizontal, 7).frame(height: 30)
-                .foregroundStyle(s.tool == tool ? Color.stageInk : Color.primary)
+                .foregroundStyle(s.tool == tool ? Color.white : Color.primary)
                 .background(
-                  s.tool == tool ? Color.ice : Color.clear,
+                  s.tool == tool ? Color.actionBlue : Color.clear,
                   in: RoundedRectangle(cornerRadius: 7)
                 )
                 .contentShape(Rectangle())
@@ -486,7 +485,7 @@ struct Workspace: View {
         Text(s.notice).lineLimit(1)
         Spacer()
         Button("Copy v\(item.version) only") { s.copy(item) }
-          .buttonStyle(.link).foregroundStyle(accent).fixedSize()
+          .buttonStyle(.link).foregroundStyle(Color.sapphire).fixedSize()
           .help("Copy the edited version without the earlier image")
       } else if let img = s.preview {
         Button {
@@ -494,7 +493,7 @@ struct Workspace: View {
         } label: {
           Label(s.reviewLabel, systemImage: "checkmark.shield")
         }.buttonStyle(.link).foregroundStyle(
-          s.findings.isEmpty ? Color.ice : Color.amber)
+          s.findings.isEmpty ? Color.actionBlue : Color.reviewInk)
         Spacer()
         if !s.notice.isEmpty {
           Text(s.notice)
@@ -525,7 +524,7 @@ struct Workspace: View {
       } else {
         Text(s.notice.isEmpty ? "Saved locally" : s.notice)
       }
-    }.font(.callout).foregroundStyle(Color.mist).padding(.horizontal, 18).frame(height: 38)
+    }.font(.callout).foregroundStyle(Color.secondaryInk).padding(.horizontal, 18).frame(height: 38)
   }
 }
 private struct LibraryRow: View {
@@ -550,20 +549,20 @@ private struct LibraryRow: View {
         VStack(alignment: .leading, spacing: 4) {
           Text(item.title).multilineTextAlignment(.leading).font(.system(size: 13, weight: .medium))
             .foregroundStyle(
-              selected ? Color.ice : Color.primary
+              selected ? Color.actionBlue : Color.primary
             ).lineLimit(2).truncationMode(
               .tail)
           HStack(spacing: 8) {
             Text(item.created, format: .dateTime.month(.abbreviated).day())
             Text("v\(item.version)").fontWeight(.medium)
             if item.shared != nil { Image(systemName: "link") }
-          }.font(.system(size: 11.5)).foregroundStyle(Color.mist)
+          }.font(.system(size: 11.5)).foregroundStyle(Color.secondaryInk)
         }
         Spacer(minLength: 0)
       }.padding(.horizontal, 7).padding(.vertical, 6).background(
         selected
-          ? Color.ice.opacity(0.16)
-          : (hovering ? Color.ice.opacity(0.08) : Color.clear),
+          ? Color.sapphire.opacity(0.115)
+          : (hovering ? Color.actionBlue.opacity(0.08) : Color.clear),
         in: RoundedRectangle(cornerRadius: 9)
       ).contentShape(Rectangle())
     }.buttonStyle(.plain).help(item.display)

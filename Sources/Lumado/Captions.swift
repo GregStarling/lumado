@@ -112,14 +112,14 @@ struct CaptionEditor: View {
           task != nil || duration == 0 || !text.isEmpty)
       }
       Text("One line per caption: start end text (e.g. 0.5 2.0 Open the record menu).")
-        .font(.callout).foregroundStyle(Color.mist)
+        .font(.callout).foregroundStyle(Color.secondaryInk)
       TextEditor(text: $text).font(.system(.body, design: .monospaced))
         .scrollContentBackground(.hidden).frame(height: 100).padding(4).background(
-          .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8)
+          .white.opacity(0.7), in: RoundedRectangle(cornerRadius: 8)
         )
         .accessibilityLabel("Timed captions").disabled(task != nil)
       if let errorText {
-        Text(errorText).foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
+        Text(errorText).foregroundStyle(Color.reviewInk).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
         Button(task == nil ? "Close" : "Cancel") {

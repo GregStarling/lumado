@@ -118,12 +118,12 @@ struct TeamSetup: View {
         }
         Text(
           "Lumado saves device access in Keychain. The server receives your account details. Captures stay here until you choose Create link."
-        ).foregroundStyle(Color.mist).font(.callout).fixedSize(horizontal: false, vertical: true)
+        ).foregroundStyle(Color.secondaryInk).font(.callout).fixedSize(horizontal: false, vertical: true)
       } else if !address.isEmpty {
-        Text("Check the full invitation or HTTPS address.").foregroundStyle(Color.mist)
+        Text("Check the full invitation or HTTPS address.").foregroundStyle(Color.secondaryInk)
       }
       if let issue {
-        Text(issue).foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
+        Text(issue).foregroundStyle(Color.reviewInk).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

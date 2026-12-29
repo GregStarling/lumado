@@ -106,10 +106,10 @@ struct DeviceAccessRow: View {
       Label(device.rawValue, systemImage: device.symbol)
       Spacer()
       if status == .authorized {
-        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.ice)
+        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.actionBlue)
           .accessibilityLabel("Allowed")
       } else if status == .denied {
-        Text("Off").foregroundStyle(Color.mist)
+        Text("Off").foregroundStyle(Color.secondaryInk)
       }
       Button(action.rawValue) {
         NSApp.activate(ignoringOtherApps: true)
@@ -177,7 +177,7 @@ struct AccessGuide: View {
     VStack(alignment: .leading, spacing: 15) {
       HStack {
         Image(systemName: access.state.screen ? "checkmark.circle.fill" : "display")
-          .font(.title2).foregroundStyle(Color.ice)
+          .font(.title2).foregroundStyle(Color.actionBlue)
         Text(access.state.screen ? "Screen access is on" : "Set up screen access")
           .font(.system(size: 20, weight: .semibold, design: .rounded))
       }
@@ -194,16 +194,16 @@ struct AccessGuide: View {
               width: 52, height: 52)
             VStack(alignment: .leading, spacing: 3) {
               Text("Drag Lumado to the top list").font(.headline)
-              Text("Then turn on the switch for Lumado.").font(.callout).foregroundStyle(Color.mist)
+              Text("Then turn on the switch for Lumado.").font(.callout).foregroundStyle(Color.secondaryInk)
             }
             Spacer(minLength: 0)
-            Image(systemName: "hand.draw").font(.title2).foregroundStyle(Color.ice)
+            Image(systemName: "hand.draw").font(.title2).foregroundStyle(Color.actionBlue)
           }.padding(10).background(
-            Color.ice.opacity(0.07), in: RoundedRectangle(cornerRadius: 18)
+            Color.actionBlue.opacity(0.07), in: RoundedRectangle(cornerRadius: 18)
           )
           .overlay(
             RoundedRectangle(cornerRadius: 18).stroke(
-              Color.ice.opacity(0.65), style: StrokeStyle(lineWidth: 1.4, dash: [5, 4]))
+              Color.actionBlue.opacity(0.65), style: StrokeStyle(lineWidth: 1.4, dash: [5, 4]))
           )
           .overlay(DragSurface(url: appURL))
         }
@@ -227,11 +227,11 @@ struct AccessGuide: View {
         DeviceAccessRow(access: access, device: device)
       }
       if !access.message.isEmpty {
-        Text(access.message).foregroundStyle(Color.mist).fixedSize(
+        Text(access.message).foregroundStyle(Color.secondaryInk).fixedSize(
           horizontal: false, vertical: true)
       }
       HStack {
-        Text("You can change access anytime.").font(.caption).foregroundStyle(Color.mist)
+        Text("You can change access anytime.").font(.caption).foregroundStyle(Color.secondaryInk)
         Spacer()
         Button("Done", action: done).keyboardShortcut(.cancelAction)
       }

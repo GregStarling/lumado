@@ -17,7 +17,7 @@ struct SharePreferences: View {
         SecureField("Personal access token", text: $secret, prompt: Text("glt_…"))
       }
       Text("Stored in Keychain. Leave blank to keep saved credentials.")
-        .font(.callout).foregroundStyle(Color.mist)
+        .font(.callout).foregroundStyle(Color.secondaryInk)
       Button("Forget saved credentials", role: .destructive) {
         do {
           try controller.forget(draft)
@@ -36,7 +36,7 @@ struct SharePreferences: View {
       Section {
         Label("Your captures stay on this Mac.", systemImage: "internaldrive")
         Text("Local only pauses pending uploads. Choose a destination for web links.")
-          .foregroundStyle(Color.mist)
+          .foregroundStyle(Color.secondaryInk)
       }
     case .s3:
       Section {
@@ -49,7 +49,7 @@ struct SharePreferences: View {
           "Public base URL", text: $draft.publicBase, prompt: Text("https://cdn.example.com"))
         Toggle("Request public-read ACL", isOn: $draft.publicACL)
         Text(ShareSettings.publicLinkNotice)
-          .font(.callout).foregroundStyle(Color.mist)
+          .font(.callout).foregroundStyle(Color.secondaryInk)
       }
       credentialFields
     case .server:
@@ -60,7 +60,7 @@ struct SharePreferences: View {
           Text("Anyone with the link").tag(false)
         }
         Text("Manage tokens, passwords, and expiry in your Lumado server’s web app.")
-          .font(.callout).foregroundStyle(Color.mist)
+          .font(.callout).foregroundStyle(Color.secondaryInk)
       }
       credentialFields
     }
@@ -69,7 +69,7 @@ struct SharePreferences: View {
   var body: some View {
     VStack(spacing: 0) {
       Button("Join with an invitation or sign in…") { connecting = true }
-        .buttonStyle(.link).foregroundStyle(Color.ice).padding(.top, 12)
+        .buttonStyle(.link).foregroundStyle(Color.actionBlue).padding(.top, 12)
         .sheet(isPresented: $connecting) { TeamSetup(controller: controller) }
       Form {
         Section {
@@ -85,7 +85,7 @@ struct SharePreferences: View {
       .onChange(of: draft.account) { clearSecrets() }
       .onChange(of: draft.destination) { clearSecrets() }
       if let issue {
-        Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(Color.amber)
+        Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(Color.reviewInk)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
       }
       Divider()
@@ -137,7 +137,7 @@ struct ShareList: View {
           Photographer(size: 96).padding(.bottom, 5)
           Text("No uploads").font(.system(size: 20, weight: .semibold, design: .rounded))
           Text("Share a capture to track its progress and find its link here.")
-            .foregroundStyle(Color.mist).multilineTextAlignment(.center)
+            .foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
         }.padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         List {
@@ -177,7 +177,7 @@ struct ShareList: View {
             .truncationMode(.middle)
         } else {
           Text(job.settings.destination == .s3 ? job.settings.bucket : job.settings.server)
-            .foregroundStyle(Color.mist).lineLimit(1)
+            .foregroundStyle(Color.secondaryInk).lineLimit(1)
           if controller.activeID == job.id {
             HStack {
               ProgressView().controlSize(.small)
@@ -189,13 +189,13 @@ struct ShareList: View {
           } else if !controller.canRun(job) {
             Text("Paused. Restore the original sharing destination and access settings to resume.")
           } else if let issue = job.lastError {
-            Text(issue).foregroundStyle(Color.amber)
+            Text(issue).foregroundStyle(Color.reviewInk)
             if let due = job.nextAttempt {
               Text("Retry at \(due.formatted(date: .omitted, time: .standard))").foregroundStyle(
                 .secondary)
             }
           } else {
-            Text("Waiting").foregroundStyle(Color.mist)
+            Text("Waiting").foregroundStyle(Color.secondaryInk)
           }
         }
       }

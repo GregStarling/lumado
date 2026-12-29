@@ -180,7 +180,7 @@ struct DeliveryView: View {
           Text("Flattened PNG")
           Text("\(image.width) × \(image.height)").monospacedDigit()
           Text("No editable layers")
-        }.font(.callout).foregroundStyle(Color.mist)
+        }.font(.callout).foregroundStyle(Color.secondaryInk)
         if let earlier = export.earlier {
           HStack(spacing: 16) {
             ForEach([earlier, export.item]) { item in
@@ -192,26 +192,26 @@ struct DeliveryView: View {
                 if s.selected != item.id { s.select(item) }
                 s.comparing = false
                 s.review()
-              }.buttonStyle(.plain).foregroundStyle(count > 0 ? Color.amber : Color.ice).frame(minHeight: 24)
+              }.buttonStyle(.plain).foregroundStyle(count > 0 ? Color.reviewInk : Color.actionBlue).frame(minHeight: 24)
             }
           }
-          Text("Check both versions. Spotlight only dims the background. Use Redact to hide details.").font(.callout).foregroundStyle(Color.mist)
+          Text("Check both versions. Spotlight only dims the background. Use Redact to hide details.").font(.callout).foregroundStyle(Color.secondaryInk)
         } else {
           Button(s.reviewLabel) {
             s.outgoing = nil
             s.comparing = false
             s.review()
-          }.buttonStyle(.plain).foregroundStyle(s.findings.isEmpty ? Color.ice : Color.amber).frame(minHeight: 24)
+          }.buttonStyle(.plain).foregroundStyle(s.findings.isEmpty ? Color.actionBlue : Color.reviewInk).frame(minHeight: 24)
         }
       } else if let file = export.file {
         if export.item.movie { MoviePlayer(url: file).frame(height: 240) }
         HStack(spacing: 8) {
           Label(export.item.title, systemImage: "doc")
-          Text(export.item.suffix.uppercased()).foregroundStyle(Color.mist)
+          Text(export.item.suffix.uppercased()).foregroundStyle(Color.secondaryInk)
         }
-        Text("Shares the whole file, including its metadata.").foregroundStyle(Color.mist)
+        Text("Shares the whole file, including its metadata.").foregroundStyle(Color.secondaryInk)
       }
-      if let issue { Text(issue).foregroundStyle(Color.amber) }
+      if let issue { Text(issue).foregroundStyle(Color.reviewInk) }
       Divider()
       HStack {
         if let image = export.image, let png {
@@ -248,7 +248,7 @@ struct DeliveryView: View {
         }
       }
       Text(export.linkSummary)
-        .font(.callout).foregroundStyle(Color.mist).fixedSize(horizontal: false, vertical: true)
+        .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
     }.padding(22).frame(width: 620)
       .task {
         if let image = export.image {

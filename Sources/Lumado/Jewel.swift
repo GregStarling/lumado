@@ -2,57 +2,30 @@ import SwiftUI
 
 extension Color {
   static let stageInk = Color(red: 0.031, green: 0.061, blue: 0.133)
-  static let welcomeText = Color(red: 0.24, green: 0.33, blue: 0.46)
+  static let secondaryInk = Color(red: 0.24, green: 0.33, blue: 0.46)
+  static let actionBlue = Color(red: 0.06, green: 0.31, blue: 0.70)
+  static let reviewInk = Color(red: 0.57, green: 0.26, blue: 0.028)
   static let sapphire = Color(red: 0.125, green: 0.335, blue: 0.846)
   static let commandFill = LinearGradient(
     colors: [Color(red: 0.145, green: 0.375, blue: 0.88), .sapphire],
     startPoint: .top, endPoint: .bottom)
-  static let ice = Color(red: 0.52, green: 0.82, blue: 1)
   static let amber = Color(red: 1, green: 0.77, blue: 0.46)
-  static let mist = Color(red: 0.71, green: 0.78, blue: 0.88)
 }
 
-/// One backdrop behind the content. Only the empty first-run screen uses daylight.
-private struct Stage: ViewModifier {
-  let welcome: Bool
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  func body(content: Content) -> some View {
-    content
-      .tint(welcome ? .sapphire : .ice)
+/// The same pale blue behind the launcher, workspace, sheets, and floating controls.
+extension View {
+  func lumadoStage() -> some View {
+    tint(Color.sapphire)
       .monospacedDigit()
       .background {
         LinearGradient(
           colors: [
-            Color(red: 0.07, green: 0.14, blue: 0.26),
-            .stageInk,
-          ],
-          startPoint: .top, endPoint: .bottom
-        )
-        .overlay {
-          EllipticalGradient(
-            colors: [Color(red: 0.04, green: 0.52, blue: 1).opacity(0.19), .clear],
-            center: UnitPoint(x: 0.09, y: 0), endRadiusFraction: 0.89)
-        }
-        .overlay {
-          if welcome {
-            LinearGradient(
-              colors: [
-                Color(red: 0.87, green: 0.94, blue: 1),
-                Color(red: 0.98, green: 0.99, blue: 1),
-              ],
-              startPoint: .topLeading, endPoint: .bottomTrailing)
-          }
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: welcome)
-        .ignoresSafeArea()
+            Color(red: 0.87, green: 0.94, blue: 1),
+            Color(red: 0.98, green: 0.99, blue: 1),
+          ], startPoint: .topLeading, endPoint: .bottomTrailing
+        ).ignoresSafeArea()
       }
-      .environment(\.colorScheme, welcome ? .light : .dark)
-  }
-}
-
-extension View {
-  func lumadoStage(welcome: Bool = false) -> some View {
-    modifier(Stage(welcome: welcome))
+      .environment(\.colorScheme, .light)
   }
 
   func actionDeck() -> some View {
@@ -107,7 +80,7 @@ struct QuietAction: ButtonStyle {
     configuration.label.font(.system(size: 13, weight: .medium))
       .padding(.horizontal, 7).frame(height: 30)
       .background(
-        Color.white.opacity(configuration.isPressed ? 0.16 : hovered ? 0.1 : 0),
+        Color.sapphire.opacity(configuration.isPressed ? 0.14 : hovered ? 0.07 : 0),
         in: RoundedRectangle(cornerRadius: 8)
       )
       .contentShape(Rectangle())
@@ -119,7 +92,7 @@ struct QuietAction: ButtonStyle {
 extension NSAlert {
   func styleForLumado() {
     if alertStyle != .critical { icon = LumadoMark.mark }
-    window.appearance = NSAppearance(named: .darkAqua)
+    window.appearance = NSAppearance(named: .aqua)
     layout()
     guard let content = window.contentView else { return }
     let backdrop = NSHostingView(rootView: Color.clear.lumadoStage().accessibilityHidden(true))

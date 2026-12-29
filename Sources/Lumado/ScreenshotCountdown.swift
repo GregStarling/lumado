@@ -20,6 +20,7 @@ import SwiftUI
     let window = NSPanel(
       contentRect: .zero, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
       backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .aqua)
     window.title = "Timed screenshot"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -74,9 +75,9 @@ struct CountdownBar: View {
   var body: some View {
     HStack(spacing: 12) {
       ZStack {
-        Circle().stroke(Color.mist.opacity(0.18), lineWidth: 3)
+        Circle().stroke(Color.secondaryInk.opacity(0.18), lineWidth: 3)
         Circle().trim(from: 0, to: CGFloat(timer.remaining) / 5)
-          .stroke(Color.ice, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+          .stroke(Color.actionBlue, style: StrokeStyle(lineWidth: 3, lineCap: .round))
           .rotationEffect(.degrees(-90))
         Text(String(timer.remaining)).monospacedDigit().font(.headline)
       }.frame(width: 30, height: 30).accessibilityHidden(true)

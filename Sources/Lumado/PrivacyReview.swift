@@ -158,7 +158,7 @@ struct PrivacyReview: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Check private details").font(.system(size: 23, weight: .semibold, design: .rounded))
       Text("Scanned on this Mac. Check for missed details. Spotlight only dims the background. Use Redact to cover sensitive details with solid blocks.")
-        .foregroundStyle(Color.mist).fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
       if let image = s.preview {
         GeometryReader { g in
           let frame = CGRect(origin: .zero, size: g.size).fit(
@@ -175,7 +175,7 @@ struct PrivacyReview: View {
                 .border(active ? Color.amber : .gray, width: 2)
                 .overlay(alignment: .topLeading) {
                   Text("\(i+1)").font(.callout.bold()).frame(minWidth: 18, minHeight: 18)
-                    .foregroundStyle(Color.stageInk).background(active ? Color.amber : Color.mist)
+                    .foregroundStyle(Color.stageInk).background(active ? Color.amber : Color.gray.opacity(0.28))
                     .fixedSize().offset(x: rect.minX * frame.width >= 20 ? -18 : 0)
                     .allowsHitTesting(false)
                 }.contentShape(Rectangle())

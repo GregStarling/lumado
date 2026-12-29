@@ -208,6 +208,7 @@ struct ScrollJoin {
     let p = NSPanel(
       contentRect: .zero, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
       backing: .buffered, defer: false)
+    p.appearance = NSAppearance(named: .aqua)
     p.titleVisibility = .hidden
     p.titlebarAppearsTransparent = true
     p.hidesOnDeactivate = false
@@ -320,11 +321,11 @@ struct ScrollBar: View {
         HStack {
           Text("Scrolling screenshot").font(.headline)
           Spacer()
-          Text("\(session.height) px").font(.subheadline).foregroundStyle(Color.mist)
+          Text("\(session.height) px").font(.subheadline).foregroundStyle(Color.secondaryInk)
             .monospacedDigit()
         }
         Text(session.status).font(.callout).foregroundStyle(
-          session.warning ? Color.amber : Color.mist
+          session.warning ? Color.reviewInk : Color.secondaryInk
         )
         .frame(width: 265, height: 32, alignment: .leading)
         HStack {

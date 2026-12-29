@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 
 #if canImport(Sparkle)
@@ -92,7 +91,6 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, NSPopoverDelegate {
   var studio: Studio!
-  private var appearanceChange: AnyCancellable?
   private var pendingOpenURLs = [URL]()
   var capturer: Screenshot!
   var recorder: RecordingController!
@@ -143,7 +141,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       ? MacAccess(read: { AccessState() }, request: { _ in }, open: { _ in false }) : MacAccess()
     studio = try Studio(at: root)
     let s = studio!
-    if access.state.screen { s.beginWork() }
     recorder = RecordingController(directory: root.appendingPathComponent("recordings")) { url in
       let old = s.selected
       s.ingest(url)
@@ -194,12 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       styleMask: [.titled, .resizable, .closable, .miniaturizable], backing: .buffered,
       defer: false)
     window.title = "Lumado"
-    appearanceChange = s.$welcoming.sink { [weak self] welcome in
-      let look = NSAppearance(named: welcome ? .aqua : .darkAqua)
-      self?.window.appearance = look
-      self?.launcher?.appearance = look
-      self?.quickPopover.appearance = look
-    }
+    window.appearance = NSAppearance(named: .aqua)
+    quickPopover.appearance = window.appearance
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(
       rootView: Workspace(s: s).frame(minWidth: 820, minHeight: 520))
@@ -255,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       contentRect: CGRect(x: 0, y: 0, width: 408, height: 510),
       styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     result.title = "Lumado Quick Capture"
-    result.appearance = NSAppearance(named: studio.welcoming ? .aqua : .darkAqua)
+    result.appearance = NSAppearance(named: .aqua)
     result.isReleasedWhenClosed = false
     result.delegate = self
     result.contentView = NSHostingView(rootView: quickView())
@@ -266,7 +259,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   func showLauncher() {
     capturer.countdown.cancel()
     access.refresh()
-    if access.state.screen { studio.beginWork() }
     quickPopover.close()
     if launcher == nil {
       launcher = makeLauncher()
@@ -321,7 +313,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     capturer.countdown.cancel()
     launcher?.orderOut(nil)
     access.refresh()
-    if access.state.screen { studio.beginWork() }
     quickPopover.delegate = self
     quickPopover.behavior = .transient
     quickPopover.animates = false
@@ -381,7 +372,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     capturer.take(target)
   }
   @objc func record() {
-    studio.beginWork()
     capturer.countdown.cancel()
     flyout?.orderOut(nil)
     if recorder.phase != .setup { hideLauncher() }
@@ -389,10 +379,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   func applicationDidBecomeActive(_ notification: Notification) {
     access?.refresh()
-    if access?.state.screen == true { studio?.beginWork() }
   }
   func showAccessGuide() {
-    studio.beginWork()
     access.refresh()
     if guide == nil {
       let controller = NSHostingController(
@@ -402,7 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         })
       controller.sizingOptions = .preferredContentSize
       let panel = NSPanel(contentViewController: controller)
-      panel.appearance = NSAppearance(named: .darkAqua)
+      panel.appearance = NSAppearance(named: .aqua)
       panel.title = "Lumado Access"
       panel.styleMask = [.titled, .closable, .utilityWindow]
       panel.isReleasedWhenClosed = false
@@ -439,7 +427,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
   }
   @objc func settings() {
-    studio.beginWork()
     access.refresh()
     if prefs == nil {
       var update: (() -> Void)?
@@ -451,7 +438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
           rootView: PreferencesView(
             shortcuts: shortcuts, sharing: { [weak self] in self?.sharing.showSettings() },
             update: update, access: access, setup: { [weak self] in self?.showAccessGuide() })))
-      p.appearance = NSAppearance(named: .darkAqua)
+      p.appearance = NSAppearance(named: .aqua)
       p.title = "Lumado Settings"
       p.isReleasedWhenClosed = false
       p.styleMask = [.titled, .closable]
@@ -637,6 +624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     p.backgroundColor = .clear
     p.hasShadow = true
     p.isReleasedWhenClosed = false
+    p.appearance = NSAppearance(named: .aqua)
     p.contentView = NSHostingView(
       rootView: QuickLookCard(
         s: studio, item: item, image: image, close: { [weak p] in p?.orderOut(nil) }))

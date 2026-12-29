@@ -105,17 +105,17 @@ struct PreferencesView: View {
         if login == .requiresApproval {
           Button("Approve Lumado in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
         }
-        if !issue.isEmpty { Text(issue).foregroundStyle(Color.amber) }
+        if !issue.isEmpty { Text(issue).foregroundStyle(Color.reviewInk) }
         Text(
           "Lumado keeps editable originals and recognized text in your local library. Delete a version to remove its local files."
-        ).font(.caption).foregroundStyle(Color.mist)
+        ).font(.caption).foregroundStyle(Color.secondaryInk)
       }
       Section("Access on this Mac") {
         HStack {
           Label("Screen Recording", systemImage: "display")
           Spacer()
           if access.state.screen {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.ice)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.actionBlue)
               .accessibilityLabel("Allowed")
             Button("Settings…") { access.openPane() }.accessibilityLabel(
               "Open Screen Recording settings")
@@ -133,7 +133,7 @@ struct PreferencesView: View {
           HStack {
             Text(Shortcuts.commands[i])
             Spacer()
-            if shortcuts.issues.contains(i) { Text("Unavailable").foregroundStyle(Color.amber) }
+            if shortcuts.issues.contains(i) { Text("Unavailable").foregroundStyle(Color.reviewInk) }
             Picker(
               Shortcuts.commands[i],
               selection: Binding(

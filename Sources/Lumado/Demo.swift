@@ -76,7 +76,8 @@ enum Fixture {
     }
     let recorder = RecordingController(directory: temp) { _ in }
     let access = MacAccess(read: { AccessState() })
-    func quick(_ name: String, dark: Bool = false, query: String = "") throws {
+    func quick(_ name: String, dark: Bool = false, query: String = "", granted: Bool = false) throws {
+      let access = MacAccess(read: { AccessState(screen: granted) })
       let view = NSHostingView(
         rootView: QuickCapture(
           studio: s, recorder: recorder, access: access, perform: { _ in }, query: query))
@@ -149,8 +150,7 @@ enum Fixture {
     try guide("AccessDark", dark: true)
     try quick("QuickEmpty")
     try snap("Empty")
-    s.beginWork()
-    try quick("QuickAfterSetup")
+    try quick("QuickAfterSetup", granted: true)
     try snap("EmptyAfterSetup", width: 820, height: 520)
     s.add(card(), title: "Navigation", showPreview: false)
     s.add(card(palette: 1), title: "Cover study", showPreview: false)
