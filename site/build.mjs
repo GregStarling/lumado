@@ -73,7 +73,7 @@ const features = [
     'quickcapture',
     'Capture',
     'Capture an open menu',
-    'Open Lumado from the menu bar or Dock. Click <b>5s Timer</b>, open the menu and wait for the screen to freeze. Drag around the part you want. You can also capture a window, a full display or a scrolling page.',
+    'Click Lumado in the menu bar or Dock. Choose <b>5s Timer</b>, open a menu and drag to capture it when the screen freezes. For a long page, choose <b>Scroll</b>.',
     'Quick Capture with Screenshot, Annotate, Record, GIF, Window, Full Screen and Scroll controls',
   ],
   [
@@ -94,8 +94,8 @@ const features = [
     'comparison',
     'Compare',
     'Check the fix',
-    'Choose <b>Recapture</b> to take another screenshot of a saved region. Use <b>Compare</b> to see both versions side by side or stacked. Check each for private details before you choose <b>Copy both</b>.',
-    'A pair of labeled screenshots comparing a design before and after a change',
+    'Choose <b>Recapture</b> to grab the same region again. <b>Compare</b> shows both versions side by side or stacked. Review each for private details before you choose <b>Copy both</b>.',
+    'The Lumado Compare view shows the booking total hidden by a button in the first version and fully visible in the second',
   ],
   [
     'recorder',
@@ -109,7 +109,7 @@ const features = [
 const featureSection = `<section class="wrap showcase" id="features" aria-labelledby="feature-title">
 <h2 id="feature-title">How Lumado works</h2>
 <div class="choices" aria-label="Capture tools" role="group">${features.map(([id, name], i) => `<a href="#tool-${id}" ${i === 0 ? 'aria-current="true"' : ''}>${name}</a>`).join('')}</div>
-${features.map(([id, name, title, copy, alt]) => `<article id="tool-${id}" class="feature"><div><h3>${title}</h3><p>${copy}</p></div><figure><img src="/assets/${id}.webp" alt="${alt}" loading="lazy"></figure></article>`).join('')}
+${features.map(([id, name, title, copy, alt]) => `<article id="tool-${id}" class="feature"><div><h3>${title}</h3><p>${copy}</p></div><figure><img src="/assets/${id === 'comparison' ? 'compare' : id}.webp" alt="${alt}" loading="lazy"></figure></article>`).join('')}
 </section>`
 
 const questions = [

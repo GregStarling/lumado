@@ -35,6 +35,10 @@ final class Samples: XCTestCase {
       }
       XCTAssertNil(studio.failure)
       XCTAssertFalse(studio.indexing)
+      try export(name)
+    }
+
+    func export(_ name: String) throws {
       view.layoutSubtreeIfNeeded()
       let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
       view.cacheDisplay(in: view.bounds, to: rep)
@@ -47,6 +51,10 @@ final class Samples: XCTestCase {
     try await snap("booking", "Booking summary", .ellipse, [411, 306, 794, 435])
     let before = try XCTUnwrap(studio.current)
     try await snap("fixed", "Booking summary", .select, [], prior: before)
+    studio.comparing = true
+    try await Task.sleep(for: .milliseconds(400))
+    try export("compare")
+    studio.comparing = false
     try await snap("meet", "Lakeside meeting point", .ellipse, [63, 292, 209, 422])
     try await snap("receipt", "Travel receipt", .redact, [537, 220, 779, 283])
   }

@@ -11,6 +11,6 @@ git archive "$tag" -- Package.swift Resources Sources | tar -x -C "$SAMPLE_ROOT"
 cp site/screenshots/Samples.swift "$SAMPLE_ROOT/Tests/LumadoTests/"
 node site/screenshots/samples.mjs
 swift test --package-path "$SAMPLE_ROOT" --jobs 4 --filter Samples.testWebsiteExamples
-for name in trail booking fixed meet chart receipt; do
+for name in trail booking fixed compare meet chart receipt; do
   cwebp -metadata icc -quiet -q 88 -m 6 "$SAMPLE_ROOT/export/$name.png" -o "site/assets/$name.webp"
 done
