@@ -3,29 +3,57 @@ import { ic } from './icons.mjs'
 
 // Each fictional page was opened and marked up in the Mac editor for this release.
 const examples = [
-  ['coding agents', 'booking', 'Move the button beside the price.',
-    'The Book now button covers part of the price. A red oval marks the overlap in Lumado.'],
-  ['teammates', 'chart', 'Why did bookings dip on Thursday?',
-    'Thursday’s shorter bar is circled on a weekly bookings chart.'],
-  ['clients', 'fixed', 'The full price is visible now.',
-    'The second version of the booking summary shows the entire price beside Book now.'],
-  ['friends', 'meet', 'Let’s meet here by the water.',
-    'A circle marks a spot on the left bank of a mountain lake.'],
-  ['designers', 'trail', 'Move this closer to the title.',
-    'An arrow points to the View trail map button under the title.'],
-  ['coworkers', 'receipt', 'Here’s the receipt for our trip.',
-    'A solid redaction covers the account field on a sample receipt.'],
+  [
+    'coding agents',
+    'booking',
+    'Move the button beside the price.',
+    'The Book now button covers part of the price. A red oval marks the overlap in Lumado.',
+  ],
+  [
+    'teammates',
+    'chart',
+    'Why did bookings dip on Thursday?',
+    'Thursday’s shorter bar is circled on a weekly bookings chart.',
+  ],
+  [
+    'clients',
+    'fixed',
+    'The full price is visible now.',
+    'The second version of the booking summary shows the entire price beside Book now.',
+  ],
+  [
+    'friends',
+    'meet',
+    'Let’s meet here by the water.',
+    'A circle marks a spot on the left bank of a mountain lake.',
+  ],
+  [
+    'designers',
+    'trail',
+    'Move this closer to the title.',
+    'An arrow points to the View trail map button under the title.',
+  ],
+  [
+    'coworkers',
+    'receipt',
+    'Here’s the receipt for our trip.',
+    'A solid redaction covers the account field on a sample receipt.',
+  ],
 ]
 
 export const people = examples.map(([person]) => person)
 
-const scenes = examples.map(([, image, note, alt], i) => `
+const scenes = examples
+  .map(
+    ([, image, note, alt], i) => `
   <figure class="example${i === 0 ? ' active' : ''}" aria-hidden="${i !== 0}"${i ? ' inert' : ''}>
     <div class="sample">
       ${capture(image, alt, i === 0 ? 'fetchpriority="high"' : 'fetchpriority="low"')}
     </div>
     <figcaption>“${note}”</figcaption>
-  </figure>`).join('')
+  </figure>`,
+  )
+  .join('')
 
 export const frame = `<div class="frame" role="group" aria-label="Examples of annotated screenshots">
   <div class="stage">${scenes}</div>

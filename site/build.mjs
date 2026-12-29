@@ -1,4 +1,5 @@
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brand, apple, git, ic } from './icons.mjs'
@@ -32,6 +33,17 @@ rmSync('dist/assets', { recursive: true, force: true })
 cpSync('assets', 'dist/assets', { recursive: true })
 cpSync('../docs/bird.png', 'dist/assets/bird.png')
 
+// A release can change styles, scripts or the link image even when the filename stays the same.
+function assetURL(name) {
+  const digest = createHash('sha256')
+    .update(readFileSync('assets/' + name))
+    .digest('hex')
+  return `/assets/${name}?v=${digest.slice(0, 12)}`
+}
+const preview = site + assetURL('social.jpg')
+const styles = assetURL('site.css')
+const script = assetURL('site.js')
+
 function header(path = '/') {
   const current = (href) => {
     if (path === href) return ' aria-current="page"'
@@ -55,11 +67,13 @@ function escapeAttr(str) {
 function page(path, title, desc, content, opts = {}) {
   const url = site + path
   const ogType = opts.ogType || 'website'
-  const ogAlt = opts.ogAlt || 'In the Lumado Mac editor, a red oval marks the button covering a booking price.'
+  const ogAlt =
+    opts.ogAlt || 'In the Lumado Mac editor, a red oval marks the button covering a booking price.'
   const ldJson = opts.schema
     ? `<script type="application/ld+json">${JSON.stringify(opts.schema)}</script>`
     : ''
-  const preload = path === '/' ? `<link rel="preload" href="${captureURL('booking')}" as="image">` : ''
+  const preload =
+    path === '/' ? `<link rel="preload" href="${captureURL('booking')}" as="image">` : ''
   const safeTitle = escapeAttr(title)
   const safeDesc = escapeAttr(desc)
 
@@ -69,10 +83,10 @@ function page(path, title, desc, content, opts = {}) {
 ${path === '/404' ? '<meta name="robots" content="noindex">' : '<link rel="canonical" href="' + url + '">'}
 <meta name="theme-color" content="#fcfcfa"><link rel="icon" type="image/png" href="/assets/icon.png"><link rel="apple-touch-icon" href="/assets/icon.png">
 <meta property="og:type" content="${ogType}"><meta property="og:site_name" content="Lumado"><meta property="og:title" content="${safeTitle}"><meta property="og:description" content="${safeDesc}"><meta property="og:url" content="${url}">
-<meta property="og:image" content="${site}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${escapeAttr(ogAlt)}">
-<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safeTitle}"><meta name="twitter:description" content="${safeDesc}"><meta name="twitter:image" content="${site}/assets/social.jpg"><meta name="twitter:image:alt" content="${escapeAttr(ogAlt)}">
+<meta property="og:image" content="${preview}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${escapeAttr(ogAlt)}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safeTitle}"><meta name="twitter:description" content="${safeDesc}"><meta name="twitter:image" content="${preview}"><meta name="twitter:image:alt" content="${escapeAttr(ogAlt)}">
 ${preload}${ldJson}
-<link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script></head>
+<link rel="stylesheet" href="${styles}"><script src="${script}" defer></script></head>
 <body><a class="skip" href="#main">Skip to content</a>${content}${footer}</body></html>`
 }
 
@@ -263,7 +277,7 @@ const bestSchema = graph(
     author: { '@id': site + '/#organization' },
     publisher: { '@id': site + '/#organization' },
     mainEntityOfPage: site + bestPath,
-    image: site + '/assets/social.jpg',
+    image: preview,
     about: { '@id': site + '/#software' },
   },
   breadcrumbSchema([

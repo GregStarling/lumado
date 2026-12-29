@@ -7,53 +7,66 @@ const pillars = [
   {
     id: 'coding-loop',
     title: 'Check the fix in the same spot',
-    body:
-      'Circle the button covering the price. After the fix, choose <b>Recapture</b> on the same display. <b>Compare</b> puts both versions side by side or stacked. Choose <b>Copy both</b> to paste one labeled PNG into a review.',
+    body: 'Circle the button covering the price. After the fix, choose <b>Recapture</b> on the same display. <b>Compare</b> puts both versions side by side or stacked. Choose <b>Copy both</b> to paste one labeled PNG into a review.',
     img: 'comparison',
     alt: 'Lumado’s PNG export shows a button covering a booking total before the fix and the full price after it',
   },
   {
     id: 'privacy-review',
     title: 'Check for private details',
-    body:
-      'Lumado scans screenshots on your Mac for possible email addresses, phone numbers, card numbers and IPv4 addresses. Open <b>Review privacy</b> to select the matches to redact. Check for anything it missed before you share. Your original stays in the library.',
+    body: 'Lumado scans screenshots on your Mac for possible email addresses, phone numbers, card numbers and IPv4 addresses. Open <b>Review privacy</b> to select the matches to redact. Check for anything it missed before you share. Your original stays in the library.',
     img: 'privacy',
     alt: 'Lumado local privacy review flagging an email address and phone number for opaque redaction',
   },
   {
     id: 'spotlight-markup',
     title: 'Point to the detail that matters',
-    body:
-      'Draw a box with <b>Spotlight</b> to dim everything around a button or line of text. Add an arrow or number the steps in a walkthrough. You can move or undo your marks later. For sensitive text, use solid redaction.',
+    body: 'Draw a box with <b>Spotlight</b> to dim everything around a button or line of text. Add an arrow or number the steps in a walkthrough. You can move or undo your marks later. For sensitive text, use solid redaction.',
     img: 'spotlight',
     alt: 'Lumado annotation editor highlighting a section with Spotlight',
   },
   {
     id: 'native-recording',
     title: 'Show the steps in a recording',
-    body:
-      'Record an MP4 with optional microphone, system audio and camera. A cursor halo and click zoom help people follow the pointer. Trim a copy or add captions. For a shorter example, record a silent GIF up to 60 seconds.',
+    body: 'Record an MP4 with optional microphone, system audio and camera. A cursor halo and click zoom help people follow the pointer. Trim a copy or add captions. For a shorter example, record a silent GIF up to 60 seconds.',
     img: 'recorder',
     alt: 'Lumado screen recorder panel with area, audio, camera bubble, and click-zoom options',
   },
   {
     id: 'scrolling-library',
     title: 'Find a line in a long conversation',
-    body:
-      'Choose <b>Scroll</b> and scroll by hand, leaving part of the previous view on screen. Lumado stitches the overlapping images together. Later, search the library for a word it recognized in the screenshot. Text recognition runs on your Mac.',
+    body: 'Choose <b>Scroll</b> and scroll by hand, leaving part of the previous view on screen. Lumado stitches the overlapping images together. Later, search the library for a word it recognized in the screenshot. Text recognition runs on your Mac.',
     img: 'quickcapture',
     alt: 'Lumado Quick Capture panel with screenshot, annotate, record, GIF, scroll, and search controls',
   },
 ]
 
 const specs = [
-  ['Price and license', 'Free for personal and commercial use. The Mac app uses GPLv3 and the optional server uses AGPLv3.'],
+  [
+    'Price and license',
+    'Free for personal and commercial use. The Mac app uses GPLv3 and the optional server uses AGPLv3.',
+  ],
   ['System requirements', 'Apple silicon and macOS 15 or later. Built with SwiftUI and AppKit.'],
-  ['Account and analytics', 'Capture, edit and search offline without an account or subscription. The Mac app collects no analytics.'],
-  ['Capture modes', 'Capture a region, a window or a display. Pin the image above other windows. The scrolling limit is 24,000 pixels tall or 36 megapixels, whichever comes first.'],
-  ['Markup and privacy', '14 editor tools, including Select, Crop, Spotlight and Redact. Privacy suggestions need your review. Blur and pixelation can leave details readable.'],
-  ['Video and GIF', `Record an MP4 as disk space allows or a silent GIF up to 60 seconds. Lumado can <a href="${siteMeta.repo}/blob/v${siteMeta.version}/docs/recording.md">try to recover interrupted recordings</a>. Import or export SRT captions. Local transcription needs a supported Mac on macOS 26 or later and an installed model for the current language.`],
-  ['Optional link sharing', `Create public file links with your own S3 or Cloudflare R2 storage. <a href="${siteMeta.repo}/blob/v${siteMeta.version}/docs/sharing.md">Run the Lumado server</a> with Docker and PostgreSQL for private links, passwords, expiry dates, replacement uploads and timestamped comments.`],
+  [
+    'Account and analytics',
+    'Capture, edit and search offline without an account or subscription. The Mac app collects no analytics.',
+  ],
+  [
+    'Capture modes',
+    'Capture a region, a window or a display. Pin the image above other windows. The scrolling limit is 24,000 pixels tall or 36 megapixels, whichever comes first.',
+  ],
+  [
+    'Markup and privacy',
+    '14 editor tools, including Select, Crop, Spotlight and Redact. Privacy suggestions need your review. Blur and pixelation can leave details readable.',
+  ],
+  [
+    'Video and GIF',
+    `Record an MP4 as disk space allows or a silent GIF up to 60 seconds. Lumado can <a href="${siteMeta.repo}/blob/v${siteMeta.version}/docs/recording.md">try to recover interrupted recordings</a>. Import or export SRT captions. Local transcription needs a supported Mac on macOS 26 or later and an installed model for the current language.`,
+  ],
+  [
+    'Optional link sharing',
+    `Create public file links with your own S3 or Cloudflare R2 storage. <a href="${siteMeta.repo}/blob/v${siteMeta.version}/docs/sharing.md">Run the Lumado server</a> with Docker and PostgreSQL for private links, passwords, expiry dates, replacement uploads and timestamped comments.`,
+  ],
 ]
 
 export function bestToolPage(header, download) {

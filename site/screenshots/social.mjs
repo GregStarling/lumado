@@ -32,7 +32,9 @@ try {
     document.querySelector('.lead').prepend(document.querySelector('header .brand'))
     document.querySelector('.lead p').textContent = 'Free screenshots and recording for Mac.'
     await document.fonts.ready
-    await Promise.all([...document.querySelectorAll('.lead img, .example.active img')].map(img => img.decode()))
+    await Promise.all(
+      [...document.querySelectorAll('.lead img, .example.active img')].map((img) => img.decode()),
+    )
   })
   await page.screenshot({
     path: fileURLToPath(new URL('../assets/social.jpg', import.meta.url)),

@@ -159,14 +159,22 @@ if (captures.length && typeof HTMLDialogElement !== 'undefined') {
       event.preventDefault()
       link.focus({ preventScroll: true })
       const source = link.querySelector('img')
-      caption.textContent = (link.closest('figure').querySelector('figcaption') ||
-        link.closest('article').querySelector('h3')).textContent
+      caption.textContent = (
+        link.closest('figure').querySelector('figcaption') ||
+        link.closest('article').querySelector('h3')
+      ).textContent
       const image = new Image(source.naturalWidth, source.naturalHeight)
       image.src = source.src
       image.alt = source.alt
       pan.replaceChildren(image)
       viewer.showModal()
-      setZoom(source.clientWidth > innerWidth * 0.78, ...pointInImage(event, source))
+      // A tap on a wide screenshot on a phone identifies the detail to enlarge.
+      // Keyboard users and readers of narrower dialogs start with the entire image.
+      const zoomAtTap =
+        event.detail > 0 &&
+        source.clientWidth > innerWidth * 0.78 &&
+        source.clientWidth > source.clientHeight * 1.5
+      setZoom(zoomAtTap, ...pointInImage(event, source))
     })
   }
 }

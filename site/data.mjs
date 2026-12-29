@@ -52,8 +52,7 @@ export const apps = [
     period: 'One time',
     free: 'Free for personal use with reminders',
     freeDetail: 'The free version shows occasional license reminders.',
-    detail:
-      'Basic covers commercial use and removes reminders.',
+    detail: 'Basic covers commercial use and removes reminders.',
     url: 'https://shottr.cc/purchase.html',
     featureUrl: 'https://shottr.cc/',
   },
@@ -67,7 +66,8 @@ export const apps = [
     period: 'Per year',
     free: '15-day free trial',
     freeDetail: 'Try Snagit free for 15 days.',
-    freeUrl: 'https://support.techsmith.com/hc/en-us/articles/360021040791-Snagit-Enter-My-Software-Key',
+    freeUrl:
+      'https://support.techsmith.com/hc/en-us/articles/360021040791-Snagit-Enter-My-Software-Key',
     detail: 'Sign in to activate. Also bundled with Camtasia plans.',
     url: 'https://www.techsmith.com/store/snagit',
     featureUrl: 'https://www.techsmith.com/snagit/',
@@ -82,8 +82,7 @@ export const apps = [
     period: 'Per year',
     free: 'Share is free',
     freeDetail: 'Share includes videos up to five minutes at 720p and GIFs up to 15 seconds.',
-    detail:
-      '$9.95 a month billed yearly. Includes screenshot redaction.',
+    detail: '$9.95 a month billed yearly. Includes screenshot redaction.',
     url: 'https://zight.com/pricing',
     featureUrl: 'https://zight.com/',
   },
@@ -574,8 +573,7 @@ export const competitors = [
     shortDesc: 'Measure pixels and sample colors on a Mac.',
     summary:
       'Both apps can mark up screenshots for free at home. Lumado also records MP4s and GIFs and includes commercial use. Shottr adds a ruler and color picker.',
-    pricingSummary:
-      'Basic includes commercial use. The optional Friends Club license costs $30.',
+    pricingSummary: 'Basic includes commercial use. The optional Friends Club license costs $30.',
     lumadoWins: [
       'Record an MP4 with a microphone, system audio, a camera bubble and click zoom. Record a silent GIF up to 60 seconds.',
       'Use the same free Mac app for personal and commercial work without license reminders.',

@@ -31,9 +31,12 @@ const booking = `<div class="cover photo"><h1>Casa Lago</h1>Dolomites, Italy</di
 const samples = {
   booking,
   fixed: booking,
-  chart: '<h2>Weekly bookings</h2><div class="series">' +
-    [164, 216, 158, 90, 240, 196, 230].map((n, i) =>
-      `<div><i style="height:${n}px"></i>${'MTWTFSS'[i]}</div>`).join('') + '</div>',
+  chart:
+    '<h2>Weekly bookings</h2><div class="series">' +
+    [164, 216, 158, 90, 240, 196, 230]
+      .map((n, i) => `<div><i style="height:${n}px"></i>${'MTWTFSS'[i]}</div>`)
+      .join('') +
+    '</div>',
   'photo meet': '',
   'photo trail': '<h1>Lago di Braies</h1><b>View trail map</b>',
   receipt: `<div class="bill"><h1>Casa Lago</h1><div>Invoice #4821<span>Paid</span></div>
@@ -41,10 +44,17 @@ const samples = {
 }
 const browser = await chromium.launch({ executablePath: process.env.LUMADO_CHROMIUM })
 try {
-  const page = await browser.newPage({ viewport: { width: 820, height: 444 }, deviceScaleFactor: 2 })
+  const page = await browser.newPage({
+    viewport: { width: 820, height: 444 },
+    deviceScaleFactor: 2,
+  })
   for (const [classes, content] of Object.entries(samples)) {
-    await page.setContent(`<!doctype html><meta charset="utf-8">${styles}<main class="${classes}">${content}</main>`)
-    await page.screenshot({ path: join(process.env.SAMPLE_ROOT, 'inputs', classes.split(' ').pop() + '.png') })
+    await page.setContent(
+      `<!doctype html><meta charset="utf-8">${styles}<main class="${classes}">${content}</main>`,
+    )
+    await page.screenshot({
+      path: join(process.env.SAMPLE_ROOT, 'inputs', classes.split(' ').pop() + '.png'),
+    })
   }
 } finally {
   await browser.close()

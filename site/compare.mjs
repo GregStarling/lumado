@@ -22,7 +22,8 @@ function priceGrid() {
     `<a href="${p.url}" aria-label="${p.name} ${p.slug ? 'pricing' : 'release'}">${p.name}</a><small>${p.plan}</small>`
   const price = (p) => `<strong>${p.price}</strong><small>${p.period}</small>`
   const free = (p, label = p.free) => (p.freeUrl ? `<a href="${p.freeUrl}">${label}</a>` : label)
-  const cells = (tag, value) => apps.map((p) => `<${tag}${tag === 'th' ? ' scope="col"' : ''}>${value(p)}</${tag}>`).join('')
+  const cells = (tag, value) =>
+    apps.map((p) => `<${tag}${tag === 'th' ? ' scope="col"' : ''}>${value(p)}</${tag}>`).join('')
   return `<table class="grid"><caption class="sr">First-year prices for one user in US dollars, before taxes</caption>
 <thead><tr><th scope="col">App and plan</th>${cells('th', heading)}</tr></thead>
 <tbody><tr class="cost"><th scope="row">First year</th>${cells('td', price)}</tr>
@@ -93,15 +94,17 @@ ${tableSections(apps)}
 }
 
 export function comparisonLinks(exclude) {
-  const links = competitors.filter((c) => c.slug !== exclude).map((c) => {
-    const app = apps.find((a) => a.id === c.slug)
-    return `<a class="vs-row" href="/compare/${c.slug}">
+  const links = competitors
+    .filter((c) => c.slug !== exclude)
+    .map((c) => {
+      const app = apps.find((a) => a.id === c.slug)
+      return `<a class="vs-row" href="/compare/${c.slug}">
       <strong>${c.name}</strong>
       <span class="vs-desc">${c.shortDesc}</span>
       <span class="vs-price">${app.price} <small>${app.period.toLowerCase()}</small></span>
       <span class="vs-go" aria-hidden="true">${ic('next')}</span>
     </a>`
-  })
+    })
   return `<div class="vs-list">${links.join('')}</div>`
 }
 
@@ -125,14 +128,16 @@ function honestGapsSection() {
   <p class="copy">Your hardware and how you share your work may narrow the choice.</p>
 </div>
 <div class="gap-grid">
-${honestGaps
-  .map((g) => `<article><h3>${g.title}</h3><p>${g.body}</p></article>`)
-  .join('')}
+${honestGaps.map((g) => `<article><h3>${g.title}</h3><p>${g.body}</p></article>`).join('')}
 </div>
 </section>`
 }
 
-export function faqSection(title, faqs, detail = `For Lumado ${siteMeta.version}. Prices checked ${siteMeta.checkedDate}.`) {
+export function faqSection(
+  title,
+  faqs,
+  detail = `For Lumado ${siteMeta.version}. Prices checked ${siteMeta.checkedDate}.`,
+) {
   return `<section class="help compare-faq" id="faq" aria-labelledby="faq-title">
 <div>
   <h2 id="faq-title">${title}</h2>
@@ -141,8 +146,7 @@ export function faqSection(title, faqs, detail = `For Lumado ${siteMeta.version}
 <div>
 ${faqs
   .map(
-    (f, i) =>
-      `<details${i === 0 ? ' open' : ''}><summary>${f.q}</summary><p>${f.a}</p></details>`,
+    (f, i) => `<details${i === 0 ? ' open' : ''}><summary>${f.q}</summary><p>${f.a}</p></details>`,
   )
   .join('')}
 </div>

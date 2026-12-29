@@ -11,7 +11,9 @@ body {
   color: var(--navy);
   background: white;
   margin: 0;
-  font: 16px/1.45 system-ui, sans-serif;
+  font:
+    16px/1.45 system-ui,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 header,
@@ -111,7 +113,10 @@ h1 {
   line-height: 1.2;
   font-weight: 590;
   letter-spacing: -0.025em;
-  box-shadow: inset 0 1px 0 #ffffff38, 0 1px 1px #12304c22, 0 5px 12px -6px #0e328e64;
+  box-shadow:
+    inset 0 1px 0 #ffffff38,
+    0 1px 1px #12304c22,
+    0 5px 12px -6px #0e328e64;
 }
 .download:hover {
   background: #1344bc;
@@ -153,7 +158,9 @@ small {
   margin: 0 0 -0.05em -0.045em;
   width: max-content;
   max-width: 100%;
-  font: italic 1.1em/1.1 Georgia, serif;
+  font:
+    italic 1.1em/1.1 Georgia,
+    serif;
   color: var(--blue);
   white-space: nowrap;
 }
@@ -167,7 +174,9 @@ small {
   letter-spacing: -0.04em;
   opacity: 0;
   transform: translateY(85%);
-  transition: opacity 0.2s, transform 0.42s cubic-bezier(0.22, 0.65, 0.2, 1);
+  transition:
+    opacity 0.2s,
+    transform 0.42s cubic-bezier(0.22, 0.65, 0.2, 1);
 }
 .inner span.active {
   opacity: 1;
@@ -178,8 +187,14 @@ small {
   animation: leave 0.31s ease-in both;
 }
 @keyframes leave {
-  from { transform: none; opacity: 1; }
-  to { transform: translateY(-90%); opacity: 0; }
+  from {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-90%);
+    opacity: 0;
+  }
 }
 .lead p {
   font-size: clamp(17px, 1.55vw, 21px);
@@ -205,7 +220,9 @@ small {
   margin: 0;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.26s, visibility 0.26s;
+  transition:
+    opacity 0.26s,
+    visibility 0.26s;
 }
 .example.active {
   opacity: 1;
@@ -222,7 +239,9 @@ small {
   max-height: 58.04cqw;
   height: auto;
   border-radius: 2.25cqw;
-  box-shadow: 0 1px 3px #09284a27, 0 20px 56px -18px #1036734a;
+  box-shadow:
+    0 1px 3px #09284a27,
+    0 20px 56px -18px #1036734a;
 }
 .example figcaption {
   display: flex;
@@ -258,8 +277,12 @@ small {
   margin-right: 8px;
 }
 @media (min-width: 741px) and (max-width: 1079px) {
-  .controls .step { display: none; }
-  .example figcaption { margin-right: 150px; }
+  .controls .step {
+    display: none;
+  }
+  .example figcaption {
+    margin-right: 150px;
+  }
 }
 .controls button:hover {
   color: var(--blue);
@@ -787,7 +810,9 @@ footer a {
 }
 .compare-title h1 em {
   color: var(--blue);
-  font: italic 1.07em/1 Georgia, serif;
+  font:
+    italic 1.07em/1 Georgia,
+    serif;
 }
 .compare-title .copy {
   max-width: 63ch;
@@ -912,7 +937,9 @@ footer a {
   padding: clamp(58px, 13vh, 160px) 0 clamp(80px, 17vh, 200px);
 }
 .error-code {
-  font: italic 32px/1.1 Georgia, serif;
+  font:
+    italic 32px/1.1 Georgia,
+    serif;
   color: var(--blue);
   margin-bottom: 12px;
 }
@@ -1172,7 +1199,8 @@ footer a {
   top: -1px;
   z-index: 2;
 }
-.matrix th, .matrix td {
+.matrix th,
+.matrix td {
   overflow-wrap: anywhere;
 }
 .matrix thead th:first-child {
@@ -1421,7 +1449,8 @@ footer a {
   font-size: clamp(20px, 1.9vw, 26px);
   letter-spacing: -0.035em;
 }
-.snap-card h2 span, .snap-price span {
+.snap-card h2 span,
+.snap-price span {
   display: block;
   margin-top: 4px;
   font-size: 15px;
@@ -1595,7 +1624,9 @@ footer a {
     z-index: 1;
     width: var(--label-width);
     background: white;
-    box-shadow: inset -1px 0 var(--rule), 6px 0 9px -8px #10284c4a;
+    box-shadow:
+      inset -1px 0 var(--rule),
+      6px 0 9px -8px #10284c4a;
   }
   .matrix .group-row span {
     position: sticky;
@@ -1741,7 +1772,9 @@ footer a {
   .h2h-matrix .st small {
     font-size: 13px;
   }
-  .spec-table, .spec-table tbody, .spec-table tr {
+  .spec-table,
+  .spec-table tbody,
+  .spec-table tr {
     display: block;
   }
   .spec-table thead {

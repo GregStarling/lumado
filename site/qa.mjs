@@ -151,7 +151,10 @@ async function checkViewer(page) {
   await page.keyboard.press('Enter')
   const viewer = page.locator('.viewer[open]')
   await viewer.locator('img').evaluate((image) => image.decode())
-  assert.equal(await viewer.locator('img').getAttribute('src'), await link.getAttribute('href'))
+  assert.equal(
+    await viewer.locator('img').evaluate((img) => img.src),
+    await link.evaluate((a) => a.href),
+  )
   const zoom = viewer.locator('.viewer-bar > button')
   const before = await zoom.innerText()
   await zoom.click()
@@ -175,7 +178,10 @@ async function checkViewer(page) {
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
-  assert.equal(await viewer.locator('img').getAttribute('src'), captureURL('chart'))
+  assert.equal(
+    await viewer.locator('img').evaluate((img) => img.src),
+    new URL(captureURL('chart'), base).href,
+  )
   await viewer.getByRole('button', { name: 'Close' }).click()
   await page.locator('#prev').click()
 }
@@ -288,7 +294,10 @@ try {
   assert.equal(await p.locator('.inner .active').innerText(), 'coding agents')
 
   await p.locator('#toggle').click()
+  assert.equal(await p.locator('#toggle').getAttribute('aria-label'), 'Pause examples')
   await p.emulateMedia({ reducedMotion: 'reduce' })
+  // The browser dispatches matchMedia changes at render time, outside the fake clock.
+  await p.locator('#toggle[aria-label="Play examples"]').waitFor()
   await p.clock.runFor(8100)
   assert.equal(await p.locator('#toggle').getAttribute('aria-label'), 'Play examples')
   assert.equal(await p.locator('.inner .active').innerText(), 'coding agents')

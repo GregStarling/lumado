@@ -23,3 +23,7 @@ cp site/screenshots/Samples.swift "$SAMPLE_ROOT/Tests/LumadoTests/"
 node site/screenshots/samples.mjs
 swift test --package-path "$SAMPLE_ROOT" --jobs 4 --filter Samples.testWebsiteExamples
 node site/screenshots/encode.mjs "$build" "$(git rev-parse "$tag^{commit}")"
+# Rebuild the link image from this release's editor and publish it to the local output.
+node site/build.mjs
+node site/screenshots/social.mjs
+node site/build.mjs

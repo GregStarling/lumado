@@ -24,7 +24,16 @@ function encode(dir, name) {
 }
 
 for (const name of ['QuickCapture', 'Spotlight', 'Privacy', 'Recorder']) encode('fixtures', name)
-for (const name of ['trail', 'chart', 'booking', 'fixed', 'compare', 'comparison', 'meet', 'receipt'])
+for (const name of [
+  'trail',
+  'chart',
+  'booking',
+  'fixed',
+  'compare',
+  'comparison',
+  'meet',
+  'receipt',
+])
   encode('export', name)
 
 for (const id of Object.keys(captures)) {
