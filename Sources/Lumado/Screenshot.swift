@@ -293,6 +293,24 @@ final class RegionPicker: NSView {
     return CGRect(x: start.x, y: start.y, width: point.x - start.x, height: point.y - start.y)
       .standardized.intersection(bounds)
   }
+  var magnifierFrame: CGRect {
+    let width: CGFloat = 186
+    let height: CGFloat = 102
+    let x = point.x + width + 22 <= bounds.maxX ? point.x + 18 : point.x - width - 18
+    let y = point.y > 124 ? point.y - height - 14 : point.y + 18
+    let frame = CGRect(x: x, y: y, width: width, height: height)
+    guard let anchor, frame.intersects(selection) else { return frame }
+
+    // Near a corner, use the space on the outside of the drag, keeping the
+    // cursor and the pixel count visible even for a nearly full-screen area.
+    let below = point.y < anchor.y
+    let room = below ? point.y - bounds.minY : bounds.maxY - point.y
+    let h = min(height, max(64, room - 20))
+    let edge = below
+      ? max(bounds.minY + 6, point.y - h - 14)
+      : min(bounds.maxY - h - 6, point.y + 14)
+    return CGRect(x: x, y: edge, width: width, height: h)
+  }
   override func draw(_ dirtyRect: NSRect) {
     guard let ctx = NSGraphicsContext.current?.cgContext else { return }
     ctx.draw(image, in: bounds)
@@ -322,11 +340,10 @@ final class RegionPicker: NSView {
     let sy = CGFloat(image.height) / bounds.height
     let px = Int(point.x * sx)
     let py = Int((bounds.height - point.y) * sy)
-    let pos = CGPoint(
-      x: point.x + 204 <= bounds.width ? point.x + 18 : point.x - 200,
-      y: point.y > 124 ? point.y - 116 : point.y + 18)
-    SelectionOverlay.plate(CGRect(origin: pos, size: CGSize(width: 186, height: 102)))
-    let lens = CGRect(x: pos.x + 6, y: pos.y + 34, width: 174, height: 62)
+    let plate = magnifierFrame
+    let pos = plate.origin
+    SelectionOverlay.plate(plate)
+    let lens = CGRect(x: pos.x + 6, y: pos.y + 34, width: plate.width - 12, height: plate.height - 40)
     ctx.saveGState()
     NSBezierPath(roundedRect: lens, xRadius: 7, yRadius: 7).addClip()
     ctx.interpolationQuality = .none

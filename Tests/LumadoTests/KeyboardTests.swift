@@ -54,6 +54,19 @@ final class KeyboardTests: XCTestCase {
     press(area, 53)
     XCTAssertNil(recording)
   }
+  @MainActor func testMagnifierLeavesSpaceForTheSelectedArea() {
+    let frame = CGRect(x: 0, y: 0, width: 720, height: 360)
+    let picker = RegionPicker(frame: frame, image: Fixture.card())
+    picker.anchor = CGPoint(x: 96, y: 280)
+    picker.point = CGPoint(x: 617, y: 104)
+    XCTAssertFalse(picker.magnifierFrame.intersects(picker.selection))
+    for p in [CGPoint(x: 688, y: 42), .zero, CGPoint(x: 720, y: 360)] {
+      picker.point = p
+      XCTAssertTrue(frame.contains(picker.magnifierFrame))
+      XCTAssertFalse(picker.magnifierFrame.contains(p))
+      XCTAssertGreaterThanOrEqual(picker.magnifierFrame.height, 64)
+    }
+  }
   @MainActor func testRetinaSelectionAndEditorCropStayPixelExact() async throws {
     _ = NSApplication.shared
     let image = Fixture.card(width: 1440, height: 900)
