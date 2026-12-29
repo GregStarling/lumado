@@ -1,13 +1,13 @@
 {
-  "version": "1.0.2",
-  "build": "16",
-  "commit": "4d995423dd862871170d1409d619d8cb19e03947",
+  "version": "1.0.3",
+  "build": "17",
+  "commit": "4acb769bc4c9d97189b38b792444ac789853d9a3",
   "captures": {
     "quickcapture": {
       "source": "fixtures/QuickCapture.png",
       "width": 816,
       "height": 1020,
-      "sha256": "e45449fc20a74cc6482390f07cbbaa4eaf6858ba9d6129b979d60e7f18611dff"
+      "sha256": "0c96463b7a1587fdca6744733bedd5bd9623ffadb331ea07140e25af866931be"
     },
     "spotlight": {
       "source": "fixtures/Spotlight.png",

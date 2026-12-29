@@ -3,7 +3,7 @@ import { siteMeta, apps, featureGroups, competitors, honestGaps } from './data.m
 
 const capabilities = [
   'Capture a region, window or display. Pin a screenshot above other windows.',
-  'Scroll by hand to stitch overlapping views, up to 24,000 pixels tall or 36 megapixels, whichever comes first.',
+  'Capture a long page with auto-scroll or scroll by hand. Done stops early and Esc cancels. The limit is 24,000 pixels tall or 36 megapixels, whichever comes first.',
   'Use 14 editor tools including Select, Crop, Spotlight, numbered steps and solid redaction. The original stays in your library.',
   'Search screenshots by text recognized on your Mac. Review suggested matches for emails, phone numbers, card numbers and IPv4 addresses. Check for missed details and choose what to redact.',
   'Recapture a saved region on the same display. Copy both versions side by side or stacked in one labeled PNG. Review each version separately.',
@@ -109,7 +109,7 @@ Capture, edit and search offline without an account. Your library stays on your 
 - [Version ${siteMeta.version} release notes](${siteMeta.release})
 - [Mac source and setup guide](${siteMeta.repo}/tree/v${siteMeta.version})
 
-Updates are manual. Quit the app before replacing it in Applications.
+In Lumado 1.0.3 or later, choose Check for Updates in the Lumado menu. On an earlier version, quit the app and install the new Mac disk image manually.
 On first launch, Lumado imports the earlier 1.0.1 or Glint library and keeps the original. Check permissions and reconnect hosted sharing if you use it.
 
 ## Pages and comparisons

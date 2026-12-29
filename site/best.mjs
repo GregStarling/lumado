@@ -35,7 +35,7 @@ const pillars = [
   {
     id: 'scrolling-library',
     title: 'Find a line in a long conversation',
-    body: 'Choose <b>Scroll</b> and scroll by hand, leaving part of the previous view on screen. Lumado stitches the overlapping images together. Later, search the library for a word it recognized in the screenshot. Text recognition runs on your Mac.',
+    body: 'Choose <b>Scroll</b> and select the page. With Accessibility access, Lumado scrolls to the bottom and joins the views into one screenshot. Choose <b>Done</b> to stop early or press <b>Esc</b> to cancel. You can also scroll by hand. Later, search the library for a word it recognized in the screenshot. Text recognition runs on your Mac.',
     img: 'quickcapture',
     alt: 'Lumado Quick Capture panel with screenshot, annotate, record, GIF, scroll, and search controls',
   },

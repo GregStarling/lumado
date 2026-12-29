@@ -160,7 +160,7 @@ const questions = [
   [
     'updates',
     'How do I get updates?',
-    `Updates are manual. Quit Lumado and Glint, open the <a href="${dmg}">Mac disk image</a> and replace Lumado in Applications. See the <a href="${release}">${version} release notes and checksum</a>. On first launch, Lumado imports your 1.0.1 or Glint library and keeps the original. Check screen access and Open at login. Reconnect hosted sharing if you use it. <a href="${repo}/blob/v${version}/README.md#upgrading-from-101-or-glint">Read the upgrade guide</a>.`,
+    `In Lumado 1.0.3 or later, choose <b>Lumado → Check for Updates…</b>. Choose <b>Update</b> to install a signed update and reopen the app. For 1.0.2 or earlier, quit Lumado and Glint, open the <a href="${dmg}">Mac disk image</a> and replace Lumado in Applications. See the <a href="${release}">${version} release notes and checksum</a>. On first launch, Lumado imports your 1.0.1 or Glint library and keeps the original. Check screen access and Open at login. Reconnect hosted sharing if you use it. <a href="${repo}/blob/v${version}/README.md#upgrading-from-101-or-glint">Read the upgrade guide</a>.`,
   ],
 ]
 

@@ -1,5 +1,5 @@
 export const siteMeta = {
-  version: '1.0.2',
+  version: '1.0.3',
   repo: 'https://github.com/GregStarling/lumado',
   site: 'https://lumado.app',
   checkedDate: 'December 29, 2026',
@@ -243,7 +243,7 @@ export const featureGroups = [
       {
         label: 'Scrolling screenshots',
         values: {
-          lumado: y('Scroll by hand'),
+          lumado: y('Auto or manual'),
           'cleanshot-x': y(),
           shottr: y(),
           snagit: y(),
