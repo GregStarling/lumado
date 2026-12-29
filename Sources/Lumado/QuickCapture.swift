@@ -38,7 +38,7 @@ struct QuickCapture: View {
             .accessibilityLabel("Back to Quick Capture").keyboardShortcut(.cancelAction)
         } else {
           LumadoMark(size: 25)
-          Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
+          Text("Lumado").font(.system(size: 20, weight: .semibold))
         }
         Spacer()
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
@@ -53,14 +53,14 @@ struct QuickCapture: View {
           Button("Quit Lumado") { perform(.quit) }
         } label: {
           Image(systemName: "ellipsis.circle").font(.system(size: 16)).frame(width: 24, height: 30)
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
+        }.tint(Color.stageInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
       }.padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 9)
       HStack(spacing: 3) {
         tool("Screenshot", "camera.viewfinder", .screenshot, primary: !recorder.showsSetup)
         tool("Annotate", "pencil.and.scribble", .annotate)
-        tool("Record", "video.fill", .video, primary: recorder.showsSetup && !recorder.options.gif)
+        tool("Record", "video", .video, primary: recorder.showsSetup && !recorder.options.gif)
         tool(
-          "GIF", "rectangle.stack.fill", .gif, primary: recorder.showsSetup && recorder.options.gif)
+          "GIF", "rectangle.stack", .gif, primary: recorder.showsSetup && recorder.options.gif)
       }.padding(5).actionDeck().padding(.horizontal, 14)
       ZStack {
         if recorder.showsSetup {
@@ -129,12 +129,12 @@ struct QuickCapture: View {
       if recent.isEmpty {
         VStack(spacing: 8) {
           if query.isEmpty {
-            Photographer(size: 138).padding(.bottom, 4)
+            Photographer(size: 158).padding(.bottom, 4)
           } else {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(Color.secondaryInk)
           }
           Text(query.isEmpty ? "Your captures will appear here" : "No matching captures")
-            .font(.system(size: 20, weight: .semibold, design: .rounded))
+            .font(.system(size: 19, weight: .medium))
           if query.isEmpty {
             Text("Choose Screenshot, then drag over an area.").foregroundStyle(Color.secondaryInk)
             Button("Try a sample") {
@@ -213,11 +213,11 @@ struct QuickCapture: View {
       perform(action)
     } label: {
       VStack(spacing: 5) {
-        Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 23)
+        Image(systemName: symbol).font(.system(size: 18, weight: .regular)).frame(height: 23)
           .symbolRenderingMode(.monochrome)
-          .foregroundStyle((primary && !recorder.showsSetup ? Color.white : Color.sapphire).gradient)
+          .foregroundStyle((primary && !recorder.showsSetup ? Color.white : (primary ? Color.sapphire : Color.stageInk)).gradient)
           .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
-        Text(name).font(.system(size: 12, weight: .semibold))
+        Text(name).font(.system(size: 12, weight: .medium))
       }
       .frame(maxWidth: .infinity).frame(height: 57)
       .foregroundStyle(primary ? (recorder.showsSetup ? Color.sapphire : Color.white) : Color.primary)
@@ -232,7 +232,7 @@ struct QuickCapture: View {
     Button {
       perform(action)
     } label: {
-      Label(name, systemImage: symbol).font(.system(size: 12, weight: .medium))
+      Label(name, systemImage: symbol).font(.system(size: 12, weight: .regular)).foregroundStyle(Color.secondaryInk)
         .frame(minHeight: 28).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(name)
   }
@@ -312,9 +312,9 @@ private struct RecentRow: View {
           if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
         } label: {
           Image(systemName: "ellipsis").frame(width: 24, height: 28)
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+        }.tint(Color.stageInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
           "More actions for \(item.display)")
-      }.opacity(hovering ? 1 : 0.80)
+      }.foregroundStyle(Color.secondaryInk).opacity(hovering ? 1 : 0.88)
     }.padding(.horizontal, 9).frame(height: 55)
       .background(
         hovering ? Color.actionBlue.opacity(0.09) : Color.clear,

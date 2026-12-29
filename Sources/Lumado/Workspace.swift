@@ -157,9 +157,9 @@ struct Workspace: View {
       let layout =
         compact ? AnyLayout(HStackLayout(spacing: 5)) : AnyLayout(VStackLayout(spacing: 6))
       layout {
-        Image(systemName: symbol).font(.system(size: compact ? 13 : 18, weight: .medium))
+        Image(systemName: symbol).font(.system(size: compact ? 13 : 18, weight: .regular))
           .frame(width: compact ? 15 : 24, height: 21)
-          .foregroundStyle(Color.sapphire)
+          .foregroundStyle(Color.stageInk)
         Text(title).font(.system(size: compact ? 11.5 : 12, weight: .medium)).lineLimit(1)
       }
       .frame(maxWidth: .infinity).frame(height: compact ? 35 : 53)
@@ -172,7 +172,7 @@ struct Workspace: View {
     VStack(alignment: .leading, spacing: compact ? 7 : 11) {
       HStack(spacing: 8) {
         LumadoMark(size: 24)
-        Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
+        Text("Lumado").font(.system(size: 20, weight: .semibold))
         Spacer()
         Glyph("square.and.arrow.down", "Import file") { s.onImport() }
       }.padding(.horizontal, 5)
@@ -187,7 +187,7 @@ struct Workspace: View {
           captureButton("Full Screen", "display", "Capture display", compact: compact) {
             s.onFull()
           }
-          captureButton("Record", "video.fill", "Record screen or GIF", compact: compact) {
+          captureButton("Record", "video", "Record screen or GIF", compact: compact) {
             s.onRecord()
           }
         }
@@ -255,7 +255,7 @@ struct Workspace: View {
   var empty: some View {
     VStack(spacing: 15) {
       Photographer(size: 180).padding(.bottom, 5)
-      Text("Your first capture").font(.system(size: 29, weight: .semibold, design: .rounded))
+      Text("Your first capture").font(.system(size: 29, weight: .medium))
       Text(
         "Select a region, paste an image, or drop a file here.\nYour library stays on this Mac until you share."
       )
@@ -347,7 +347,7 @@ struct Workspace: View {
         Button("Delete this version…", role: .destructive) { delete = true }
       } label: {
         Image(systemName: "ellipsis.circle").frame(width: 24, height: 28)
-      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+      }.tint(Color.stageInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
         "More actions")
     }.padding(.horizontal, 15).frame(height: 54).controlSize(.regular)
   }
