@@ -45,7 +45,7 @@ function escapeAttr(str) {
 function page(path, title, desc, content, opts = {}) {
   const url = site + path
   const ogType = opts.ogType || 'website'
-  const ogAlt = opts.ogAlt || 'Lumado marks up a screenshot for a coding agent.'
+  const ogAlt = opts.ogAlt || 'In the Lumado Mac editor, a red oval marks the button covering a booking price.'
   const ldJson = opts.schema
     ? `<script type="application/ld+json">${JSON.stringify(opts.schema)}</script>`
     : ''
@@ -60,7 +60,7 @@ ${path === '/404' ? '<meta name="robots" content="noindex">' : '<link rel="canon
 <meta name="theme-color" content="#fcfcfa"><link rel="icon" type="image/png" href="/assets/icon.png"><link rel="apple-touch-icon" href="/assets/icon.png">
 <meta property="og:type" content="${ogType}"><meta property="og:site_name" content="Lumado"><meta property="og:title" content="${safeTitle}"><meta property="og:description" content="${safeDesc}"><meta property="og:url" content="${url}">
 <meta property="og:image" content="${site}/assets/social.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${escapeAttr(ogAlt)}">
-<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safeTitle}"><meta name="twitter:description" content="${safeDesc}"><meta name="twitter:image" content="${site}/assets/social.jpg">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safeTitle}"><meta name="twitter:description" content="${safeDesc}"><meta name="twitter:image" content="${site}/assets/social.jpg"><meta name="twitter:image:alt" content="${escapeAttr(ogAlt)}">
 ${preload}${ldJson}
 <link rel="stylesheet" href="/assets/site.css"><script src="/assets/site.js" defer></script></head>
 <body><a class="skip" href="#main">Skip to content</a>${content}${footer}</body></html>`
