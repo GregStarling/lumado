@@ -97,10 +97,10 @@ struct TeamSetup: View {
   var connection: TeamConnection? { try? TeamConnection(address) }
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text("Connect to Lumado").font(.title2.bold())
+      Text("Connect to Lumado").font(.system(size: 22, weight: .semibold, design: .rounded))
       Text(
         "Paste an invitation to join a team, or enter your server address to sign in. Only use a host you trust."
-      ).fixedSize(horizontal: false, vertical: true)
+      ).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
       SecureField("Invitation or https://server.example", text: $address)
         .onChange(of: address) {
           password = ""
@@ -126,7 +126,7 @@ struct TeamSetup: View {
         Text(issue).foregroundStyle(Color.reviewInk).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
-        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button("Cancel") { dismiss() }.buttonStyle(QuietAction()).keyboardShortcut(.cancelAction)
         Spacer()
         if busy { ProgressView().controlSize(.small) }
         Button(connection?.joining == true ? "Join and connect" : "Sign in and connect") {

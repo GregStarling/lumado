@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SharePreferences: View {
   @ObservedObject var controller: SharingController
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State var draft: ShareSettings
   @State private var connecting = false
   @State private var identifier = ""
@@ -48,9 +49,18 @@ struct SharePreferences: View {
     switch draft.destination {
     case .local:
       Section {
-        Label("Your captures stay on this Mac.", systemImage: "internaldrive")
-        Text("Local only pauses pending uploads. Choose a destination for web links.")
-          .foregroundStyle(Color.secondaryInk)
+        GeometryReader { geometry in
+          VStack(spacing: 10) {
+            LumadoMark(size: min(126, max(48, geometry.size.height - 98)))
+            Label("Your captures stay on this Mac.", systemImage: "internaldrive")
+              .font(.system(size: 20, weight: .semibold, design: .rounded))
+            Text("Local only pauses pending uploads. Choose a destination for web links.")
+              .foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
+              .frame(maxWidth: 340).fixedSize(horizontal: false, vertical: true)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .containerRelativeFrame(.vertical) { height, _ in max(148, height - 110) }
       }
     case .s3:
       Section {
@@ -97,6 +107,7 @@ struct SharePreferences: View {
         destinationFields
       }
       .formStyle(SkyForm())
+      .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: draft.destination)
       .onChange(of: draft.account) { clearSecrets() }
       .onChange(of: draft.destination) { clearSecrets() }
       if let issue {
@@ -138,6 +149,17 @@ struct SharePreferences: View {
 
 struct ShareList: View {
   @ObservedObject var controller: SharingController
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private func emptyState(size: CGFloat) -> some View {
+    VStack(spacing: size > 64 ? 9 : 5) {
+      LumadoMark(size: size)
+      Text("No uploads").font(.system(size: 20, weight: .semibold, design: .rounded))
+      Text("Share a capture to track its progress and find its link here.")
+        .foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }.padding(.horizontal, 20).padding(.vertical, 6)
+  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -148,12 +170,12 @@ struct ShareList: View {
       }.padding()
       Divider()
       if controller.jobs.isEmpty {
-        VStack(spacing: 9) {
-          LumadoMark(size: 96).padding(.bottom, 5)
-          Text("No uploads").font(.system(size: 20, weight: .semibold, design: .rounded))
-          Text("Share a capture to track its progress and find its link here.")
-            .foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
-        }.padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity)
+        ViewThatFits(in: .vertical) {
+          emptyState(size: 118)
+          emptyState(size: 82)
+          emptyState(size: 42)
+          ScrollView { emptyState(size: 42) }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         List {
           let pending = controller.jobs.filter { $0.link == nil }
@@ -170,16 +192,18 @@ struct ShareList: View {
           }
         }
         .listStyle(.inset).scrollContentBackground(.hidden)
-        .buttonStyle(.bordered)
+        .buttonStyle(QuietAction())
       }
       if let status = controller.issue ?? controller.message {
         Divider()
         Label(
           status, systemImage: controller.issue == nil ? "info.circle" : "exclamationmark.triangle"
         )
-        .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding()
+        .font(.callout).foregroundStyle(controller.issue == nil ? Color.secondaryInk : Color.reviewInk)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.vertical, 10)
       }
     }
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: controller.jobs.isEmpty)
     .frame(minWidth: 490, idealWidth: 560, maxWidth: .infinity, minHeight: 240, idealHeight: 380, maxHeight: .infinity).lumadoStage()
   }
 
@@ -188,7 +212,7 @@ struct ShareList: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(job.title).font(.headline).lineLimit(1).truncationMode(.tail)
         if let link = job.link {
-          Link(link.absoluteString, destination: link).buttonStyle(.link).lineLimit(1)
+          Link(link.absoluteString, destination: link).buttonStyle(.link).foregroundStyle(Color.actionBlue).lineLimit(1)
             .truncationMode(.middle)
         } else {
           Text(job.settings.destination == .s3 ? job.settings.bucket : job.settings.server)
@@ -216,7 +240,7 @@ struct ShareList: View {
       }
       Spacer()
       if let link = job.link {
-        Button("Copy link") { controller.copyLink(link) }
+        Button("Copy link") { controller.copyLink(link) }.buttonStyle(.link).foregroundStyle(Color.actionBlue)
         Button {
           controller.cancel(job)
         } label: {
@@ -228,7 +252,7 @@ struct ShareList: View {
         .accessibilityLabel("Forget link")
       } else {
         if controller.activeID != job.id && controller.canRun(job) {
-          Button("Retry") { controller.retry(job) }
+          Button("Retry") { controller.retry(job) }.buttonStyle(.link).foregroundStyle(Color.actionBlue)
         }
         Button("Cancel", role: .destructive) { controller.cancel(job) }
       }
