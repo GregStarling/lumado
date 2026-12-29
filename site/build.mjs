@@ -279,9 +279,16 @@ save(
   page(
     '/404',
     'Page not found — Lumado',
-    'Find Lumado for Mac.',
-    header +
-      '<main id="main" class="wrap missing"><h1>Page not found</h1><p class="copy">The page may have moved. <a href="/">Go to Lumado for Mac</a>, <a href="/compare">compare screen capture tools</a>, or read <a href="/best-screen-capture-tool">why Lumado</a>.</p></main>',
+    'Return to Lumado for Mac, get help or compare screenshot apps.',
+    `${header}<main id="main" class="wrap missing">
+  <div>
+    <p class="error-code">404</p>
+    <h1>Page not found</h1>
+    <p class="copy">Go back to <a href="/">Lumado for Mac</a> or get <a href="/#help">help installing the app</a>.</p>
+    <p class="copy">You can also <a href="/best-screen-capture-tool">see what Lumado does</a> or <a href="/compare">compare capture apps</a>.</p>
+  </div>
+  ${download}
+</main>`,
   ),
 )
 

@@ -843,7 +843,22 @@ footer a {
   margin-top: 38px;
 }
 .missing {
-  padding: 16vh 0 24vh;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  padding: clamp(58px, 13vh, 160px) 0 clamp(80px, 17vh, 200px);
+}
+.error-code {
+  font: italic 32px/1.1 Georgia, serif;
+  color: var(--blue);
+  margin-bottom: 12px;
+}
+.missing p + p {
+  margin-top: 6px;
+}
+.missing .actions {
+  flex-shrink: 0;
 }
 @media (max-width: 1040px) {
   .grid {
@@ -919,6 +934,10 @@ footer a {
   }
 }
 @media (max-width: 740px) {
+  .missing {
+    display: grid;
+    padding: 40px 0 64px;
+  }
   .comparison {
     padding: 14px 0 55px;
   }

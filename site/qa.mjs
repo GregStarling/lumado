@@ -240,6 +240,10 @@ try {
 
   assert.equal((await p.goto(base + '/missing-page-test')).status(), 404)
   assert.equal(await p.locator('h1').innerText(), 'Page not found')
+  assert.equal(await p.locator('meta[name="robots"]').getAttribute('content'), 'noindex')
+  assert.equal(await p.locator('.download').getAttribute('href'), dmg)
+  await p.locator('main a[href="/#help"]').click()
+  await p.waitForURL(base + '/#help')
   assert.deepEqual(errors, [])
   console.log('Passed automatic rotation, pause, manual navigation, SEO/AEO endpoints, 404 and console checks')
 } finally {
