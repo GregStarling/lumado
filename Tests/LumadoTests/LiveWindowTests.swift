@@ -146,8 +146,8 @@
     }
 
     #if LUMADO_DISPLAY_DIAGNOSTIC
-      // Kept separate because a current-process-only display filter can return
-      // an empty image on this host even when the window-only test succeeds.
+      // ScreenCaptureKit places a single included window at the output origin.
+      // Make that window display-sized so a crop has the same coordinates as a real display.
       @MainActor func testIsolatedDisplayMarker() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         guard CGPreflightScreenCaptureAccess() else {
@@ -161,15 +161,17 @@
         // Normal desktop composition excludes windows layered behind the wallpaper.
         // Use a transparent panel with a two-point marker near the lower corner.
         let screen = try XCTUnwrap(NSScreen.screens.first)
+        let boxInPanel = CGRect(x: 80, y: 80, width: 96, height: 96)
         let marker = NSPanel(
-          contentRect: CGRect(origin: screen.frame.origin, size: CGSize(width: 96, height: 96)),
+          contentRect: screen.frame,
           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        marker.setFrame(screen.frame, display: false)
         marker.hasShadow = false
         marker.ignoresMouseEvents = true
         marker.hidesOnDeactivate = false
         marker.isOpaque = false
         marker.backgroundColor = .clear
-        let dot = NSView(frame: CGRect(x: 47, y: 47, width: 2, height: 2))
+        let dot = NSView(frame: boxInPanel.insetBy(dx: 47, dy: 47))
         dot.wantsLayer = true
         dot.layer?.backgroundColor = NSColor.red.cgColor
         marker.contentView?.addSubview(dot)
@@ -195,7 +197,11 @@
         }
         let full = try await capture.render(isolated, points: display.frame.size)
         marker.orderOut(nil)
-        let box = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        // AppKit can extend a borderless panel by a point on each edge.
+        XCTAssertTrue(window.frame.contains(display.frame))
+        let box = CGRect(
+          x: boxInPanel.minX, y: display.frame.height - boxInPanel.maxY,
+          width: boxInPanel.width, height: boxInPanel.height)
         let location = Region(
           display: display.displayID,
           rect: CGRect(
@@ -207,9 +213,13 @@
         let rep = NSBitmapImageRep(cgImage: region)
         let dotColor = try XCTUnwrap(
           rep.colorAt(x: region.width / 2, y: region.height / 2)?.usingColorSpace(.sRGB))
-        guard dotColor.redComponent > 0.85 else {
+        guard dotColor.redComponent > 0.85, dotColor.greenComponent < 0.3,
+          dotColor.blueComponent < 0.3
+        else {
           return XCTFail("Missing display marker at \(box)")
         }
+        let corner = try XCTUnwrap(rep.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB))
+        XCTAssertLessThan(corner.redComponent, 0.5)
         print("WINDOW display=\(full.width)x\(full.height) region=\(region.width)x\(region.height)")
       }
     #endif
