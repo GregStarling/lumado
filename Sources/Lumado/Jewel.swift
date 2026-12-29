@@ -115,6 +115,7 @@ struct QuietAction: ButtonStyle {
   @State private var hovered = false
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.system(size: 13, weight: .medium))
+      .foregroundStyle(Color.actionBlue)
       .padding(.horizontal, 7).frame(height: 30)
       .background(
         Color.sapphire.opacity(configuration.isPressed ? 0.14 : hovered ? 0.07 : 0),
