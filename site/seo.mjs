@@ -81,8 +81,8 @@ export function graph(...nodes) {
 function cellToMarkdown(cell) {
   if (cell.kind === 'text') return cell.note
   if (cell.kind === 'yes') return cell.note ? `Yes (${cell.note})` : 'Yes'
-  if (cell.kind === 'no') return cell.note ? `No (${cell.note})` : 'No'
-  return cell.note ? `Partial (${cell.note})` : 'Partial'
+  if (cell.kind === 'no') return cell.note ? `No (${cell.note})` : 'No or unlisted'
+  return cell.note ? `Partial or paid (${cell.note})` : 'Partial or paid'
 }
 
 export function buildLlmsTxt() {

@@ -103,7 +103,7 @@ export const featureGroups = [
     title: 'Pricing, license and privacy',
     rows: [
       {
-        label: 'First-year price (1 user)',
+        label: 'First year, one user',
         values: {
           lumado: t('$0'),
           'cleanshot-x': t('$35 one-time'),
@@ -114,31 +114,31 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Free to use with no time limit',
+        label: 'Ongoing free plan',
         values: {
           lumado: y('Full app'),
           'cleanshot-x': n(),
           shottr: y('Personal use'),
           snagit: n('15-day trial'),
-          zight: y('5-min cap'),
+          zight: y('5-min clips'),
           loom: y('25 videos'),
         },
       },
       {
-        label: 'Works offline without an account',
+        label: 'Capture offline without an account',
         values: {
           lumado: y(),
-          'cleanshot-x': y('License key'),
+          'cleanshot-x': p('License key'),
           shottr: y(),
-          snagit: n('Sign-in req.'),
-          zight: n('Account req.'),
-          loom: n('Account req.'),
+          snagit: n('Sign-in'),
+          zight: n('Sign-in'),
+          loom: n('Sign-in'),
         },
       },
       {
         label: 'Open-source code',
         values: {
-          lumado: y('GPLv3 / AGPLv3'),
+          lumado: y('GPLv3 app, AGPLv3 server'),
           'cleanshot-x': n(),
           shottr: n(),
           snagit: n(),
@@ -147,24 +147,24 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Local-only storage by default',
+        label: 'Local storage by default',
         values: {
           lumado: y(),
           'cleanshot-x': y(),
           shottr: y(),
           snagit: y(),
-          zight: n('Cloud first'),
-          loom: n('Cloud only'),
+          zight: n('Hosted'),
+          loom: n('Hosted'),
         },
       },
     ],
   },
   {
     id: 'platforms',
-    title: 'Platforms and ecosystem',
+    title: 'Platforms',
     rows: [
       {
-        label: 'macOS (Apple silicon)',
+        label: 'Apple silicon Mac',
         values: {
           lumado: y('macOS 15+'),
           'cleanshot-x': y(),
@@ -175,9 +175,9 @@ export const featureGroups = [
         },
       },
       {
-        label: 'macOS (Intel Macs)',
+        label: 'Intel Mac',
         values: {
-          lumado: n('Apple silicon only'),
+          lumado: n(),
           'cleanshot-x': y(),
           shottr: y(),
           snagit: y(),
@@ -186,7 +186,7 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Windows desktop app',
+        label: 'Windows app',
         values: {
           lumado: n(),
           'cleanshot-x': n(),
@@ -197,7 +197,7 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Chrome browser extension',
+        label: 'Chrome extension',
         values: {
           lumado: n(),
           'cleanshot-x': n(),
@@ -208,12 +208,12 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Mobile apps (iOS and Android)',
+        label: 'iOS and Android apps',
         values: {
           lumado: n(),
           'cleanshot-x': n(),
           shottr: n(),
-          snagit: p('Fuse import'),
+          snagit: p('Legacy Fuse'),
           zight: y(),
           loom: y(),
         },
@@ -225,20 +225,20 @@ export const featureGroups = [
     title: 'Screenshot capture',
     rows: [
       {
-        label: 'Region, window and full display',
+        label: 'Region, window and display',
         values: {
           lumado: y(),
           'cleanshot-x': y(),
           shottr: y(),
           snagit: y(),
-          zight: y(),
-          loom: y(),
+          zight: p('Varies by app'),
+          loom: p('Varies by app'),
         },
       },
       {
         label: 'Scrolling screenshots',
         values: {
-          lumado: y('Manual stitch'),
+          lumado: y('Scroll by hand'),
           'cleanshot-x': y(),
           shottr: y(),
           snagit: y(),
@@ -247,18 +247,18 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Recapture same area + side-by-side compare',
+        label: 'Recapture a region and compare versions',
         values: {
-          lumado: y('Built-in'),
-          'cleanshot-x': p('Recapture only'),
-          shottr: n(),
+          lumado: y('Labeled PNG'),
+          'cleanshot-x': p('Combine images'),
+          shottr: p('Overlay'),
           snagit: n(),
           zight: n(),
           loom: n(),
         },
       },
       {
-        label: 'Pin screenshots on screen',
+        label: 'Pin a capture on screen',
         values: {
           lumado: y(),
           'cleanshot-x': y(),
@@ -269,7 +269,7 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Pixel ruler and color eyedropper',
+        label: 'Pixel ruler and color picker',
         values: {
           lumado: n(),
           'cleanshot-x': n(),
@@ -280,7 +280,7 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Auto-hide desktop icons on capture',
+        label: 'Hide desktop icons',
         values: {
           lumado: n(),
           'cleanshot-x': y(),
@@ -294,154 +294,154 @@ export const featureGroups = [
   },
   {
     id: 'annotation',
-    title: 'Annotation, redaction and OCR',
+    title: 'Markup and text recognition',
     rows: [
       {
-        label: 'Arrows, shapes, text, highlight and numbered steps',
+        label: 'Arrows, shapes, text, highlights and steps',
         values: {
           lumado: y(),
           'cleanshot-x': y(),
           shottr: y(),
           snagit: y(),
-          zight: y(),
+          zight: p('Basic tools'),
           loom: p('Basic markup'),
         },
       },
       {
-        label: 'Spotlight (dim outside selection)',
+        label: 'Spotlight a selection',
         values: {
           lumado: y(),
           'cleanshot-x': y(),
           shottr: y(),
           snagit: y('Spotlight & Magnify'),
-          zight: y(),
+          zight: n(),
           loom: n(),
         },
       },
       {
-        label: 'Solid opaque redact, blur and pixelate',
+        label: 'Solid redaction, blur and pixelation',
         values: {
           lumado: y(),
-          'cleanshot-x': y(),
-          shottr: y(),
-          snagit: y(),
-          zight: y(),
+          'cleanshot-x': p('Blur'),
+          shottr: p('Erase or blur'),
+          snagit: p('Blur or cover'),
+          zight: p('Paid plans'),
           loom: n(),
         },
       },
       {
-        label: 'Automatic PII detection (emails, phones, cards, IPs)',
+        label: 'Find sensitive text in screenshots',
         values: {
-          lumado: y('On-device'),
+          lumado: y('Review matches'),
           'cleanshot-x': n(),
           shottr: n(),
           snagit: y('Smart Redact'),
-          zight: p('Paid plan'),
-          loom: n(),
-        },
-      },
-      {
-        label: 'On-device OCR text extraction and search',
-        values: {
-          lumado: y(),
-          'cleanshot-x': y(),
-          shottr: y(),
-          snagit: y(),
           zight: n(),
           loom: n(),
         },
       },
       {
-        label: 'Decorative gradient backgrounds and padding',
+        label: 'Read and search text on the device',
+        values: {
+          lumado: y('Recognized text'),
+          'cleanshot-x': p('Read text'),
+          shottr: p('Read text'),
+          snagit: p('Read text'),
+          zight: n(),
+          loom: n(),
+        },
+      },
+      {
+        label: 'Backgrounds and padding',
         values: {
           lumado: n(),
           'cleanshot-x': y(),
           shottr: y(),
-          snagit: y(),
+          snagit: p('Templates'),
           zight: n(),
           loom: n(),
         },
       },
       {
-        label: 'Auto-generated step-by-step SOP templates',
+        label: 'Generate step-by-step guides',
         values: {
           lumado: n(),
           'cleanshot-x': n(),
           shottr: n(),
           snagit: y(),
-          zight: y('AI guides'),
-          loom: y('AI docs'),
+          zight: p('AI guides'),
+          loom: p('AI docs'),
         },
       },
     ],
   },
   {
     id: 'recording',
-    title: 'Screen recording, GIFs and captions',
+    title: 'Video, GIFs and captions',
     rows: [
       {
-        label: 'MP4 recording (system audio, mic, webcam bubble)',
+        label: 'MP4, system audio, mic and camera',
         values: {
           lumado: y(),
           'cleanshot-x': y(),
           shottr: n(),
           snagit: y(),
-          zight: y(),
-          loom: y(),
+          zight: p('Plan limits'),
+          loom: p('Plan limits'),
         },
       },
       {
-        label: 'Animated GIF recording',
+        label: 'Record a GIF',
         values: {
-          lumado: y('Up to 60s'),
+          lumado: y('60 seconds'),
           'cleanshot-x': y(),
           shottr: n(),
           snagit: y(),
-          zight: y('15s on free'),
+          zight: y('15s free'),
           loom: n(),
         },
       },
       {
-        label: 'Zoom on clicks and cursor highlight',
+        label: 'Click zoom and cursor effects',
         values: {
           lumado: y(),
-          'cleanshot-x': y('Studio mode'),
+          'cleanshot-x': y('Smart zoom'),
           shottr: n(),
-          snagit: p('Cursor only'),
-          zight: p('Clicks only'),
-          loom: p('Clicks only'),
+          snagit: p('Cursor'),
+          zight: p('Clicks'),
+          loom: p('Clicks'),
         },
       },
       {
-        label: 'Local video trim and crash recovery',
+        label: 'Trim locally and recover interrupted recordings',
         values: {
-          lumado: y(),
-          'cleanshot-x': y('Trim'),
+          lumado: y('Recovery varies'),
+          'cleanshot-x': p('Trim'),
           shottr: n(),
-          snagit: y(),
-          zight: y(),
+          snagit: p('Trim'),
+          zight: p('Trim'),
           loom: p('Cloud edit'),
         },
       },
       {
-        label: 'Speech captions and transcription',
+        label: 'Captions and transcription',
         values: {
-          lumado: y('Local macOS 26+ / SRT'),
-          'cleanshot-x': n(),
+          lumado: p('SRT, speech on macOS 26+'),
+          'cleanshot-x': p('Cloud'),
           shottr: n(),
           snagit: n(),
-          zight: y('Cloud AI'),
-          loom: y('Cloud AI'),
+          zight: p('Paid plans'),
+          loom: y('Cloud'),
         },
       },
       {
-        label: 'AI video summaries, chapters and filler removal',
+        label: 'AI summaries, chapters and filler word removal',
         values: {
           lumado: n(),
           'cleanshot-x': n(),
           shottr: n(),
           snagit: n(),
-          zight: p('Paid plan'),
+          zight: p('Paid features'),
           loom: p('Business + AI'),
         },
       },
@@ -449,21 +449,21 @@ export const featureGroups = [
   },
   {
     id: 'sharing',
-    title: 'Sharing, hosting and team admin',
+    title: 'Sharing and team access',
     rows: [
       {
-        label: 'Zero-setup vendor-hosted share links',
+        label: 'Links hosted by the vendor',
         values: {
           lumado: n(),
           'cleanshot-x': y('1 GB on Basic'),
-          shottr: y('Shottr Cloud'),
+          shottr: y('Public links'),
           snagit: y('Screencast'),
           zight: y(),
           loom: y(),
         },
       },
       {
-        label: 'BYO S3 or Cloudflare R2 direct upload',
+        label: 'Direct upload to S3 or R2',
         values: {
           lumado: y(),
           'cleanshot-x': n(),
@@ -474,9 +474,9 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Self-hosted server (Docker, passwords, expiry, comments)',
+        label: 'Self-hosted links with passwords, expiry and comments',
         values: {
-          lumado: y('AGPLv3'),
+          lumado: y('Docker'),
           'cleanshot-x': n(),
           shottr: n(),
           snagit: n(),
@@ -485,13 +485,13 @@ export const featureGroups = [
         },
       },
       {
-        label: 'Managed enterprise SSO (SAML/OIDC) and team seats',
+        label: 'Managed seats and single sign-on',
         values: {
           lumado: n(),
           'cleanshot-x': p('Pro plan'),
           shottr: n(),
           snagit: p('Business'),
-          zight: p('Scale plan'),
+          zight: p('Scale'),
           loom: p('Enterprise'),
         },
       },

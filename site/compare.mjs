@@ -3,14 +3,19 @@ import { apps, featureGroups, honestGaps, competitors, compareFaqs, siteMeta } f
 
 function renderStatus(cell) {
   if (cell.kind === 'text') return `<strong class="st-text">${cell.note}</strong>`
-  if (cell.kind === 'yes') {
-    return `<span class="st st-yes">${ic('check')}<span class="sr">Yes${cell.note ? ', ' : ''}</span>${cell.note ? `<small>${cell.note}</small>` : ''}</span>`
-  }
-  if (cell.kind === 'no') {
-    return `<span class="st st-no">${ic('cross')}<span class="sr">No${cell.note ? ', ' : ''}</span>${cell.note ? `<small>${cell.note}</small>` : ''}</span>`
-  }
-  return `<span class="st st-partial">${ic('partial')}<span class="sr">Partial: </span><small>${cell.note}</small></span>`
+  const [icon, label] = {
+    yes: ['check', 'Included'],
+    partial: ['partial', 'Partial or paid'],
+    no: ['cross', 'No or unlisted'],
+  }[cell.kind]
+  return `<span class="st st-${cell.kind}">${ic(icon)}<span class="sr">${label}${cell.note ? ', ' : ''}</span>${cell.note ? `<small>${cell.note}</small>` : ''}</span>`
 }
+
+const legend = `<div class="legend" aria-label="Table key">
+  <span class="st st-yes">${ic('check')}<span>Included</span></span>
+  <span class="st st-partial">${ic('partial')}<span>Partial or paid</span></span>
+  <span class="st st-no">${ic('cross')}<span>No or unlisted</span></span>
+</div>`
 
 function priceGrid() {
   const heading = (p) =>
@@ -64,13 +69,9 @@ function fullFeatureMatrix() {
 <div class="section-head">
   <div>
     <h2 id="matrix-title">Compare features</h2>
-    <p class="copy">Check what each app includes, from scrolling capture to hosted links.</p>
+    <p class="copy">A dash marks a limit or a paid option. A cross means the feature is unavailable or missing from the published feature list.</p>
   </div>
-  <div class="legend" aria-label="Table key">
-    <span class="st st-yes">${ic('check')}<span>Included</span></span>
-    <span class="st st-partial">${ic('partial')}<span>Partial or paid add-on</span></span>
-    <span class="st st-no">${ic('cross')}<span>Not included</span></span>
-  </div>
+  ${legend}
 </div>
 <div class="matrix-scroll" role="region" aria-label="Full feature comparison matrix" tabindex="0">
 <table class="matrix">
@@ -221,13 +222,9 @@ export function headToHead(comp, header, download) {
   <div class="section-head">
     <div>
       <h2 id="h2h-table-title">Compare features</h2>
-      <p class="copy">See <a href="${lumadoApp.featureUrl}">Lumado ${siteMeta.version}</a> and <a href="${rivalApp.featureUrl}">${comp.name} features</a>. Prices are in US dollars per person, before tax.</p>
+      <p class="copy">See <a href="${lumadoApp.featureUrl}">Lumado ${siteMeta.version}</a> and <a href="${rivalApp.featureUrl}">${comp.name} features</a>. First-year prices are in US dollars per person, before tax.</p>
     </div>
-    <div class="legend" aria-label="Table key">
-      <span class="st st-yes">${ic('check')}<span>Included</span></span>
-      <span class="st st-partial">${ic('partial')}<span>Partial or paid</span></span>
-      <span class="st st-no">${ic('cross')}<span>Not included</span></span>
-    </div>
+    ${legend}
   </div>
   <table class="matrix h2h-matrix">
     <caption class="sr">Compare features of Lumado and ${comp.name}</caption>
