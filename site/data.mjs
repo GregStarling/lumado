@@ -785,19 +785,19 @@ export const compareFaqs = [
 
 export const bestToolFaqs = [
   {
-    q: 'Why is Lumado free if competitors charge $35 to $180?',
-    a: 'Lumado is an open-source, local-first Mac app (GPLv3) with no vendor-hosted cloud servers to bill you for. Running everything natively on Apple silicon eliminates cloud storage, transcoding, and SaaS account overhead, keeping the full app $0 for personal and commercial use.',
+    q: 'Why is Lumado free?',
+    a: 'Lumado is open source. You can use every local tool for personal or commercial work without paying for a plan. If you set up link sharing, your storage or server provider may charge you.',
   },
   {
-    q: 'What makes Lumado better than macOS’s built-in Screenshot tool?',
-    a: 'macOS Screenshot (⌘⇧5) handles basic captures and simple recordings, but Lumado adds scrolling screenshots up to 24,000 px tall, 14 non-destructive markup tools including Spotlight and numbered steps, automatic on-device PII detection with opaque redaction, searchable OCR history, before-and-after recapture comparisons, animated GIF recording, click-zoom effects, and optional S3 or self-hosted link sharing.',
+    q: 'What does Lumado add to the Mac Screenshot app?',
+    a: 'For a quick capture or recording, try Shift–Command–5. Lumado adds scrolling capture, editable marks, privacy suggestions and search across screenshots. You can also compare two versions, record GIFs and host links yourself.',
   },
   {
-    q: 'Does Lumado upload my screenshots or use analytics?',
-    a: 'No. By default Lumado operates 100% offline with zero accounts, zero analytics, and zero telemetry. All OCR text recognition, Privacy Review scanning, video encoding, and local captions run on your Mac. Files leave your Mac only when you explicitly copy, save, use macOS Share, or upload to your own S3 bucket or self-hosted server.',
+    q: 'Does Lumado upload my screenshots or collect analytics?',
+    a: 'Lumado keeps captures on your Mac by default and collects no analytics. You choose what to copy, export or share. Creating a link uploads a copy to the storage or server you configured.',
   },
   {
-    q: 'When should I choose a different screen capture tool instead of Lumado?',
-    a: 'Choose Snagit, Zight, or Loom if you need Windows, a Chrome extension, or mobile apps. Choose CleanShot X or Shottr if you need an Intel Mac build, gradient wallpaper frames, or a pixel ruler/eyedropper. Choose CleanShot Cloud, Zight, or Loom if you want zero-setup vendor-hosted links or cloud AI video summaries.',
+    q: 'When would I choose another app?',
+    a: 'Consider Snagit if your team also uses Windows, Shottr for measuring pixels, or CleanShot X for presentation backgrounds. CleanShot Cloud, Zight and Loom offer hosted links if you prefer to skip server setup.',
   },
 ]

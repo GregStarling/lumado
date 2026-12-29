@@ -4,49 +4,54 @@ import { apps, competitors, honestGaps, bestToolFaqs, siteMeta } from './data.mj
 const pillars = [
   {
     id: 'coding-loop',
-    title: 'Built for the capture, annotate, recapture, and verify loop',
-    body: 'Most screen capture apps stop after you take one screenshot. Real product work is a loop: you spot a UI bug, show your coding agent or teammate what is wrong, wait for the fix, and check whether the fix actually worked. Lumado remembers the exact region you captured so you can click Recapture, compare Before (v1) and After (v2) side by side or stacked in one labeled PNG, and paste both straight into Claude, Codex, Slack, or a pull request.',
+    title: 'Check the fix in the same spot',
+    body:
+      'Capture a region and mark what needs to change. After the fix, choose <b>Recapture</b> on the same display. In <b>Compare</b>, put the two versions side by side or stack them. <b>Copy both</b> gives you a single labeled PNG to paste into a review.',
     img: '/assets/comparison.webp',
-    alt: 'Lumado comparing a screenshot before and after a UI fix side by side',
+    alt: 'A labeled PNG from Lumado with the earlier and later versions side by side',
   },
   {
     id: 'privacy-review',
-    title: 'Automatic on-device privacy review before anything leaves your Mac',
-    body: 'Pasting screenshots into AI chats, issue trackers, or team channels makes accidental data leaks easy. Lumado scans every capture locally on your Mac with Apple Vision OCR to spot email addresses, phone numbers, Luhn-validated card numbers, and IPv4 addresses—even across tall scrolling captures. Toggle suggestions and apply solid opaque redaction blocks in one undoable step, while keeping your original editable in the local library.',
+    title: 'Check for private details',
+    body:
+      'Run <b>Review privacy</b> on a screenshot. Lumado looks for email addresses, phone numbers, card numbers and IPv4 addresses on your Mac. Check the suggestions, select what to cover and apply <b>Redact</b>. Look for anything it missed before you share. Your original stays in the library.',
     img: '/assets/privacy.webp',
     alt: 'Lumado local privacy review flagging an email address and phone number for opaque redaction',
   },
   {
     id: 'spotlight-markup',
-    title: 'Focused markup that points straight to the detail',
-    body: 'Fourteen native annotation tools—arrows, shapes, text, numbered steps, highlighter, blur, pixelate, solid redact, crop, and Spotlight—run at full Retina clarity in normalized coordinates. Spotlight dims everything outside one or more bright callout boxes so reviewers see the exact button, chart bar, or log line in half a second without reading a paragraph of explanation.',
+    title: 'Point to the detail that matters',
+    body:
+      'Draw a box with <b>Spotlight</b> to dim everything around a button or line of text. Add an arrow or number the steps in a walkthrough. You can move or undo your marks later. For sensitive text, use solid redaction.',
     img: '/assets/spotlight.webp',
     alt: 'Lumado annotation editor highlighting a section with Spotlight',
   },
   {
     id: 'native-recording',
-    title: 'Hardware-accelerated MP4, animated GIFs, click zoom, and local captions',
-    body: 'When a still image misses the reproduction steps, Lumado records directly through macOS ScreenCaptureKit with system audio, microphone, a circular webcam bubble, cursor halo, and zoom on clicks. Animated GIFs use a bundled two-pass FFmpeg palette up to 60 seconds. Interrupted recordings recover cleanly from segmented takes, trimming keeps the original intact, and supported macOS 26 Macs can transcribe and burn in captions without uploading audio to the cloud.',
+    title: 'Show the steps in a recording',
+    body:
+      'Record an MP4 with optional microphone, system audio and camera. A cursor halo and click zoom help people follow the pointer. Trim a copy or add captions. For a shorter example, record a silent GIF up to 60 seconds.',
     img: '/assets/recorder.webp',
     alt: 'Lumado screen recorder panel with area, audio, camera bubble, and click-zoom options',
   },
   {
     id: 'scrolling-library',
-    title: 'Scrolling screenshots and a searchable local OCR library',
-    body: 'Capture long chat threads, docs, or dashboards in manual overlapping steps up to 24,000 pixels tall (or 36 megapixels) with overlap verification. Every image in your local SQLite library is indexed with on-device OCR so you can search past captures by any word visible inside the screenshot—offline, without syncing your screen history to a vendor server.',
+    title: 'Find a line in a long conversation',
+    body:
+      'Choose <b>Scroll</b> and scroll by hand, leaving part of the previous view on screen. Lumado stitches the overlapping images together. Later, search the library for a word it recognized in the screenshot. Text recognition runs on your Mac.',
     img: '/assets/quickcapture.webp',
     alt: 'Lumado Quick Capture panel with screenshot, annotate, record, GIF, scroll, and search controls',
   },
 ]
 
 const specs = [
-  ['Price and license', '$0 for personal and commercial use. GPLv3 Mac app; AGPLv3 optional server.'],
-  ['System requirements', 'Apple silicon Mac running macOS 15 (Sequoia) or later. Native Swift (AppKit + SwiftUI).'],
-  ['Account and telemetry', 'No account, no subscription, no analytics scripts, works 100% offline by default.'],
-  ['Capture modes', 'Region (frozen screen + arrow-key nudging), window, full display, pinned floating preview, manual scrolling up to 24,000 px / 36 MP.'],
-  ['Markup and privacy', '14 annotation tools including Spotlight, numbered steps, blur, pixelate, solid opaque redact, and automatic on-device PII scan.'],
-  ['Video and GIF', 'ScreenCaptureKit H.264/AAC MP4 (unlimited length, click zoom, cursor halo, trim, crash recovery), 60s two-pass GIF, local macOS 26+ captions / SRT.'],
-  ['Optional link sharing', 'Direct BYO S3 / Cloudflare R2 upload, or self-hosted Docker + PostgreSQL server with private/password links, expiry, revision replacement, and timestamped comments.'],
+  ['Price and license', 'Free for personal and commercial use. The Mac app uses GPLv3 and the optional server uses AGPLv3.'],
+  ['System requirements', 'Apple silicon and macOS 15 or later. Built with SwiftUI and AppKit.'],
+  ['Account and analytics', 'Capture, edit and search offline without an account or subscription. The app collects no analytics.'],
+  ['Capture modes', 'Select a region, window or display. Pin a capture above other windows. Scrolling stops at 24,000 pixels tall or 36 megapixels, whichever comes first.'],
+  ['Markup and privacy', '14 editor tools, including Select, Crop, Spotlight and Redact. Privacy suggestions need your review. Blur and pixelation can leave details readable.'],
+  ['Video and GIF', 'MP4 recording depends on available disk space. Lumado can try to recover an interrupted recording. Import or export SRT captions. On-device transcription requires a supported Mac running macOS 26 or later and a language model. GIFs are silent and limited to 60 seconds.'],
+  ['Optional link sharing', 'Use your own S3 or Cloudflare R2 storage for public links. Run the Lumado server with Docker and PostgreSQL for passwords, expiry dates, replacement uploads and timestamped comments.'],
 ]
 
 export function bestToolPage(header, download) {
@@ -55,19 +60,14 @@ export function bestToolPage(header, download) {
 
 <div class="compare-title">
   <div>
-    <h1>Why Lumado is the best screen capture tool for Mac</h1>
-    <p class="copy">A native Apple silicon screenshot, annotation, privacy redaction, and screen recording app that costs $0, stays offline by default, and solves the real before-and-after review workflow.</p>
+    <h1>Why <em>Lumado</em>?</h1>
+    <p class="copy">Show a teammate what broke, then capture the same spot to check the fix. Lumado keeps the originals and your edits on your Mac. It’s free and open source.</p>
   </div>
   ${download}
 </div>
 
-<section class="verdict" aria-labelledby="pillar-summary">
-  <h2 id="pillar-summary">The short answer</h2>
-  <p>Lumado combines what normally takes two or three paid Mac apps—annotated scrolling screenshots, automatic on-device PII redaction, searchable OCR history, before-and-after side-by-side recapture comparisons, and hardware-accelerated MP4/GIF recording with click zoom—into one $0 open-source native app. It requires no account, no subscription, and never uploads your screen to a third-party cloud unless you explicitly configure your own storage or self-hosted server.</p>
-</section>
-
 <section class="pillar-list" aria-labelledby="reasons-title">
-  <h2 id="reasons-title">Five reasons Lumado stands apart</h2>
+  <h2 id="reasons-title">Five ways to use Lumado</h2>
   ${pillars
     .map(
       (p) => `<article class="pillar-row" id="${p.id}">
@@ -85,9 +85,9 @@ export function bestToolPage(header, download) {
   <div class="section-head">
     <div>
       <h2 id="specs-title">Lumado at a glance</h2>
-      <p class="copy">Verified against Lumado v${siteMeta.version} (${siteMeta.checkedDate}). Full source code is public on <a href="${siteMeta.repo}">GitHub</a>.</p>
+      <p class="copy">Mac version ${siteMeta.version}. Read the source on <a href="${siteMeta.repo}">GitHub</a>.</p>
     </div>
-    <a class="secondary" href="/compare">Full 6-app matrix ${ic('next')}</a>
+    <a class="secondary" href="/compare">Compare six apps ${ic('next')}</a>
   </div>
   <table class="matrix spec-table">
     <caption class="sr">Technical specifications and capabilities of Lumado for Mac</caption>
@@ -101,7 +101,7 @@ export function bestToolPage(header, download) {
 <section class="gaps" id="honest-fit" aria-labelledby="fit-title">
   <div>
     <h2 id="fit-title">When another tool is a better fit</h2>
-    <p class="copy">Being the best tool for Apple silicon Mac workflows does not mean being the right tool for every setup. We are upfront about our boundaries.</p>
+    <p class="copy">Your hardware and the way you share captures may narrow the choice.</p>
   </div>
   <div class="gap-grid">
     ${honestGaps.map((g) => `<article><h3>${g.title}</h3><p>${g.body}</p></article>`).join('')}
@@ -111,8 +111,8 @@ export function bestToolPage(header, download) {
 <section class="more-vs" aria-labelledby="compare-links-title">
   <div class="section-head">
     <div>
-      <h2 id="compare-links-title">See how Lumado compares head to head</h2>
-      <p class="copy">Inspect every checkmark, price, and trade-off against the five most popular alternatives.</p>
+      <h2 id="compare-links-title">Compare with another app</h2>
+      <p class="copy">Check first-year prices, free options and differences in how each app works.</p>
     </div>
     <a class="secondary" href="/compare">Compare all 6 apps ${ic('next')}</a>
   </div>
@@ -136,7 +136,7 @@ export function bestToolPage(header, download) {
 <section class="help compare-faq" id="faq" aria-labelledby="pillar-faq-title">
   <div>
     <h2 id="pillar-faq-title">Common questions</h2>
-    <p class="copy">Straight answers on pricing, privacy, and how Lumado compares to built-in and paid tools.</p>
+    <p class="copy">Cost, privacy and alternatives for Mac.</p>
   </div>
   <div>
     ${bestToolFaqs

@@ -245,9 +245,9 @@ const bestSchema = graph(
   {
     '@type': 'Article',
     '@id': site + bestPath + '#article',
-    headline: 'Why Lumado is the best screen capture tool for Mac',
+    headline: 'Why Lumado?',
     description:
-      'Why Lumado is the best free screen capture, annotation, automatic PII redaction, and screen recording tool for Apple silicon Macs—and when another tool fits better.',
+      'See how to compare a fix, review private details and record a walkthrough with Lumado. Check Mac requirements, limits and when to choose another app.',
     datePublished: checkedISO,
     dateModified: checkedISO,
     author: { '@id': site + '/#organization' },
@@ -267,8 +267,8 @@ save(
   'best-screen-capture-tool.html',
   page(
     bestPath,
-    'Why Lumado Is the Best Screen Capture Tool for Mac (2026)',
-    'Discover why Lumado is the best free screen capture and recording app for Apple silicon Macs: before-and-after comparison, automatic PII redaction, OCR, and local-first privacy.',
+    'Why Lumado? Screenshots and screen recording for Mac',
+    'See how to compare a fix, review private details and record a walkthrough with Lumado. Check Mac requirements, limits and when to choose another app.',
     bestToolPage(header, download),
     { ogType: 'article', schema: bestSchema },
   ),

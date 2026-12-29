@@ -225,7 +225,7 @@ try {
   assert.equal(await p.locator('h1').innerText(), 'Lumado vs. Zight')
   await p.locator('.more-vs a[href="/best-screen-capture-tool"]').click()
   await p.waitForURL(base + '/best-screen-capture-tool')
-  assert.match(await p.locator('h1').innerText(), /best screen capture tool/i)
+  assert.match(await p.locator('h1').innerText(), /^Why Lumado\?$/)
 
   for (const endpoint of ['/sitemap.xml', '/robots.txt', '/llms.txt', '/llms-full.txt']) {
     const res = await p.request.get(base + endpoint)

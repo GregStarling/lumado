@@ -721,6 +721,14 @@ footer a {
   gap: 36px;
   margin-bottom: 40px;
 }
+.compare-title h1 em {
+  color: var(--blue);
+  font: italic 1.07em/1 Georgia, serif;
+}
+.compare-title .copy {
+  max-width: 63ch;
+  text-wrap: pretty;
+}
 .compare-title .actions {
   flex-shrink: 0;
 }
