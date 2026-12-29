@@ -42,6 +42,22 @@ function priceGrid() {
     .join('')}</div>`
 }
 
+function tableSections(columns) {
+  return featureGroups
+    .map((group) => {
+      const rows = group.rows
+        .map(
+          (row) =>
+            `<tr><th scope="row">${row.label}</th>${columns
+              .map((app) => `<td>${renderStatus(row.values[app.id])}</td>`)
+              .join('')}</tr>`,
+        )
+        .join('')
+      return `<tbody><tr class="group-row"><th colspan="${columns.length + 1}" scope="rowgroup">${group.title}</th></tr>${rows}</tbody>`
+    })
+    .join('')
+}
+
 function fullFeatureMatrix() {
   const headerCells = apps
     .map((p) =>
@@ -49,20 +65,6 @@ function fullFeatureMatrix() {
         ? `<th scope="col"><a href="/compare/${p.slug}">${p.name}</a><small>${p.price}</small></th>`
         : `<th scope="col"><a href="/best-screen-capture-tool">${p.name}</a><small>${p.price}</small></th>`,
     )
-    .join('')
-
-  const sections = featureGroups
-    .map((group) => {
-      const rows = group.rows
-        .map(
-          (row) =>
-            `<tr><th scope="row">${row.label}</th>${apps
-              .map((app) => `<td>${renderStatus(row.values[app.id])}</td>`)
-              .join('')}</tr>`,
-        )
-        .join('')
-      return `<tbody><tr class="group-row"><th colspan="7" scope="colgroup">${group.title}</th></tr>${rows}</tbody>`
-    })
     .join('')
 
   return `<section class="matrix-section" id="features" aria-labelledby="matrix-title">
@@ -77,7 +79,7 @@ function fullFeatureMatrix() {
 <table class="matrix">
 <caption class="sr">Detailed feature comparison of Lumado, CleanShot X, Shottr, Snagit, Zight, and Loom</caption>
 <thead><tr><th scope="col">Feature</th>${headerCells}</tr></thead>
-${sections}
+${tableSections(apps)}
 </table>
 </div>
 <p class="notes">See the feature guides for <a href="${siteMeta.repo}/tree/v${siteMeta.version}">Lumado ${siteMeta.version}</a>, ${competitors
@@ -180,18 +182,6 @@ export function headToHead(comp, header, download) {
   const lumadoApp = apps[0]
   const others = competitors.filter((c) => c.slug !== comp.slug)
 
-  const tableSections = featureGroups
-    .map((group) => {
-      const rows = group.rows
-        .map(
-          (row) =>
-            `<tr><th scope="row">${row.label}</th><td>${renderStatus(row.values.lumado)}</td><td>${renderStatus(row.values[comp.slug])}</td></tr>`,
-        )
-        .join('')
-      return `<tbody><tr class="group-row"><th colspan="3" scope="colgroup">${group.title}</th></tr>${rows}</tbody>`
-    })
-    .join('')
-
   return `${header}<main class="wrap comparison h2h" id="main">
 <nav class="crumb" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/compare">Compare</a></li><li aria-current="page">Lumado vs. ${comp.name}</li></ol></nav>
 <div class="compare-title">
@@ -235,7 +225,7 @@ export function headToHead(comp, header, download) {
         <th scope="col">${comp.name}<small>${rivalApp.price}</small></th>
       </tr>
     </thead>
-    ${tableSections}
+    ${tableSections([lumadoApp, rivalApp])}
   </table>
 </section>
 

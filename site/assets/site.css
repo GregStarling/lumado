@@ -1065,9 +1065,13 @@ footer a {
 .matrix-scroll {
   position: relative;
   width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  border-radius: 16px;
+  scroll-padding-left: 157px;
+}
+.matrix-scroll .matrix {
+  table-layout: fixed;
+}
+.matrix-scroll thead th:first-child {
+  width: 25%;
 }
 .matrix {
   width: 100%;
@@ -1077,11 +1081,22 @@ footer a {
   font-size: 15px;
   letter-spacing: -0.012em;
 }
+.matrix thead {
+  position: sticky;
+  top: -1px;
+  z-index: 2;
+}
+.matrix th, .matrix td {
+  overflow-wrap: anywhere;
+}
+.matrix thead th:first-child {
+  padding-left: 0;
+}
 .matrix thead th {
   font-size: 16px;
   font-weight: 620;
-  padding: 18px 12px;
-  border-bottom: 2px solid #d5dfee;
+  padding: 13px 10px;
+  border-bottom: 1px solid #bdcbe0;
   vertical-align: bottom;
   background: white;
 }
@@ -1102,7 +1117,7 @@ footer a {
 }
 .matrix tbody th,
 .matrix tbody td {
-  padding: 14px 12px;
+  padding: 14px 10px;
   border-bottom: 1px solid #e4ebf4;
   vertical-align: middle;
 }
@@ -1110,7 +1125,7 @@ footer a {
   font-weight: 500;
   color: var(--navy);
   padding-left: 0;
-  width: 28%;
+  width: 25%;
   line-height: 1.4;
 }
 .matrix tr > :nth-child(2) {
@@ -1126,13 +1141,21 @@ footer a {
 .matrix tbody:last-child tr:last-child td:nth-child(2) {
   border-radius: 0 0 14px 14px;
 }
+.matrix-scroll .matrix tr:not(.group-row):hover > *,
+.h2h-matrix tr:not(.group-row):hover > * {
+  background: #f1f5fa;
+}
+.matrix-scroll .matrix tr:not(.group-row):hover > :nth-child(2),
+.h2h-matrix tr:not(.group-row):hover > :nth-child(2) {
+  background: #e0edff;
+}
 .matrix .group-row th {
   background: white;
   color: var(--navy);
   font-size: 18px;
   font-weight: 640;
   letter-spacing: -0.03em;
-  padding: 30px 0 12px;
+  padding: 26px 0 12px;
   border-bottom: 1px solid #cdd8e8;
 }
 .matrix tbody:first-of-type .group-row th {
@@ -1140,6 +1163,8 @@ footer a {
 }
 .st {
   display: inline-flex;
+  max-width: 100%;
+  vertical-align: middle;
   align-items: center;
   gap: 7px;
   line-height: 1.3;
@@ -1445,8 +1470,11 @@ footer a {
   max-height: none;
 }
 @media (max-width: 1040px) {
+  .matrix-scroll {
+    overflow-x: auto;
+  }
   .matrix-scroll .matrix {
-    min-width: 780px;
+    min-width: 900px;
   }
   .section-head {
     flex-direction: column;
@@ -1520,7 +1548,14 @@ footer a {
     grid-column: 2;
   }
   .h2h-matrix {
-    font-size: 13px;
+    table-layout: fixed;
+    font-size: 14px;
+  }
+  .h2h-matrix thead th {
+    font-size: clamp(13px, 3.85vw, 16px);
+  }
+  .h2h-matrix .st-text {
+    font-size: 14px;
   }
   .h2h-matrix thead th,
   .h2h-matrix tbody th,
@@ -1536,10 +1571,11 @@ footer a {
     width: 29%;
   }
   .h2h-matrix .st {
-    gap: 4px;
+    flex-wrap: wrap;
+    gap: 3px;
   }
   .h2h-matrix .st small {
-    font-size: 11.5px;
+    font-size: 13px;
   }
   .spec-table tbody th[scope='row'] {
     width: 34%;
