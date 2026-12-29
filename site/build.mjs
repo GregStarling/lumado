@@ -34,7 +34,7 @@ const header = `<header><a class="brand-link" href="/" aria-label="Lumado home">
 <nav aria-label="Main">${nav}</nav>
 <details class="menu"><summary aria-label="Menu">${ic('menu')}</summary><nav aria-label="Mobile">${nav}</nav></details></header>`
 
-const download = `<div class="actions"><a class="download" href="${dmg}">${apple}Download free for Mac</a><small>For Apple silicon Macs with macOS 15 or later.</small></div>`
+const download = `<div class="actions"><a class="download" href="${dmg}">${apple}Download free for Mac</a><small>Apple silicon with macOS 15 or later</small></div>`
 
 const footer = `<footer><div class="wrap"><a class="footer-logo" href="/">${brand}</a><div><a href="/best-screen-capture-tool">Why Lumado</a><a href="/compare">Compare</a><a href="${release}">Version ${version}</a><a href="${dmg}.sha256">SHA-256 checksum</a><a href="${repo}/issues">Report an issue</a><a href="/#privacy">Privacy</a></div></div></footer>`
 
@@ -49,7 +49,7 @@ function page(path, title, desc, content, opts = {}) {
   const ldJson = opts.schema
     ? `<script type="application/ld+json">${JSON.stringify(opts.schema)}</script>`
     : ''
-  const preload = path === '/' ? '<link rel="preload" href="/assets/lake.webp" as="image">' : ''
+  const preload = path === '/' ? '<link rel="preload" href="/assets/editor.webp" as="image">' : ''
   const safeTitle = escapeAttr(title)
   const safeDesc = escapeAttr(desc)
 
@@ -66,7 +66,7 @@ ${preload}${ldJson}
 <body><a class="skip" href="#main">Skip to content</a>${content}${footer}</body></html>`
 }
 
-const headline = `<div class="lead"><h1>Show your <span class="rotate"><span class="inner">${people.map((s, i) => `<span class="${i ? '' : 'active'}" aria-hidden="${!!i}">${s}</span>`).join('')}</span></span> what you mean.</h1><p>Take a screenshot on your Mac, point out what matters, and paste it into Codex, Claude, or any chat.</p>${download}</div>`
+const headline = `<div class="lead"><h1>Show your <span class="rotate"><span class="inner">${people.map((s, i) => `<span class="${i ? '' : 'active'}" aria-hidden="${!!i}">${s}</span>`).join('')}</span></span> what you mean.</h1><p>Mark up a screenshot on your Mac, then paste it into Codex, Claude, or a team chat.</p>${download}</div>`
 
 const features = [
   [
@@ -164,7 +164,7 @@ save(
   page(
     '/',
     'Lumado — Free screenshot and screen recording tool for Mac',
-    'Capture, annotate, and automatically redact screenshots on your Mac. Paste into Codex or Claude, then compare the fix side by side. Free for Apple silicon Macs.',
+    'Mark up a screenshot, review suggested redactions and paste it into Codex or Claude. Compare a fix side by side or record your screen. Free for Apple silicon Macs.',
     home,
     { schema: homeSchema },
   ),
