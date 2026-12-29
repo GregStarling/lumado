@@ -66,7 +66,7 @@ ${preload}${ldJson}
 <body><a class="skip" href="#main">Skip to content</a>${content}${footer}</body></html>`
 }
 
-const headline = `<div class="lead"><h1>Show your <span class="rotate"><span class="inner">${people.map((s, i) => `<span class="${i ? '' : 'active'}" aria-hidden="${!!i}">${s}</span>`).join('')}</span></span> what you mean.</h1><p>Mark up a screenshot on your Mac, then paste it into Codex, Claude, or a team chat.</p>${download}</div>`
+const headline = `<div class="lead"><h1>Show your <span class="rotate"><span class="inner">${people.map((s, i) => `<span class="${i ? '' : 'active'}" aria-hidden="${!!i}">${s}</span>`).join('')}</span></span> what you mean.</h1><p>Mark up a screenshot. Paste it into Codex, Claude, or your team chat.</p>${download}</div>`
 
 const features = [
   [

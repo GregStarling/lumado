@@ -182,7 +182,7 @@ small {
   margin: 26px 0 30px;
   max-width: 19em;
   color: var(--muted);
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .hero .actions {
   align-items: start;
