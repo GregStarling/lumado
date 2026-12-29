@@ -22,6 +22,7 @@ struct Glyph: View {
   let name: String
   var active = false
   @State private var hovered = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let compact: Bool
   var action: () -> Void
   init(
@@ -46,6 +47,7 @@ struct Glyph: View {
       )
       .contentShape(Rectangle())
     }.buttonStyle(.plain).onHover { hovered = $0 }.help(name).accessibilityLabel(name)
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.11), value: hovered)
       .accessibilityAddTraits(active ? .isSelected : [])
   }
 }
@@ -57,21 +59,25 @@ struct Workspace: View {
   @State private var hovered = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var search: Bool
-  private var inspecting: Bool { s.outgoing != nil || s.reviewing }
+  private enum Inspection { case share, privacy }
+  private var inspection: Inspection? {
+    if s.outgoing != nil { return .share }
+    return s.reviewing ? .privacy : nil
+  }
   var body: some View {
     ZStack {
       if let export = s.outgoing {
         DeliveryView(s: s, export: export).id(export.id)
-          .transition(.asymmetric(insertion: .opacity, removal: .identity))
+          .transition(.opacity)
       } else if s.reviewing {
         PrivacyReview(s: s)
-          .transition(.asymmetric(insertion: .opacity, removal: .identity))
+          .transition(.opacity)
       } else {
         libraryView.transition(.opacity)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: inspecting)
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: inspection)
     .lumadoStage()
     .sheet(item: $s.captioning) { CaptionEditor(s: s, item: $0) }
   }
@@ -103,7 +109,7 @@ struct Workspace: View {
       }
     }
     .onDrop(of: [.fileURL], isTargeted: $hovered) { providers in
-      guard !inspecting else { return false }
+      guard inspection == nil else { return false }
       for p in providers {
         _ = p.loadObject(ofClass: URL.self) { url, _ in
           if let url { DispatchQueue.main.async { s.ingest(url) } }

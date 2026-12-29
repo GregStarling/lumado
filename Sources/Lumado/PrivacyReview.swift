@@ -221,8 +221,12 @@ struct PrivacyReview: View {
           s.reviewing = false
         }.buttonStyle(QuietAction())
         Spacer()
-        Button("Redact \(chosen.count) selected") { s.accept(chosen) }.disabled(chosen.isEmpty)
-          .buttonStyle(PrimaryAction())
+        Button("Redact \(chosen.count) selected") {
+          // Do not fade the old, unredacted preview over the newly covered capture.
+          var transaction = Transaction()
+          transaction.disablesAnimations = true
+          withTransaction(transaction) { s.accept(chosen) }
+        }.disabled(chosen.isEmpty).buttonStyle(PrimaryAction())
       }
     }.padding(20).frame(width: 660)
   }

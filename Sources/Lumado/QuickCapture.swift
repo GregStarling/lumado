@@ -55,6 +55,7 @@ struct QuickCapture: View {
           Image(systemName: "ellipsis.circle").font(.system(size: 16)).frame(width: 24, height: 30)
         }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
       }.padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 9)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: recorder.showsSetup)
       HStack(spacing: 3) {
         tool("Screenshot", "camera.viewfinder", .screenshot, primary: !recorder.showsSetup && !recording)
         tool("Annotate", "pencil.and.scribble", .annotate)
@@ -190,6 +191,7 @@ struct QuickCapture: View {
       }
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: studio.items.isEmpty)
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: recording)
     .onChange(of: query) { expanded = false }
     .onChange(of: studio.items.isEmpty) { _, empty in
       if empty {
@@ -256,6 +258,7 @@ private struct QuickToolStyle: ButtonStyle {
       }
       .brightness(configuration.isPressed ? -0.10 : (hovering && primary ? 0.02 : 0))
       .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: selected)
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: primary)
       .onHover { hovering = $0 }
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
   }

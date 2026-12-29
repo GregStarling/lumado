@@ -81,6 +81,25 @@ func check(_ required: [String], absent: [String] = [], press label: String? = n
     Thread.sleep(forTimeInterval: 0.1)
   }
 }
+func verifyCheckbox(_ label: String, in windowTitle: String) throws {
+  let item = nodes(windowTitle: windowTitle)[label]
+  guard let item, attribute(item, "AXRole") as? String == "AXCheckBox",
+    let before = attribute(item, "AXValue") as? NSNumber,
+    AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+  else { throw NSError(domain: "Checkbox unavailable " + label, code: 5) }
+  let start = Date()
+  repeat {
+    if let updated = nodes(windowTitle: windowTitle)[label],
+      let after = attribute(updated, "AXValue") as? NSNumber, after != before
+    {
+      print("PASS changed", label, "from", before, "to", after)
+      return
+    }
+    Thread.sleep(forTimeInterval: 0.05)
+  } while Date().timeIntervalSince(start) < 1
+  throw NSError(domain: "Checkbox did not change " + label, code: 6)
+}
+
 do {
   try check([
     "Set up screen access", "Open System Settings", "Request Microphone", "Request Camera",
@@ -91,7 +110,9 @@ do {
     "Screenshot in 5 seconds",
   ], absent: ["Paste"], press: "Record", in: "Lumado Quick Capture")
   try check(["Back to Quick Capture", "System", "Microphone", "Select area…", "GIF"],
-    absent: ["Frame rate"], press: "GIF", in: "Lumado Quick Capture")
+    absent: ["Frame rate"], in: "Lumado Quick Capture")
+  try verifyCheckbox("Show cursor", in: "Lumado Quick Capture")
+  try check(["GIF"], press: "GIF", in: "Lumado Quick Capture")
   try check(["Back to Quick Capture", "Frame rate", "Max width", "Select area…", "Record"],
     absent: ["Microphone"], press: "Back to Quick Capture", in: "Lumado Quick Capture")
   try check(["Screenshot in 5 seconds", "Your captures will appear here"],
@@ -117,7 +138,7 @@ do {
   try check(
     [
       "Share Before & After", "Copy both", "Save both…", "Done",
-      "Check both versions. Spotlight only dims the background. Use Redact to hide details.",
+      "Check both versions. Spotlight only dims the background. Redact hides details.",
     ], press: "Done")
   try check(["Edit current version", "Copy v2 only"], press: "Edit current version")
   try check(["Image markup canvas", "Share", "Spotlight (F)"], press: "Spotlight (F)")
@@ -128,7 +149,7 @@ do {
   try check(
     [
       "Manual redaction", "Cancel",
-      "Scanned on this Mac. Check for missed details. Spotlight only dims the background. Use Redact to cover sensitive details with solid blocks.",
+      "Check for anything the on-device scan may have missed.\nSpotlight only dims the background. Redact covers details with solid blocks.",
     ], press: "Cancel")
   finish()
   guard child.terminationStatus == 0 else { exit(1) }
