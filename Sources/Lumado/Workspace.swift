@@ -379,7 +379,13 @@ struct Workspace: View {
             let w = max(1, proxy.size.width - 44)
             let h = max(1, proxy.size.height - 32)
             if s.zoom == 1 {
-              EditorCanvas(studio: s).frame(width: w, height: h).position(
+              EditorCanvas(studio: s).frame(width: w, height: h)
+                .background {
+                  Color.clear
+                    .aspectRatio(CGFloat(img.width) / CGFloat(img.height), contentMode: .fit)
+                    .captureEdge()
+                }
+                .position(
                 x: proxy.size.width / 2, y: proxy.size.height / 2)
             } else {
               ScrollView([.horizontal, .vertical]) {
@@ -403,7 +409,7 @@ struct Workspace: View {
   }
   func compareColumn(_ img: CGImage, version: Int) -> some View {
     VStack {
-      Image(decorative: img, scale: 1).resizable().scaledToFit()
+      Image(decorative: img, scale: 1).resizable().scaledToFit().captureEdge()
       Text("Version \(version)").font(.system(size: 13, weight: .medium)).foregroundStyle(
         Color.secondaryInk)
     }.frame(maxWidth: .infinity, maxHeight: .infinity)

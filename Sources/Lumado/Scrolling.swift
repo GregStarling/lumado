@@ -315,7 +315,7 @@ struct ScrollBar: View {
   @ObservedObject var session: ScrollSession
   var body: some View {
     HStack(spacing: 12) {
-      Image(decorative: session.preview, scale: 1).resizable().scaledToFit().frame(
+      Image(decorative: session.preview, scale: 1).resizable().scaledToFit().captureEdge().frame(
         width: 50, height: 82)
       VStack(alignment: .leading, spacing: 6) {
         HStack {

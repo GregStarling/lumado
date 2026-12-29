@@ -175,7 +175,7 @@ struct DeliveryView: View {
       }
       if let image = export.image {
         let display = Image(decorative: image, scale: 1)
-        display.resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 286)
+        display.resizable().scaledToFit().captureEdge().frame(maxWidth: .infinity, maxHeight: 286)
         HStack(spacing: 12) {
           Text("Flattened PNG")
           Text("\(image.width) × \(image.height)").monospacedDigit()

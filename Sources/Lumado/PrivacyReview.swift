@@ -163,7 +163,7 @@ struct PrivacyReview: View {
         GeometryReader { g in
           let frame = CGRect(origin: .zero, size: g.size).fit(
             CGSize(width: image.width, height: image.height))
-          Image(decorative: image, scale: 1).resizable().scaledToFit().frame(
+          Image(decorative: image, scale: 1).resizable().scaledToFit().captureEdge().frame(
             width: g.size.width, height: g.size.height)
           ForEach(Array(s.findings.enumerated()), id: \.element.id) { i, hit in
             let active = !omitted.contains(hit.id)

@@ -29,6 +29,17 @@ extension View {
       .environment(\.colorScheme, .light)
   }
 
+  // Only the exterior edge casts a shadow. A transparent capture keeps its original backing.
+  func captureEdge() -> some View {
+    background {
+      Rectangle().fill(.white)
+        .shadow(color: Color.stageInk.opacity(0.20), radius: 9, y: 4)
+        .overlay { Rectangle().blendMode(.destinationOut) }
+        .compositingGroup()
+        .allowsHitTesting(false)
+    }
+  }
+
   func commandSurface(radius: CGFloat) -> some View {
     let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
     return background {

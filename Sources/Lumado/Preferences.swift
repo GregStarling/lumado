@@ -175,7 +175,7 @@ struct QuickLookCard: View {
   var body: some View {
     VStack(spacing: 6) {
       Group {
-        Image(decorative: image, scale: 1).resizable().scaledToFit()
+        Image(decorative: image, scale: 1).resizable().scaledToFit().captureEdge()
           .frame(width: 264, height: 132).clipShape(RoundedRectangle(cornerRadius: 7))
           .onTapGesture { open() }
           .onDrag {
