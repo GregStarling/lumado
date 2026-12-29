@@ -81,7 +81,7 @@ struct SharePreferences: View {
         }
         destinationFields
       }
-      .formStyle(.grouped).scrollContentBackground(.hidden)
+      .formStyle(SkyForm())
       .onChange(of: draft.account) { clearSecrets() }
       .onChange(of: draft.destination) { clearSecrets() }
       if let issue {
