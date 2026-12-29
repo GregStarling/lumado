@@ -16,6 +16,7 @@ struct QuickCapture: View {
   @ObservedObject var recorder: RecordingController
   @ObservedObject var access: MacAccess
   let perform: (Action) -> Void
+  @FocusState private var searching: Bool
   @State var query = ""
   @State private var expanded = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -40,7 +41,7 @@ struct QuickCapture: View {
             .accessibilityLabel("Back to Quick Capture").keyboardShortcut(.cancelAction)
         } else {
           LumadoMark(size: 25)
-          Text("Lumado").font(.system(size: 19, weight: .semibold, design: .rounded))
+          Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
         }
         Spacer()
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
@@ -58,10 +59,10 @@ struct QuickCapture: View {
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
       }.padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 9)
       HStack(spacing: 3) {
-        tool("Screenshot", "viewfinder", .screenshot, primary: !recorder.showsSetup)
-        tool("Annotate", "pencil.tip", .annotate)
-        tool("Record", "video", .video, primary: recorder.showsSetup && !recorder.options.gif)
-        tool("GIF", "rectangle.stack", .gif, primary: recorder.showsSetup && recorder.options.gif)
+        tool("Screenshot", "camera.viewfinder", .screenshot, primary: !recorder.showsSetup)
+        tool("Annotate", "pencil.and.scribble", .annotate)
+        tool("Record", "video.fill", .video, primary: recorder.showsSetup && !recorder.options.gif)
+        tool("GIF", "rectangle.stack.fill", .gif, primary: recorder.showsSetup && recorder.options.gif)
       }.padding(5).actionDeck().padding(.horizontal, 14)
       ZStack {
         if recorder.showsSetup {
@@ -74,7 +75,8 @@ struct QuickCapture: View {
       .lumadoStage(welcome: welcome)
   }
   private var home: some View {
-    VStack(spacing: 0) {
+    let recent = recent
+    return VStack(spacing: 0) {
       HStack(spacing: 6) {
         shortcut("Window", "macwindow", .window)
         Spacer(minLength: 0)
@@ -101,37 +103,39 @@ struct QuickCapture: View {
         HStack(spacing: 8) {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
           TextField("Search captures", text: $query)
-            .textFieldStyle(.plain).accessibilityLabel("Search captures")
+            .textFieldStyle(.plain).focused($searching).accessibilityLabel("Search captures")
           if !query.isEmpty {
             Button {
               query = ""
             } label: {
-              Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+              Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 24, height: 24)
             }.buttonStyle(.plain).accessibilityLabel("Clear search")
           }
         }.padding(.horizontal, 10).frame(height: 30)
           .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-          .padding(.horizontal, 15).padding(.top, 10)
+          .overlay {
+            if searching { RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: 1.5) }
+          }
+          .padding(.horizontal, 18).padding(.top, 11)
         HStack {
-          Text(query.isEmpty ? "Recent captures" : "Search results").font(.headline)
+          Text(query.isEmpty ? "Recent captures" : "Search results").font(.system(size: 15, weight: .semibold))
           Spacer()
           if recent.count > 4 {
             Button(expanded ? "Show less" : "+\(recent.count - 4) more") {
               expanded.toggle()
-            }.buttonStyle(.plain).foregroundStyle(accent)
+            }.buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 24).padding(.trailing, 8)
           }
-          Button("Open library") { perform(.library) }.buttonStyle(.plain).foregroundStyle(
-            accent)
-        }.padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 3)
+          Button("Open library") { perform(.library) }.buttonStyle(.plain).foregroundStyle(accent).frame(minHeight: 24)
+        }.frame(height: 26).padding(.horizontal, 18).padding(.top, 7).padding(.bottom, 3)
       }
       if recent.isEmpty {
         VStack(spacing: 8) {
           if query.isEmpty {
-            Photographer(size: 117).padding(.bottom, 4)
+            Photographer(size: 138).padding(.bottom, 4)
           } else {
             Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(secondary)
           }
-          Text(query.isEmpty ? "Take your first screenshot" : "No matching captures")
+          Text(query.isEmpty ? "Your captures will appear here" : "No matching captures")
             .font(.system(size: 20, weight: .semibold, design: .rounded))
           if query.isEmpty {
             Text("Choose Screenshot, then drag over an area.").foregroundStyle(secondary)
@@ -156,17 +160,17 @@ struct QuickCapture: View {
           Button {
             perform(.importFile)
           } label: {
-            Label("Import file", systemImage: "plus.circle")
+            Label("Import file", systemImage: "plus.circle").frame(minHeight: 26)
           }.buttonStyle(.plain)
           Spacer()
           if access.state.screen {
-            Text("or drop files here").foregroundStyle(.secondary).font(.callout)
+            Text("or drop files here").foregroundStyle(secondary).font(.callout)
           } else {
             Button {
               perform(.setup)
             } label: {
               Label("Set up screen access", systemImage: "display")
-                .foregroundStyle(accent).fontWeight(.medium)
+                .foregroundStyle(accent).fontWeight(.medium).frame(minHeight: 26)
             }.buttonStyle(.plain).accessibilityLabel("Set up screen access")
           }
         } else {
@@ -181,6 +185,7 @@ struct QuickCapture: View {
             false)
         }
       }
+      .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: studio.items.isEmpty)
       .onChange(of: query) { expanded = false }
       .onDrop(of: [.fileURL], isTargeted: $dragOver) { providers in
         for provider in providers {
@@ -197,12 +202,14 @@ struct QuickCapture: View {
     Button {
       perform(action)
     } label: {
-      VStack(spacing: 7) {
+      VStack(spacing: 5) {
         Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 23)
-          .foregroundStyle(primary && !recorder.showsSetup ? Color.white : accent)
+          .symbolRenderingMode(.hierarchical)
+          .foregroundStyle((primary && !recorder.showsSetup ? Color.white : accent).gradient)
+          .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
         Text(name).font(.system(size: 12, weight: .semibold))
       }
-      .frame(maxWidth: .infinity).frame(height: 60)
+      .frame(maxWidth: .infinity).frame(height: 57)
       .foregroundStyle(primary ? (recorder.showsSetup ? accent : Color.white) : Color.primary)
       .contentShape(Rectangle())
     }.buttonStyle(QuickToolStyle(primary: primary && !recorder.showsSetup, selected: primary && recorder.showsSetup, accent: accent)).accessibilityLabel(name)
@@ -228,7 +235,7 @@ private struct QuickToolStyle: ButtonStyle {
     configuration.label
       .background {
         if primary {
-          shape.fill(Color.sapphire.gradient)
+          shape.fill(Color.commandFill)
             .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
         } else if selected || hovering {
           shape.fill(accent.opacity(selected ? 0.15 : 0.08))
@@ -259,15 +266,15 @@ private struct RecentRow: View {
               )
               .foregroundStyle(.secondary)
             }
-          }.frame(width: 55, height: 38).background(.primary.opacity(0.06))
+          }.frame(width: 60, height: 40).background(.primary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 6))
           VStack(alignment: .leading, spacing: 3) {
-            Text(item.title).lineLimit(1).truncationMode(.tail).fontWeight(.medium)
+            Text(item.title).lineLimit(1).truncationMode(.tail).font(.system(size: 13, weight: .semibold))
             HStack(spacing: 8) {
               Text(item.created, format: .dateTime.month(.abbreviated).day().hour().minute())
               Text(item.suffix.uppercased())
               Text("v\(item.version)")
-            }.font(.system(size: 11)).foregroundStyle(Color.mist).lineLimit(1)
+            }.font(.system(size: 11.5)).foregroundStyle(Color.mist).lineLimit(1)
           }
           Spacer(minLength: 0)
         }.contentShape(Rectangle())
@@ -286,10 +293,10 @@ private struct RecentRow: View {
         if item.region != nil { Button("Recapture region") { perform(.recapture(item)) } }
         if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
       } label: {
-        Image(systemName: "ellipsis").frame(width: 24, height: 26)
+        Image(systemName: "ellipsis").frame(width: 24, height: 28)
       }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
         "More actions for \(item.display)")
-    }.padding(.horizontal, 9).frame(height: 53)
+    }.padding(.horizontal, 9).frame(height: 55)
       .background(
         hovering ? Color.ice.opacity(0.09) : Color.clear,
         in: RoundedRectangle(cornerRadius: 8)

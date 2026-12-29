@@ -160,6 +160,7 @@ enum Fixture {
       try panelShot(PrivacyReview(s: s), "Privacy")
       try panelShot(DeliveryView(s: s, export: try s.delivery(item)), "Share")
     }
+    try quick("MoreCaptures")
     recorder.options.microphone = true
     recorder.show()
     try quick("Recorder")

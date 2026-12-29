@@ -2,6 +2,9 @@ import SwiftUI
 
 extension Color {
   static let sapphire = Color(red: 0.125, green: 0.335, blue: 0.846)
+  static let commandFill = LinearGradient(
+    colors: [Color(red: 0.17, green: 0.39, blue: 0.88), .sapphire],
+    startPoint: .top, endPoint: .bottom)
   static let ice = Color(red: 0.52, green: 0.82, blue: 1)
   static let amber = Color(red: 1, green: 0.77, blue: 0.46)
   static let mist = Color(red: 0.71, green: 0.78, blue: 0.88)
@@ -64,7 +67,7 @@ struct Photographer: View {
     if let image = Self.image {
       Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
         .frame(width: size, height: size)
-        .shadow(color: .black.opacity(0.15), radius: size * 0.055, y: size * 0.05)
+        .shadow(color: .black.opacity(0.15), radius: size * 0.035, y: size * 0.035)
         .accessibilityHidden(true)
     } else {
       LumadoMark(size: size)
