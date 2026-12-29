@@ -58,7 +58,8 @@ struct ShareClipboardIntent {
     private func window<Content: View>(_ title: String, content: Content, size: CGSize) -> NSWindow {
         let mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let result = NSWindow(contentRect: .zero, styleMask: mask, backing: .buffered, defer: false)
-        result.contentViewController = NSHostingController(rootView: content.tint(Color.lumadoAccent))
+        result.appearance = NSAppearance(named: .darkAqua)
+        result.contentViewController = NSHostingController(rootView: content)
         result.setContentSize(size)
         result.title = title
         result.isReleasedWhenClosed = false

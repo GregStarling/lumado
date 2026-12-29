@@ -74,15 +74,15 @@ struct CountdownBar: View {
   var body: some View {
     HStack(spacing: 12) {
       ZStack {
-        Circle().stroke(Color.secondary.opacity(0.18), lineWidth: 3)
+        Circle().stroke(Color.mist.opacity(0.18), lineWidth: 3)
         Circle().trim(from: 0, to: CGFloat(timer.remaining) / 5)
-          .stroke(Color.lumadoAccent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+          .stroke(Color.ice, style: StrokeStyle(lineWidth: 3, lineCap: .round))
           .rotationEffect(.degrees(-90))
         Text(String(timer.remaining)).monospacedDigit().font(.headline)
       }.frame(width: 30, height: 30).accessibilityHidden(true)
       Text("Screenshot").font(.headline)
         .accessibilityLabel("Screenshot in \(timer.remaining) seconds")
       Button("Cancel", action: cancel)
-    }.padding(.horizontal, 16).frame(height: 58).fixedSize()
+    }.padding(.horizontal, 16).frame(height: 58).fixedSize().lumadoStage()
   }
 }

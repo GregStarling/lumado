@@ -17,7 +17,7 @@ struct SharePreferences: View {
         SecureField("Personal access token", text: $secret, prompt: Text("glt_…"))
       }
       Text("Stored in Keychain. Leave blank to keep saved credentials.")
-        .font(.callout).foregroundStyle(.secondary)
+        .font(.callout).foregroundStyle(Color.mist)
       Button("Forget saved credentials", role: .destructive) {
         do {
           try controller.forget(draft)
@@ -36,7 +36,7 @@ struct SharePreferences: View {
       Section {
         Label("Your captures stay on this Mac.", systemImage: "internaldrive")
         Text("Local only pauses pending uploads. Choose a destination for web links.")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.mist)
       }
     case .s3:
       Section {
@@ -49,7 +49,7 @@ struct SharePreferences: View {
           "Public base URL", text: $draft.publicBase, prompt: Text("https://cdn.example.com"))
         Toggle("Request public-read ACL", isOn: $draft.publicACL)
         Text(ShareSettings.publicLinkNotice)
-          .font(.callout).foregroundStyle(.secondary)
+          .font(.callout).foregroundStyle(Color.mist)
       }
       credentialFields
     case .server:
@@ -60,7 +60,7 @@ struct SharePreferences: View {
           Text("Anyone with the link").tag(false)
         }
         Text("Manage tokens, passwords, and expiry in your Lumado server’s web app.")
-          .font(.callout).foregroundStyle(.secondary)
+          .font(.callout).foregroundStyle(Color.mist)
       }
       credentialFields
     }
@@ -69,7 +69,7 @@ struct SharePreferences: View {
   var body: some View {
     VStack(spacing: 0) {
       Button("Join with an invitation or sign in…") { connecting = true }
-        .buttonStyle(.link).foregroundStyle(Color.lumadoAccent).padding(.top, 12)
+        .buttonStyle(.link).foregroundStyle(Color.ice).padding(.top, 12)
         .sheet(isPresented: $connecting) { TeamSetup(controller: controller) }
       Form {
         Section {
@@ -81,11 +81,11 @@ struct SharePreferences: View {
         }
         destinationFields
       }
-      .formStyle(.grouped)
+      .formStyle(.grouped).scrollContentBackground(.hidden)
       .onChange(of: draft.account) { clearSecrets() }
       .onChange(of: draft.destination) { clearSecrets() }
       if let issue {
-        Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+        Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(Color.amber)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
       }
       Divider()
@@ -107,9 +107,7 @@ struct SharePreferences: View {
         }.buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
       }.padding()
     }
-    .background(Color(nsColor: .windowBackgroundColor))
-    .tint(.lumadoAccent)
-    .frame(minWidth: 510, idealWidth: 545, minHeight: 350, idealHeight: 580)
+    .frame(minWidth: 510, idealWidth: 545, minHeight: 350, idealHeight: 580).lumadoStage()
     .onDisappear {
       draft = controller.settings
       clearSecrets()
@@ -131,7 +129,7 @@ struct ShareList: View {
       HStack {
         Text(controller.settings.destination.displayName).font(.headline)
         Spacer()
-        Button("Sharing settings…") { controller.showSettings() }
+        Button("Sharing settings…") { controller.showSettings() }.buttonStyle(PrimaryAction())
       }.padding()
       Divider()
       if controller.jobs.isEmpty {
@@ -153,7 +151,7 @@ struct ShareList: View {
             }
           }
         }
-        .listStyle(.inset)
+        .listStyle(.inset).scrollContentBackground(.hidden)
         .buttonStyle(.bordered)
       }
       if let status = controller.issue ?? controller.message {
@@ -164,8 +162,7 @@ struct ShareList: View {
         .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding()
       }
     }
-    .background(Color(nsColor: .windowBackgroundColor))
-    .frame(minWidth: 490, idealWidth: 560, minHeight: 240, idealHeight: 380)
+    .frame(minWidth: 490, idealWidth: 560, minHeight: 240, idealHeight: 380).lumadoStage()
   }
 
   @ViewBuilder private func row(_ job: ShareJob) -> some View {
@@ -177,7 +174,7 @@ struct ShareList: View {
             .truncationMode(.middle)
         } else {
           Text(job.settings.destination == .s3 ? job.settings.bucket : job.settings.server)
-            .foregroundStyle(.secondary).lineLimit(1)
+            .foregroundStyle(Color.mist).lineLimit(1)
           if controller.activeID == job.id {
             HStack {
               ProgressView().controlSize(.small)
@@ -195,7 +192,7 @@ struct ShareList: View {
                 .secondary)
             }
           } else {
-            Text("Waiting").foregroundStyle(.secondary)
+            Text("Waiting").foregroundStyle(Color.mist)
           }
         }
       }

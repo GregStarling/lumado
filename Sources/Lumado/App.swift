@@ -387,6 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         })
       controller.sizingOptions = .preferredContentSize
       let panel = NSPanel(contentViewController: controller)
+      panel.appearance = NSAppearance(named: .darkAqua)
       panel.title = "Lumado Access"
       panel.styleMask = [.titled, .closable, .utilityWindow]
       panel.isReleasedWhenClosed = false
@@ -434,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
           rootView: PreferencesView(
             shortcuts: shortcuts, sharing: { [weak self] in self?.sharing.showSettings() },
             update: update, access: access, setup: { [weak self] in self?.showAccessGuide() })))
+      p.appearance = NSAppearance(named: .darkAqua)
       p.title = "Lumado Settings"
       p.isReleasedWhenClosed = false
       p.styleMask = [.titled, .closable]

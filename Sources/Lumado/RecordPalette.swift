@@ -3,13 +3,14 @@ import AVKit
 
 struct RecordPalette: View {
     @ObservedObject var model: RecordingController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         switch model.phase {
         case .setup: setup
-        case .recovery: recovery.fixedSize()
-        case .trim: trim.fixedSize()
-        default: controls.fixedSize()
+        case .recovery: recovery.fixedSize().lumadoStage()
+        case .trim: trim.fixedSize().lumadoStage()
+        default: controls.fixedSize().lumadoStage()
         }
     }
 
@@ -17,11 +18,12 @@ struct RecordPalette: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 settings.padding(.vertical, 16)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: model.options.gif)
             }
             Divider()
             HStack(spacing: 12) {
                 Text(model.options.gif ? "Silent GIF, up to one minute." : "Saved locally as MP4.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(Color.mist)
                 Spacer(minLength: 0)
                 Button(action: model.requestStart) {
                     Label(model.regionMode ? "Select area…" : "Record display", systemImage: "record.circle")
@@ -109,9 +111,8 @@ struct RecordPalette: View {
 
     @ViewBuilder private var errorMessage: some View {
         if let error = model.errorText {
-            Text(error).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+            Text(error).foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if model.privacyPane != nil {
                 Button("Open System Settings", action: model.openSettings)
             }
@@ -123,7 +124,7 @@ struct RecordPalette: View {
             if model.phase == .recording || model.phase == .paused {
                 let active = model.phase == .recording
                 Image(systemName: active ? "record.circle.fill" : "pause.circle.fill")
-                    .font(.system(size: 21)).foregroundStyle(active ? Color.red : Color.secondary)
+                    .font(.system(size: 21)).foregroundStyle(active ? Color.amber : Color.mist)
                     .accessibilityLabel(active ? "Recording" : "Paused")
                 Text(model.timerText).monospacedDigit().font(.headline)
                 Spacer()
@@ -153,7 +154,7 @@ struct RecordPalette: View {
         VStack(alignment: .leading, spacing: 15) {
             Text("Unfinished recordings").font(.title2).fontWeight(.semibold)
             Text("Recover combines the readable parts. If a recording was interrupted, the last part may be incomplete.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(Color.mist).fixedSize(horizontal: false, vertical: true)
             errorMessage
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -162,7 +163,7 @@ struct RecordPalette: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Divider()
                             Label(item.options.gif ? "Animated GIF" : "Video", systemImage: "film").font(.headline)
-                            Text(date?.formatted() ?? item.directory.lastPathComponent).foregroundStyle(.secondary)
+                            Text(date?.formatted() ?? item.directory.lastPathComponent).foregroundStyle(Color.mist)
                             HStack {
                                 Button("Open folder") { model.reveal(item) }
                                 Spacer()
@@ -201,7 +202,7 @@ struct RecordPalette: View {
             errorMessage
             HStack {
                 Text(model.trimEnd > model.trimStart ? "Your original will be kept." : "Choose a later end time.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.mist)
                 Spacer()
                 Button("Cancel", action: model.close).keyboardShortcut(.cancelAction)
                 Button("Save trimmed copy", action: model.saveTrim)

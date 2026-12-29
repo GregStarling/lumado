@@ -105,17 +105,17 @@ struct PreferencesView: View {
         if login == .requiresApproval {
           Button("Approve Lumado in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
         }
-        if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
+        if !issue.isEmpty { Text(issue).foregroundStyle(Color.amber) }
         Text(
           "Lumado keeps editable originals and recognized text in your local library. Delete a version to remove its local files."
-        ).font(.caption).foregroundStyle(.secondary)
+        ).font(.caption).foregroundStyle(Color.mist)
       }
       Section("Access on this Mac") {
         HStack {
           Label("Screen Recording", systemImage: "display")
           Spacer()
           if access.state.screen {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.lumadoAccent)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.ice)
               .accessibilityLabel("Allowed")
             Button("Settings…") { access.openPane() }.accessibilityLabel(
               "Open Screen Recording settings")
@@ -133,7 +133,7 @@ struct PreferencesView: View {
           HStack {
             Text(Shortcuts.commands[i])
             Spacer()
-            if shortcuts.issues.contains(i) { Text("Unavailable").foregroundStyle(.red) }
+            if shortcuts.issues.contains(i) { Text("Unavailable").foregroundStyle(Color.amber) }
             Picker(
               Shortcuts.commands[i],
               selection: Binding(
@@ -156,7 +156,7 @@ struct PreferencesView: View {
           if let update { Button("Check for updates…", action: update) }
         }
       }
-    }.formStyle(.grouped).frame(width: 500, height: 610).tint(.lumadoAccent)
+    }.formStyle(.grouped).scrollContentBackground(.hidden).frame(width: 500, height: 610).lumadoStage()
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
         access.refresh()
@@ -187,7 +187,7 @@ struct QuickLookCard: View {
           }
       }
       HStack(spacing: 4) {
-        Button("Edit") { open() }
+        Button("Edit") { open() }.buttonStyle(PrimaryAction())
         Glyph("doc.on.doc", "Copy") {
           s.copy(item)
           close()
@@ -207,8 +207,8 @@ struct QuickLookCard: View {
         Spacer()
         Glyph("xmark", "Dismiss") { close() }
       }
-    }.padding(11).frame(width: 288).background(
-      .regularMaterial, in: RoundedRectangle(cornerRadius: 15))
+    }.padding(11).frame(width: 288).lumadoStage()
+      .clipShape(RoundedRectangle(cornerRadius: 19))
   }
   func open() {
     close()

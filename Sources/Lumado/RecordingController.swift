@@ -97,6 +97,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
         let style: NSWindow.StyleMask = compact ? [.nonactivatingPanel, .titled, .fullSizeContentView] : [.titled, .closable]
         let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 440, height: 180),
                              styleMask: style, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
         window.title = next == .trim ? "Trim recording" : next == .recovery ? "Recover recordings" : "Record with Lumado"
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false

@@ -106,10 +106,10 @@ struct DeviceAccessRow: View {
       Label(device.rawValue, systemImage: device.symbol)
       Spacer()
       if status == .authorized {
-        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.lumadoAccent)
+        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.ice)
           .accessibilityLabel("Allowed")
       } else if status == .denied {
-        Text("Off").foregroundStyle(.secondary)
+        Text("Off").foregroundStyle(Color.mist)
       }
       Button(action.rawValue) {
         NSApp.activate(ignoringOtherApps: true)
@@ -177,9 +177,9 @@ struct AccessGuide: View {
     VStack(alignment: .leading, spacing: 15) {
       HStack {
         Image(systemName: access.state.screen ? "checkmark.circle.fill" : "display")
-          .font(.title2).foregroundStyle(Color.lumadoAccent)
+          .font(.title2).foregroundStyle(Color.ice)
         Text(access.state.screen ? "Screen access is on" : "Set up screen access")
-          .font(.system(size: 19, weight: .semibold))
+          .font(.system(size: 20, weight: .semibold, design: .rounded))
       }
       if access.state.screen {
         Text("Lumado can take screenshots and record your screen. You choose when to start.")
@@ -194,23 +194,23 @@ struct AccessGuide: View {
               width: 52, height: 52)
             VStack(alignment: .leading, spacing: 3) {
               Text("Drag Lumado to the top list").font(.headline)
-              Text("Then turn on the switch for Lumado.").font(.callout).foregroundStyle(.secondary)
+              Text("Then turn on the switch for Lumado.").font(.callout).foregroundStyle(Color.mist)
             }
             Spacer(minLength: 0)
-            Image(systemName: "hand.draw").font(.title2).foregroundStyle(Color.lumadoAccent)
+            Image(systemName: "hand.draw").font(.title2).foregroundStyle(Color.ice)
           }.padding(10).background(
-            Color.lumadoAccent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12)
+            Color.ice.opacity(0.07), in: RoundedRectangle(cornerRadius: 18)
           )
           .overlay(
-            RoundedRectangle(cornerRadius: 12).stroke(
-              Color.lumadoAccent.opacity(0.65), style: StrokeStyle(lineWidth: 1.4, dash: [5, 4]))
+            RoundedRectangle(cornerRadius: 18).stroke(
+              Color.ice.opacity(0.65), style: StrokeStyle(lineWidth: 1.4, dash: [5, 4]))
           )
           .overlay(DragSurface(url: appURL))
         }
         Text(
           "If Lumado is listed, switch it on. You can also use **+** to add it. Choose **Quit & Reopen** if asked."
         )
-        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .font(.callout).foregroundStyle(Color.mist).fixedSize(horizontal: false, vertical: true)
         Text(
           "**Already on?** Reopen Lumado. If access is still missing, select the old Lumado entry, click **−**, then drag this copy back."
         )
@@ -222,15 +222,15 @@ struct AccessGuide: View {
         DeviceAccessRow(access: access, device: device)
       }
       if !access.message.isEmpty {
-        Text(access.message).foregroundStyle(.secondary).fixedSize(
+        Text(access.message).foregroundStyle(Color.mist).fixedSize(
           horizontal: false, vertical: true)
       }
       HStack {
-        Text("You can change access anytime.").font(.caption).foregroundStyle(.secondary)
+        Text("You can change access anytime.").font(.caption).foregroundStyle(Color.mist)
         Spacer()
         Button("Done", action: done).keyboardShortcut(.cancelAction)
       }
     }.padding(22).frame(width: 370).fixedSize(horizontal: false, vertical: true)
-      .background(Color(nsColor: .windowBackgroundColor))
+      .lumadoStage()
   }
 }

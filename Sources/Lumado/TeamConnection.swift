@@ -118,12 +118,12 @@ struct TeamSetup: View {
         }
         Text(
           "Lumado saves device access in Keychain. The server receives your account details. Captures stay here until you choose Create link."
-        ).foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
+        ).foregroundStyle(Color.mist).font(.callout).fixedSize(horizontal: false, vertical: true)
       } else if !address.isEmpty {
-        Text("Check the full invitation or HTTPS address.").foregroundStyle(.secondary)
+        Text("Check the full invitation or HTTPS address.").foregroundStyle(Color.mist)
       }
       if let issue {
-        Text(issue).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        Text(issue).foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -134,7 +134,7 @@ struct TeamSetup: View {
         }.buttonStyle(PrimaryAction()).disabled(
           connection == nil || password.isEmpty || email.isEmpty)
       }
-    }.disabled(busy).interactiveDismissDisabled(busy).padding(22).frame(width: 440)
+    }.disabled(busy).interactiveDismissDisabled(busy).padding(22).frame(width: 440).lumadoStage()
   }
   private func connect(_ host: TeamConnection) {
     let settings = ShareSettings(destination: .server, server: host.server, isPrivate: onlyMe)

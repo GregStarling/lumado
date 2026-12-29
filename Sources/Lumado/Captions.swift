@@ -112,14 +112,14 @@ struct CaptionEditor: View {
           task != nil || duration == 0 || !text.isEmpty)
       }
       Text("One line per caption: start end text (e.g. 0.5 2.0 Open the record menu).")
-        .font(.callout).foregroundStyle(.secondary)
+        .font(.callout).foregroundStyle(Color.mist)
       TextEditor(text: $text).font(.system(.body, design: .monospaced))
-        .frame(height: 100).padding(4).background(
-          .background, in: RoundedRectangle(cornerRadius: 6)
+        .scrollContentBackground(.hidden).frame(height: 100).padding(4).background(
+          .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8)
         )
         .accessibilityLabel("Timed captions").disabled(task != nil)
       if let errorText {
-        Text(errorText).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        Text(errorText).foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
         Button(task == nil ? "Close" : "Cancel") {
@@ -135,7 +135,7 @@ struct CaptionEditor: View {
             PrimaryAction())
         }
       }
-    }.padding(20).frame(width: 610).tint(.lumadoAccent)
+    }.padding(20).frame(width: 610).lumadoStage()
       .task {
         do {
           duration = try await AVURLAsset(url: file).load(.duration).seconds

@@ -320,11 +320,11 @@ struct ScrollBar: View {
         HStack {
           Text("Scrolling screenshot").font(.headline)
           Spacer()
-          Text("\(session.height) px").font(.subheadline).foregroundStyle(.secondary)
+          Text("\(session.height) px").font(.subheadline).foregroundStyle(Color.mist)
             .monospacedDigit()
         }
         Text(session.status).font(.callout).foregroundStyle(
-          session.warning ? Color.orange : Color.secondary
+          session.warning ? Color.amber : Color.mist
         )
         .frame(width: 265, height: 32, alignment: .leading)
         HStack {
@@ -335,6 +335,6 @@ struct ScrollBar: View {
             .buttonStyle(PrimaryAction())
         }
       }
-    }.padding(14).frame(width: 360)
+    }.padding(14).frame(width: 360).lumadoStage()
   }
 }
