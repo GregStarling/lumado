@@ -92,27 +92,25 @@ struct Workspace: View {
     .sheet(item: $s.captioning) { CaptionEditor(s: s, item: $0) }
   }
   private var libraryView: some View {
-    GeometryReader { proxy in
-      HStack(spacing: 0) {
-        GeometryReader { geometry in
-          sidebar(compact: geometry.size.height < 610)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.frame(width: min(268, max(214, proxy.size.width - 640)))
-        Divider()
-        Group {
-          if let item = s.current {
-            VStack(spacing: 0) {
-              header(item)
-              Divider()
-              content(item)
-              footer(item)
-            }
-          } else {
-            empty
+    HStack(spacing: 0) {
+      GeometryReader { geometry in
+        sidebar(compact: geometry.size.height < 610)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }.frame(width: 214)
+      Divider()
+      Group {
+        if let item = s.current {
+          VStack(spacing: 0) {
+            header(item)
+            Divider()
+            content(item)
+            footer(item)
           }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-          .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: s.comparing)
-      }
+        } else {
+          empty
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: s.comparing)
     }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: s.items.isEmpty)
     .overlay {
@@ -162,7 +160,7 @@ struct Workspace: View {
         Image(systemName: symbol).font(.system(size: compact ? 13 : 18, weight: .medium))
           .frame(width: compact ? 15 : 24, height: 21)
           .foregroundStyle(Color.sapphire)
-        Text(title).font(.system(size: compact ? 11.5 : 13, weight: .semibold)).lineLimit(1)
+        Text(title).font(.system(size: compact ? 11.5 : 12, weight: .medium)).lineLimit(1)
       }
       .frame(maxWidth: .infinity).frame(height: compact ? 35 : 53)
       .foregroundStyle(Color.primary)
@@ -213,9 +211,9 @@ struct Workspace: View {
           }
         }.padding(8).searchSurface(focused: search)
         HStack {
-          Text("Library").font(.system(size: 16, weight: .semibold, design: .rounded))
+          Text("Library").font(.system(size: 15, weight: .semibold))
           Spacer()
-          Text(String(s.items.count)).font(.callout.monospacedDigit()).foregroundStyle(Color.secondaryInk)
+          Text(String(s.items.count)).font(.callout.monospacedDigit())
         }.padding(.horizontal, 6).padding(.top, 4)
         ScrollView {
           LazyVStack(spacing: 4) {
@@ -281,7 +279,7 @@ struct Workspace: View {
         name = item.title
         isRenaming = true
       } label: {
-        Text(item.title).font(.system(size: 16, weight: .semibold, design: .rounded)).multilineTextAlignment(.leading)
+        Text(item.title).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.leading)
           .lineLimit(2).truncationMode(.tail)
       }.buttonStyle(.plain).help("Rename " + item.title).accessibilityLabel("Rename \(item.title)")
       Text("v\(item.version)").font(.callout.weight(.medium)).foregroundStyle(Color.secondaryInk)
@@ -552,19 +550,19 @@ private struct LibraryRow: View {
         VStack(alignment: .leading, spacing: 4) {
           Text(item.title).multilineTextAlignment(.leading).font(.system(size: 13, weight: .medium))
             .foregroundStyle(
-              selected ? Color.white : Color.stageInk
+              selected ? Color.actionBlue : Color.primary
             ).lineLimit(2).truncationMode(
               .tail)
           HStack(spacing: 8) {
             Text(item.created, format: .dateTime.month(.abbreviated).day())
             Text("v\(item.version)").fontWeight(.medium)
             if item.shared != nil { Image(systemName: "link") }
-          }.font(.system(size: 11.5)).foregroundStyle(selected ? Color.white.opacity(0.9) : Color.secondaryInk)
+          }.font(.system(size: 11.5)).foregroundStyle(Color.secondaryInk)
         }
         Spacer(minLength: 0)
       }.padding(.horizontal, 7).padding(.vertical, 6).background(
         selected
-          ? Color.actionBlue
+          ? Color.sapphire.opacity(0.115)
           : (hovering ? Color.actionBlue.opacity(0.08) : Color.clear),
         in: RoundedRectangle(cornerRadius: 9)
       ).contentShape(Rectangle())
