@@ -54,6 +54,9 @@ final class Samples: XCTestCase {
     studio.comparing = true
     try await Task.sleep(for: .milliseconds(400))
     try export("compare")
+    let after = try XCTUnwrap(studio.current)
+    let pair = try XCTUnwrap(studio.delivery(after, comparing: before).image)
+    try Raster.encode(pair).write(to: root.appendingPathComponent("export/comparison.png"))
     studio.comparing = false
     try await snap("meet", "Lakeside meeting point", .ellipse, [63, 292, 209, 422])
     try await snap("receipt", "Travel receipt", .redact, [537, 220, 779, 283])

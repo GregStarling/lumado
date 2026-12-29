@@ -6,9 +6,9 @@ const pillars = [
     id: 'coding-loop',
     title: 'Check the fix in the same spot',
     body:
-      'Capture a region and mark what needs to change. After the fix, choose <b>Recapture</b> on the same display. In <b>Compare</b>, put the two versions side by side or stack them. <b>Copy both</b> gives you a single labeled PNG to paste into a review.',
+      'Circle the button covering the price. After the fix, choose <b>Recapture</b> on the same display. <b>Compare</b> puts both versions side by side or stacked. Choose <b>Copy both</b> to paste one labeled PNG into a review.',
     img: '/assets/comparison.webp',
-    alt: 'A labeled PNG from Lumado with the earlier and later versions side by side',
+    alt: 'Lumado’s PNG export shows a button covering a booking total before the fix and the full price after it',
   },
   {
     id: 'privacy-review',
