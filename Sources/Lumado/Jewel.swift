@@ -1,6 +1,7 @@
 import SwiftUI
 
 extension Color {
+  static let stageInk = Color(red: 0.031, green: 0.061, blue: 0.133)
   static let welcomeText = Color(red: 0.24, green: 0.33, blue: 0.46)
   static let lumadoAccent = Color(nsColor: NSColor(name: nil) { appearance in
     appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -26,7 +27,7 @@ private struct Stage: ViewModifier {
       .background {
         LinearGradient(
           colors: [Color(red: 0.07, green: 0.14, blue: 0.26),
-                   Color(red: 0.031, green: 0.061, blue: 0.133)],
+                   .stageInk],
           startPoint: .top, endPoint: .bottom)
           .overlay {
             EllipticalGradient(colors: [.blue.opacity(0.19), .clear],
@@ -87,6 +88,18 @@ struct DeckButton: ButtonStyle {
     configuration.label
       .background(Color.primary.opacity(configuration.isPressed ? 0.14 : hovered ? 0.075 : 0),
                   in: RoundedRectangle(cornerRadius: 15))
+      .onHover { hovered = $0 }
+  }
+}
+
+struct QuietAction: ButtonStyle {
+  @State private var hovered = false
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.system(size: 13, weight: .medium))
+      .padding(.horizontal, 7).frame(height: 30)
+      .background(Color.white.opacity(configuration.isPressed ? 0.16 : hovered ? 0.1 : 0),
+                  in: RoundedRectangle(cornerRadius: 8))
+      .contentShape(Rectangle())
       .onHover { hovered = $0 }
   }
 }

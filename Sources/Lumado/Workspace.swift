@@ -49,8 +49,8 @@ struct Glyph: View {
       Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(
         width: compact ? 24 : 28, height: 30
       )
-      .foregroundStyle(active ? Color.ice : Color.primary)
-      .background(active ? Color.ice.opacity(0.16) : Color.primary.opacity(hovered ? 0.08 : 0),
+      .foregroundStyle(active ? Color.stageInk : Color.primary)
+      .background(active ? Color.ice : Color.primary.opacity(hovered ? 0.08 : 0),
                   in: RoundedRectangle(cornerRadius: 8))
       .contentShape(Rectangle())
     }.buttonStyle(.plain).onHover { hovered = $0 }.help(name).accessibilityLabel(name)
@@ -149,19 +149,19 @@ struct Workspace: View {
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      VStack(spacing: 5) {
-        Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 20)
+      HStack(spacing: 5) {
+        Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 15)
           .foregroundStyle(Color.lumadoAccent)
-        Text(title).font(.system(size: 12, weight: .semibold))
+        Text(title).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
       }
-      .frame(maxWidth: .infinity).frame(height: 54)
+      .frame(maxWidth: .infinity).frame(height: 35)
       .foregroundStyle(Color.primary)
       .contentShape(Rectangle())
     }
     .buttonStyle(DeckButton()).accessibilityLabel(description).help(description)
   }
   var sidebar: some View {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 7) {
       HStack(spacing: 8) {
         LumadoMark(size: 24)
         Text("Lumado").font(.system(size: 20, weight: .bold, design: .rounded))
@@ -184,7 +184,7 @@ struct Workspace: View {
         s.onScroll()
       } label: {
         Label("Scrolling screenshot", systemImage: "arrow.up.and.down").frame(maxWidth: .infinity)
-      }.buttonStyle(.plain).frame(height: 24).foregroundStyle(Color.lumadoAccent)
+      }.buttonStyle(.plain).frame(height: 26).foregroundStyle(Color.lumadoAccent)
       if !s.items.isEmpty {
         HStack {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -264,12 +264,12 @@ struct Workspace: View {
     }
   }
   func header(_ item: Capture) -> some View {
-    HStack(spacing: 9) {
+    HStack(spacing: 6) {
       Button {
         name = item.title
         isRenaming = true
       } label: {
-        Text(item.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+        Text(item.title).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.leading).lineLimit(2).truncationMode(.tail)
       }.buttonStyle(.plain).help("Rename " + item.title).accessibilityLabel("Rename \(item.title)")
       Text("v\(item.version)").font(.callout.weight(.medium)).foregroundStyle(Color.mist).fixedSize()
       Spacer(minLength: 0)
@@ -277,10 +277,11 @@ struct Workspace: View {
       if item.region != nil {
         Button("Recapture") {
           s.onCapture(item.region, item)
-        }.help("Recapture this region as a new version")
+        }.buttonStyle(QuietAction()).help("Recapture this region as a new version")
       }
       if s.previous != nil {
         Button(s.comparing ? "Edit" : "Compare") { s.comparing.toggle() }
+          .buttonStyle(QuietAction())
           .accessibilityLabel(s.comparing ? "Edit current version" : "Compare with previous version")
       }
       if let image = s.preview, !s.comparing {
@@ -289,7 +290,7 @@ struct Workspace: View {
       if s.comparing {
         Button("Save both…") { s.exportPair(item, save: true) }
           .fixedSize()
-          .accessibilityLabel("Save both versions…")
+          .buttonStyle(QuietAction()).accessibilityLabel("Save both versions…")
       } else {
         Glyph("square.and.arrow.down", "Save as…") { s.save(item) }
       }
@@ -297,7 +298,7 @@ struct Workspace: View {
         s.copyCurrent()
       } label: {
         if s.comparing { Text("Copy both") } else { Label("Copy", systemImage: "doc.on.doc") }
-      }.fixedSize().keyboardShortcut("c")
+      }.buttonStyle(QuietAction()).fixedSize().keyboardShortcut("c")
         .accessibilityLabel(s.comparing ? "Copy both versions" : "Copy")
         .help(s.comparing ? "Copy both versions as one image" : "Copy to clipboard")
       Button(s.comparing ? "Share both" : "Share") {
@@ -374,7 +375,7 @@ struct Workspace: View {
             }
           }
           GeometryReader { proxy in
-            tools(compact: proxy.size.width < 690).frame(maxWidth: .infinity)
+            tools(compact: proxy.size.width < 715).frame(maxWidth: .infinity)
           }.frame(height: 58)
         }
       }
@@ -395,7 +396,7 @@ struct Workspace: View {
   }
   func tools(compact: Bool) -> some View {
     VStack(spacing: 7) {
-      HStack(spacing: compact ? 1 : 2) {
+      HStack(spacing: compact ? 1 : 3) {
         ForEach(Tool.allCases, id: \.self) { tool in
           if tool == .spotlight {
             Button {
@@ -407,9 +408,9 @@ struct Workspace: View {
                 Image(systemName: tool.icon).font(.system(size: 15, weight: .medium))
                 Text("Spotlight").font(.system(size: 12, weight: .medium))
               }.fixedSize().padding(.horizontal, 7).frame(height: 30)
-                .foregroundStyle(s.tool == tool ? Color.ice : Color.primary)
+                .foregroundStyle(s.tool == tool ? Color.stageInk : Color.primary)
                 .background(
-                  s.tool == tool ? Color.ice.opacity(0.16) : Color.clear,
+                  s.tool == tool ? Color.ice : Color.clear,
                   in: RoundedRectangle(cornerRadius: 7)
                 )
                 .contentShape(Rectangle())
@@ -450,7 +451,7 @@ struct Workspace: View {
           s.redoList.isEmpty
         )
         .keyboardShortcut("z", modifiers: [.command, .shift])
-      }.padding(7).actionDeck()
+      }.padding(.vertical, 7).padding(.horizontal, compact ? 7 : 12).actionDeck()
     }.padding(.vertical, 7)
   }
   func footer(_ item: Capture) -> some View {
@@ -534,7 +535,7 @@ private struct LibraryRow: View {
           }.font(.system(size: 11.5)).foregroundStyle(Color.mist)
         }
         Spacer(minLength: 0)
-      }.padding(8).background(
+      }.padding(.horizontal, 7).padding(.vertical, 6).background(
         selected
           ? Color.ice.opacity(0.16)
           : (hovering ? Color.ice.opacity(0.08) : Color.clear),
