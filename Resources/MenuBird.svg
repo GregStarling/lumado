@@ -1,11 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24">
-  <!-- A template image. The face and the lens are transparent. -->
-  <path fill-rule="evenodd" d="M3 13C2 8 5 4 9 3L7 1Q11 -1 14 2C19 3 22 8 21 13Q24 15 22 19Q21 21 19 20V15Q19 13 16 13H8Q5 13 5 15V20Q3 21 2 19Q0 15 3 13Z
-    M5 11Q5 5 11 7Q17 3 19 10Q19 14 12 14Q5 15 5 11Z"/>
-  <circle cx="8.3" cy="10.5" r="1.35"/>
-  <circle cx="15.2" cy="9" r="1.35"/>
-  <path d="M10 11.3L13.8 10.6L12.2 13Z"/>
-  <path fill-rule="evenodd" d="M5 14H9L10 12.6H14L15 14H19Q20 14 20 16V21Q20 23 18 23H6Q4 23 4 21V16Q4 14 5 14Z
-    M9 18.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0Z"/>
-  <circle cx="12.5" cy="18.5" r="1.8"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24">
+  <!-- macOS supplies the foreground. The face and lens are cut out. -->
+  <path fill-rule="evenodd" d="M3 14C1 9 4 4 9 3L6 1Q11 -1 14 2C19 3 23 8 21 14Q23 15 23 17.5Q23 20 20 20V21Q20 23 18 23H6Q4 23 4 21V20Q1 20 1 17.5Q1 15 3 14Z
+    M4.5 11C4 7 7 5 11 7C15 3 19 5 19.5 9C20 12 18 14 16 14H15L14 12.8H10L9 14H7Q5 14 4.5 11Z
+    M8.5 18.3a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0Z"/>
+  <circle cx="8" cy="10.5" r="1.4"/>
+  <circle cx="15" cy="9" r="1.4"/>
+  <path d="M10 11.1Q11.9 9.5 13.5 10.4L12 12.5Z"/>
+  <circle cx="12" cy="18.3" r="1.8"/>
 </svg>
