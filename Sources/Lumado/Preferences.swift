@@ -156,7 +156,9 @@ struct PreferencesView: View {
           if let update { Button("Check for updates…", action: update) }
         }
       }
-    }.formStyle(SkyForm())
+    }.formStyle(.grouped)
+      .environment(\.defaultMinListRowHeight, 30)
+      .scrollContentBackground(.hidden)
       .frame(width: 510, height: 640).lumadoStage()
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
