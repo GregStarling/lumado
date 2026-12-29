@@ -175,8 +175,9 @@ struct QuickLookCard: View {
   var body: some View {
     VStack(spacing: 6) {
       Group {
-        Image(decorative: image, scale: 1).resizable().scaledToFit().captureEdge()
-          .frame(width: 264, height: 132).clipShape(RoundedRectangle(cornerRadius: 7))
+        Image(decorative: image, scale: 1).resizable().scaledToFit()
+          .clipShape(RoundedRectangle(cornerRadius: 7)).captureEdge(radius: 8)
+          .frame(width: 264, height: 132)
           .onTapGesture { open() }
           .onDrag {
             let provider = NSItemProvider()

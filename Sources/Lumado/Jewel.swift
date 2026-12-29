@@ -29,13 +29,13 @@ extension View {
       .environment(\.colorScheme, .light)
   }
 
-  // Only the exterior edge casts a shadow. A transparent capture keeps its original backing.
-  func captureEdge() -> some View {
+  // Draw outside the capture so even its first and last pixels stay legible.
+  func captureEdge(radius: CGFloat = 0) -> some View {
     background {
-      Rectangle().fill(.white)
-        .shadow(color: Color.stageInk.opacity(0.20), radius: 9, y: 4)
-        .overlay { Rectangle().blendMode(.destinationOut) }
-        .compositingGroup()
+      RoundedRectangle(cornerRadius: radius, style: .continuous)
+        .strokeBorder(Color.secondaryInk.opacity(0.24), lineWidth: 1)
+        .padding(-1)
+        .shadow(color: Color.stageInk.opacity(0.27), radius: 2)
         .allowsHitTesting(false)
     }
   }
