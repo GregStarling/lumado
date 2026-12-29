@@ -33,14 +33,14 @@ struct RecordPalette: View {
     }
 
     private var settings: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 19) {
             errorMessage
             if !model.recovering.isEmpty {
                 Button("Recover recordings", action: model.offerRecovery).buttonStyle(.link)
             }
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 15) {
                 GridRow {
-                    Text("Display")
+                    Text("Display").frame(width: 80, alignment: .leading)
                     Picker("Display", selection: $model.displayID) {
                         ForEach(model.displays, id: \.id) { display in
                             Text(display.name).tag(display.id)
@@ -80,7 +80,7 @@ struct RecordPalette: View {
                 }
             }
             Divider()
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 15) {
                 GridRow {
                     Toggle("Camera bubble", isOn: $model.options.camera)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -169,7 +169,7 @@ struct RecordPalette: View {
                                 Spacer()
                                 Button("Discard…", role: .destructive) { model.discard(item) }
                                 Button("Recover") { model.recover(item) }
-                                    .buttonStyle(PrimaryAction())
+                                    .buttonStyle(.borderless).foregroundStyle(Color.ice)
                             }
                         }
                     }

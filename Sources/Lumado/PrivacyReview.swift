@@ -171,11 +171,13 @@ struct PrivacyReview: View {
             Button {
               toggle(hit.id)
             } label: {
-              Rectangle().fill(active ? Color.amber.opacity(0.35) : Color.clear)
+              Rectangle().fill(active ? Color.amber.opacity(0.20) : Color.clear)
                 .border(active ? Color.amber : .gray, width: 2)
                 .overlay(alignment: .topLeading) {
                   Text("\(i+1)").font(.callout.bold()).frame(minWidth: 18, minHeight: 18)
                     .foregroundStyle(Color.stageInk).background(active ? Color.amber : Color.mist)
+                    .fixedSize().offset(x: rect.minX * frame.width >= 20 ? -18 : 0)
+                    .allowsHitTesting(false)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Toggle \(hit.category) \(i+1)")
               .frame(width: rect.width * frame.width, height: rect.height * frame.height)

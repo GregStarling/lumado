@@ -120,7 +120,7 @@ struct PreferencesView: View {
             Button("Settings…") { access.openPane() }.accessibilityLabel(
               "Open Screen Recording settings")
           } else {
-            Button("Set up…", action: setup).accessibilityLabel("Set up screen access")
+            Button("Set up…", action: setup).buttonStyle(PrimaryAction()).accessibilityLabel("Set up screen access")
           }
         }
         ForEach(MediaPermission.allCases, id: \.self) { device in
@@ -156,7 +156,10 @@ struct PreferencesView: View {
           if let update { Button("Check for updates…", action: update) }
         }
       }
-    }.formStyle(.grouped).scrollContentBackground(.hidden).frame(width: 500, height: 610).lumadoStage()
+    }.formStyle(.grouped)
+      .environment(\.defaultMinListRowHeight, 30)
+      .scrollContentBackground(.hidden)
+      .frame(width: 510, height: 640).lumadoStage()
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
         access.refresh()
@@ -170,7 +173,7 @@ struct QuickLookCard: View {
   let image: CGImage
   var close: () -> Void
   var body: some View {
-    VStack(spacing: 7) {
+    VStack(spacing: 6) {
       Group {
         Image(decorative: image, scale: 1).resizable().scaledToFit()
           .frame(width: 264, height: 132).clipShape(RoundedRectangle(cornerRadius: 7))

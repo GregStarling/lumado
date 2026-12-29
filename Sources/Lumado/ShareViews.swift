@@ -133,9 +133,12 @@ struct ShareList: View {
       }.padding()
       Divider()
       if controller.jobs.isEmpty {
-        ContentUnavailableView(
-          "No uploads", systemImage: "arrow.up.circle",
-          description: Text("Share a capture to track its progress and return to its link here."))
+        VStack(spacing: 9) {
+          Photographer(size: 96).padding(.bottom, 5)
+          Text("No uploads").font(.system(size: 20, weight: .semibold, design: .rounded))
+          Text("Share a capture to track its progress and find its link here.")
+            .foregroundStyle(Color.mist).multilineTextAlignment(.center)
+        }.padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         List {
           let pending = controller.jobs.filter { $0.link == nil }
@@ -162,7 +165,7 @@ struct ShareList: View {
         .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding()
       }
     }
-    .frame(minWidth: 490, idealWidth: 560, minHeight: 240, idealHeight: 380).lumadoStage()
+    .frame(minWidth: 490, idealWidth: 560, maxWidth: .infinity, minHeight: 240, idealHeight: 380, maxHeight: .infinity).lumadoStage()
   }
 
   @ViewBuilder private func row(_ job: ShareJob) -> some View {
@@ -186,7 +189,7 @@ struct ShareList: View {
           } else if !controller.canRun(job) {
             Text("Paused. Restore the original sharing destination and access settings to resume.")
           } else if let issue = job.lastError {
-            Text(issue)
+            Text(issue).foregroundStyle(Color.amber)
             if let due = job.nextAttempt {
               Text("Retry at \(due.formatted(date: .omitted, time: .standard))").foregroundStyle(
                 .secondary)

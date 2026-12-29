@@ -30,7 +30,7 @@ private struct Stage: ViewModifier {
                    .stageInk],
           startPoint: .top, endPoint: .bottom)
           .overlay {
-            EllipticalGradient(colors: [.blue.opacity(0.19), .clear],
+            EllipticalGradient(colors: [Color(red: 0.04, green: 0.52, blue: 1).opacity(0.19), .clear],
                                center: UnitPoint(x: 0.09, y: 0), endRadiusFraction: 0.89)
           }
           .overlay {
