@@ -1,9 +1,91 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import Lumado
 
 final class QuickCaptureTests: XCTestCase {
+  @MainActor func testRecordAndGIFStayInQuickCaptureAndCloseBackToHome() async throws {
+    _ = NSApplication.shared
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let delegate = AppDelegate()
+    try delegate.bootstrap(at: root, isolated: true)
+    let window = delegate.makeLauncher()
+    delegate.launcher = window
+    let content = window.contentView
+    let recorder = try XCTUnwrap(delegate.recorder)
+    let windows = Set(NSApp.windows.map(ObjectIdentifier.init))
+    delegate.performQuickAction(.video)
+    XCTAssertTrue(recorder.showsSetup)
+    XCTAssertFalse(recorder.options.gif)
+    recorder.options.microphone = true
+    delegate.performQuickAction(.gif)
+    XCTAssertTrue(recorder.showsSetup)
+    XCTAssertTrue(recorder.options.gif)
+    XCTAssertTrue(window.contentView === content)
+    XCTAssertFalse(NSApp.windows.contains { !windows.contains(ObjectIdentifier($0)) && $0.isVisible })
+    XCTAssertFalse(try XCTUnwrap(window.delegate?.windowShouldClose?(window)))
+    XCTAssertFalse(recorder.showsSetup)
+    XCTAssertTrue(delegate.windowShouldClose(window))
+    delegate.performQuickAction(.video)
+    XCTAssertTrue(recorder.options.microphone)
+    recorder.close()
+    XCTAssertFalse(recorder.showsSetup)
+    XCTAssertTrue(window.contentView === content)
+    XCTAssertTrue(delegate.studio.items.isEmpty)
+  }
+
+  @MainActor func testTimedScreenshotCanCancelAndRechecksAccessAtFiveSeconds() async throws {
+    _ = NSApplication.shared
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let studio = try Studio(at: root)
+    var granted = true
+    var checks = 0
+    let capture = Screenshot(studio, preflight: {
+      checks += 1
+      return granted
+    }, request: { false })
+    let timer = capture.countdown
+    var panels = [NSPanel]()
+    timer.present = { panels.append($0) }  // Never display controls over the user's desktop.
+    var cancellations = 0
+    var denied = 0
+    capture.onCancelTimer = { cancellations += 1 }
+    capture.onSettings = { denied += 1 }
+    func start() async {
+      capture.take(.area(nil, nil), mode: .screenshot, delayed: true)
+      for _ in 0..<50 where capture.busy { await Task.yield() }
+    }
+    await start()
+    let view = try XCTUnwrap(panels.first?.contentView as? NSHostingView<CountdownBar>)
+    XCTAssertEqual(timer.remaining, 5)
+    view.rootView.cancel()
+    XCTAssertEqual(cancellations, 1)
+    XCTAssertFalse(timer.isRunning)
+    XCTAssertNil(panels.first?.contentView)
+    let startTime = ContinuousClock.now
+    await start()
+    granted = false  // No real screen access, even at the end of the countdown.
+    await start()
+    XCTAssertEqual(panels.count, 2)
+    XCTAssertEqual(checks, 2)
+    var ticks = [Int]()
+    while timer.isRunning && startTime.duration(to: .now) < .seconds(8) {
+      if ticks.last != timer.remaining { ticks.append(timer.remaining) }
+      try await Task.sleep(for: .milliseconds(40))
+    }
+    XCTAssertEqual(ticks, [5, 4, 3, 2, 1])
+    XCTAssertGreaterThanOrEqual(startTime.duration(to: .now), .seconds(5))
+    XCTAssertNil(panels.last?.contentView)
+    XCTAssertEqual(denied, 1)
+    XCTAssertEqual(cancellations, 1)
+    XCTAssertFalse(timer.isRunning)
+    XCTAssertTrue(capture.overlays.isEmpty)
+    XCTAssertTrue(studio.items.isEmpty)
+  }
+
   @MainActor func testClickForFullScreenOnlyInQuickPicker() async throws {
     _ = NSApplication.shared
     let picker = RegionPicker(
@@ -68,12 +150,12 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertEqual(
       commands.map(\.title),
       [
-        "Quick Capture", "Open Library", "Screenshot", "Annotate", "Capture Window", "Full Screen",
+        "Quick Capture", "Open Library", "Screenshot", "Screenshot in 5 Seconds", "Annotate", "Capture Window", "Full Screen",
         "Scrolling Screenshot", "Record Video", "Record GIF",
       ])
     XCTAssertEqual(
       commands.compactMap { $0.representedObject as? QuickCapture.Action },
-      [.launcher, .library, .screenshot, .annotate, .window, .display, .scroll, .video, .gif])
+      [.launcher, .library, .screenshot, .timedScreenshot, .annotate, .window, .display, .scroll, .video, .gif])
     XCTAssertTrue(
       commands.allSatisfy {
         $0.target === delegate && $0.action == #selector(AppDelegate.dispatchQuickAction(_:))

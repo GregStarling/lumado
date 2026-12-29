@@ -34,7 +34,11 @@ import SwiftUI
             let fixture = NSHostingController(
               rootView: QuickCapture(
                 studio: delegate.studio, recorder: delegate.recorder, access: delegate.access
-              ) { _ in })
+              ) { action in
+                if action == .video || action == .gif {
+                  delegate.performQuickAction(action)
+                }
+              })
             let panel = NSWindow(contentViewController: fixture)
             panel.title = "Lumado Quick Capture"
             panel.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
@@ -85,7 +89,7 @@ import SwiftUI
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, NSPopoverDelegate {
   var studio: Studio!
   private var pendingOpenURLs = [URL]()
   var capturer: Screenshot!
@@ -150,6 +154,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     sharing = SharingController(directory: root) { id, url in s.shared(id, url: url) }
     capturer = Screenshot(s)
     if !isolated {
+      recorder.onShowSetup = { [weak self] in
+        guard let self, !quickPopover.isShown else { return }
+        showLauncher()
+      }
+      recorder.onLeaveSetup = { [weak self] in self?.hideLauncher() }
+      capturer.onCancelTimer = { [weak self] in self?.showLauncher() }
       capturer.onScrollStart = { [weak self] in self?.window.orderOut(nil) }
       capturer.onSettings = { [weak self] in self?.showAccessGuide() }
       recorder.onScreenSetup = { [weak self] in self?.showAccessGuide() }
@@ -237,12 +247,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     result.title = "Lumado Quick Capture"
     result.isReleasedWhenClosed = false
+    result.delegate = self
     result.contentView = NSHostingView(rootView: quickView())
     result.collectionBehavior = [.moveToActiveSpace]
     result.center()
     return result
   }
   func showLauncher() {
+    capturer.countdown.cancel()
     access.refresh()
     quickPopover.close()
     if launcher == nil {
@@ -254,8 +266,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     launcher?.makeKeyAndOrderFront(nil)
   }
   private func hideLauncher() {
+    if recorder.showsSetup { recorder.close() }
     quickPopover.close()
     launcher?.orderOut(nil)
+  }
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if sender === launcher, recorder.showsSetup {
+      recorder.close()
+      return false
+    }
+    return true
+  }
+  func popoverDidClose(_ notification: Notification) {
+    if recorder.showsSetup && launcher?.isVisible != true { recorder.close() }
   }
   @objc func showQuickPopover(_ sender: NSStatusBarButton) {
     if quickPopover.isShown {
@@ -284,8 +307,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     presentQuickPopover(button)
   }
   private func presentQuickPopover(_ sender: NSStatusBarButton) {
+    capturer.countdown.cancel()
     launcher?.orderOut(nil)
     access.refresh()
+    quickPopover.delegate = self
     quickPopover.behavior = .transient
     quickPopover.animates = false
     quickPopover.contentViewController = NSHostingController(rootView: quickView())
@@ -293,11 +318,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     if !quickPopover.isShown { showLauncher() }
   }
   func performQuickAction(_ action: QuickCapture.Action) {
-    hideLauncher()
+    if action != .video && action != .gif { hideLauncher() }
     switch action {
-    case .screenshot, .annotate:
+    case .screenshot, .timedScreenshot, .annotate:
       flyout?.orderOut(nil)
-      capturer.take(.area(nil, nil), mode: action == .annotate ? .annotate : .screenshot)
+      capturer.take(.area(nil, nil), mode: action == .annotate ? .annotate : .screenshot,
+                    delayed: action == .timedScreenshot)
     case .scroll:
       flyout?.orderOut(nil)
       capturer.take(.area(nil, nil), mode: .scroll)
@@ -330,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
   }
   func open() {
+    capturer.countdown.cancel()
     hideLauncher()
     flyout?.orderOut(nil)
     NSApp.activate(ignoringOtherApps: true)
@@ -342,8 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     capturer.take(target)
   }
   @objc func record() {
-    hideLauncher()
-    NSApp.activate(ignoringOtherApps: true)
+    capturer.countdown.cancel()
+    flyout?.orderOut(nil)
+    if recorder.phase != .setup { hideLauncher() }
     recorder.show()
   }
   func applicationDidBecomeActive(_ notification: Notification) {
@@ -480,6 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let menu = NSMenu(title: "Capture")
     var entries: [(QuickCapture.Action, String)] = [
       (.launcher, "Quick Capture"), (.library, "Open Library"), (.screenshot, "Screenshot"),
+      (.timedScreenshot, "Screenshot in 5 Seconds"),
       (.annotate, "Annotate"), (.window, "Capture Window"), (.display, "Full Screen"),
       (.scroll, "Scrolling Screenshot"),
       (.video, "Record Video"), (.gif, "Record GIF"),
@@ -517,6 +546,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         "Paste image or file",
       ]
     for i in [0, 1, 2, 3, 8, 4, 9, 10, 7, 6, 5] {
+      if i == 1 {
+        let timer = menu.addItem(
+          withTitle: "Screenshot in 5 Seconds", action: #selector(dispatchQuickAction(_:)),
+          keyEquivalent: "")
+        timer.target = self
+        timer.representedObject = QuickCapture.Action.timedScreenshot
+      }
       if [4, 7].contains(i) { menu.addItem(.separator()) }
       let m = menu.addItem(
         withTitle: names[i], action: #selector(dispatchItem(_:)), keyEquivalent: "")

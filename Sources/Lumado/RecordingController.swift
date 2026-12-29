@@ -13,6 +13,9 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var displayID: CGDirectDisplayID = CGMainDisplayID()
     @Published var regionMode = true
     @Published private(set) var phase: Phase = .setup
+    @Published private(set) var showsSetup = false
+    var onShowSetup: () -> Void = {}
+    var onLeaveSetup: () -> Void = {}
     @Published private(set) var timerText = "00:00"
     @Published private(set) var status = ""
     @Published private(set) var errorText: String?
@@ -73,6 +76,18 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
         let previous = panel
         let previousFrame = previous?.frame
         let wasCompact = !canClose
+        if next == .setup {
+            previous?.orderOut(nil)
+            panel = nil
+            phase = .setup
+            showsSetup = true
+            onShowSetup()
+            return
+        }
+        if showsSetup {
+            showsSetup = false
+            onLeaveSetup()
+        }
         phase = next
         if previous != nil && compact && wasCompact {
             previous?.orderFrontRegardless()
@@ -130,7 +145,11 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func close() {
-        if canClose { panel?.close() }
+        if showsSetup {
+            showsSetup = false
+            errorText = nil
+            privacyPane = nil
+        } else if canClose { panel?.close() }
     }
 
     func offerRecovery() {
@@ -165,7 +184,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func requestStart() {
-        guard phase == .setup else { return }
+        guard showsSetup, selection == nil else { return }
         guard let display else {
             displayID = CGMainDisplayID()
             errorText = "The display disconnected. Check the new selection, then start again."
@@ -181,7 +200,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
             guard let self else { return }
             self.selection?.orderOut(nil)
             self.selection = nil
-            guard let selection else { self.panel?.makeKeyAndOrderFront(nil); return }
+            guard let selection else { self.present(.setup); return }
             self.originalFrame = display.frame
             self.originalScale = display.backingScaleFactor
             self.area = selection
@@ -191,7 +210,9 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
             self.startSegment()
         }
         if regionMode {
-            panel?.orderOut(nil)
+            showsSetup = false
+            onLeaveSetup()
+            NSApp.activate(ignoringOtherApps: true)
             selection = RecordSelectionWindow(display: display, completion: begin)
             selection?.makeKeyAndOrderFront(nil)
         } else {

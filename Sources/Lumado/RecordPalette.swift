@@ -5,23 +5,37 @@ struct RecordPalette: View {
     @ObservedObject var model: RecordingController
 
     var body: some View {
-        Group {
-            switch model.phase {
-            case .setup: setup
-            case .recovery: recovery
-            case .trim: trim
-            default: controls
-            }
+        switch model.phase {
+        case .setup: setup
+        case .recovery: recovery.fixedSize()
+        case .trim: trim.fixedSize()
+        default: controls.fixedSize()
         }
-        .fixedSize()
     }
 
     private var setup: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                settings.padding(.vertical, 16)
+            }
+            Divider()
+            HStack(spacing: 12) {
+                Text(model.options.gif ? "Silent GIF, up to one minute." : "Saved locally as MP4.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button(action: model.requestStart) {
+                    Label(model.regionMode ? "Select area…" : "Record display", systemImage: "record.circle")
+                }.buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
+            }.frame(height: 62)
+        }.controlSize(.regular).padding(.horizontal, 18)
+    }
+
+    private var settings: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Picker("Format", selection: $model.options.gif) {
-                Label("Video", systemImage: "video").tag(false)
-                Label("Animated GIF", systemImage: "photo.stack").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
+            errorMessage
+            if !model.recovering.isEmpty {
+                Button("Recover recordings", action: model.offerRecovery).buttonStyle(.link)
+            }
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 12) {
                 GridRow {
                     Text("Display")
@@ -29,7 +43,7 @@ struct RecordPalette: View {
                         ForEach(model.displays, id: \.id) { display in
                             Text(display.name).tag(display.id)
                         }
-                    }.labelsHidden()
+                    }.labelsHidden().lineLimit(1)
                 }
                 GridRow {
                     Text("Capture")
@@ -64,7 +78,7 @@ struct RecordPalette: View {
                 }
             }
             Divider()
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
                     Toggle("Camera bubble", isOn: $model.options.camera)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,21 +104,7 @@ struct RecordPalette: View {
                         .gridCellColumns(2)
                 }
             }
-            Text(model.options.gif ? "GIFs have no sound and stop after one minute."
-                 : "Saved locally as MP4. Effects keep your original recording.")
-                .font(.caption).foregroundStyle(.secondary)
-            errorMessage
-            HStack {
-                if !model.recovering.isEmpty {
-                    Button("Recover recordings", action: model.offerRecovery)
-                }
-                Spacer()
-                Button("Cancel", action: model.close).keyboardShortcut(.cancelAction)
-                Button(action: model.requestStart) {
-                    Label(model.regionMode ? "Select area…" : "Record display", systemImage: "record.circle")
-                }.buttonStyle(PrimaryAction()).keyboardShortcut(.defaultAction)
-            }
-        }.controlSize(.regular).padding(20).frame(width: 438).tint(.lumadoAccent)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var errorMessage: some View {

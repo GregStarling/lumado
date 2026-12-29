@@ -39,7 +39,7 @@ func attribute(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
   else { return nil }
   return result
 }
-func nodes() -> [String: AXUIElement] {
+func nodes(windowTitle: String?) -> [String: AXUIElement] {
   var result = [String: AXUIElement]()
   func walk(_ item: AXUIElement, depth: Int) {
     guard depth <= 18 else { return }
@@ -50,13 +50,17 @@ func nodes() -> [String: AXUIElement] {
       walk(next, depth: depth + 1)
     }
   }
-  for win in attribute(app, "AXWindows") as? [AXUIElement] ?? [] { walk(win, depth: 0) }
+  for win in attribute(app, "AXWindows") as? [AXUIElement] ?? [] {
+    if let windowTitle, attribute(win, "AXTitle") as? String != windowTitle { continue }
+    walk(win, depth: 0)
+  }
   return result
 }
-func check(_ required: [String], absent: [String] = [], press label: String? = nil) throws {
+func check(_ required: [String], absent: [String] = [], press label: String? = nil,
+           in windowTitle: String? = nil) throws {
   let start = Date()
   while true {
-    let current = nodes()
+    let current = nodes(windowTitle: windowTitle)
     let missing = required.filter { current[$0] == nil }
     let unexpected = absent.filter { current[$0] != nil }
     if missing.isEmpty && unexpected.isEmpty {
@@ -84,7 +88,14 @@ do {
   ])
   try check([
     "Screenshot", "Annotate", "Record", "GIF", "Window", "Full Screen", "Scroll", "More",
-  ])
+    "Screenshot in 5 seconds",
+  ], absent: ["Paste"], press: "Record", in: "Lumado Quick Capture")
+  try check(["Back to Quick Capture", "System", "Microphone", "Select area…", "GIF"],
+    absent: ["Frame rate"], press: "GIF", in: "Lumado Quick Capture")
+  try check(["Back to Quick Capture", "Frame rate", "Max width", "Select area…", "Record"],
+    absent: ["Microphone"], press: "Back to Quick Capture", in: "Lumado Quick Capture")
+  try check(["Screenshot in 5 seconds", "Your captures will appear here"],
+    absent: ["Back to Quick Capture"], in: "Lumado Quick Capture")
   try check(
     [
       "Your first capture", "Your captures will appear here", "Choose a file…", "Select a region", "Try a sample", "Capture region",

@@ -2,9 +2,9 @@
 
 ## Record
 
-1. Choose **Record**, then **Video** or **Animated GIF**. Choose a display. A region must fit on one display and measure at least 48 × 48 points.
+1. Choose **Record** for video or **GIF** for animation. Switch between them in Quick Capture. Use the back arrow, Escape or the red close button to return to recent captures. Choose a display. A region must fit on one display and measure at least 48 × 48 points.
 2. Choose the inputs. By default the microphone, system audio, and camera are off. GIFs have no sound. The camera bubble appears in the bottom-right corner of the recording area. The cursor and click rings have separate switches.
-3. Select **Record display**, or **Select area…** and drag. Press Escape to cancel area selection. If macOS requests access, grant only the permissions for the features you intend to use. Reopen Lumado if macOS requires it.
+3. Select **Record display**, or **Select area…** and drag. Press Escape during area selection to return to recording settings. If macOS requests access, grant only the permissions for the features you intend to use. Reopen Lumado if macOS requires it.
 4. Pause and resume from the floating controls. Choose **Stop** to save in local history. GIFs stop after a minute of recorded time. GIF export offers 10, 15, or 20 fps and a width limit of 800 px, 1280 px, or the original width.
 5. For a video, choose **Trim video…**, drag the start and end controls, then **Save trimmed copy**. Lumado re-encodes the selected interval and keeps the original separately. Review the new copy before sharing.
 

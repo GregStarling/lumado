@@ -19,6 +19,8 @@ extension Region {
   let s: Studio
   var overlays = [NSWindow]()
   var busy = false
+  let countdown = ScreenshotCountdown()
+  var onCancelTimer: () -> Void = {}
   private(set) var scrolling: ScrollSession?
   var onScrollStart: () -> Void = {}
   var onSettings: () -> Void = {}
@@ -60,18 +62,27 @@ extension Region {
     }
   }
 
-  func take(_ target: Target, mode: SelectionMode = .region) {
+  func take(_ target: Target, mode: SelectionMode = .region, delayed: Bool = false) {
     if let scrolling {
       scrolling.bringForward()
       return
     }
     guard !busy else { return }
+    if delayed && countdown.isRunning { return }
+    countdown.cancel()
     busy = true
     Task {
       defer { busy = false }
       do {
         guard preflight() || request() else {
           throw Problem("Allow Screen Recording for Lumado in System Settings, then reopen Lumado.")
+        }
+        if delayed {
+          guard overlays.isEmpty else { return }
+          countdown.start(onCancel: onCancelTimer) { [weak self] in
+            self?.take(target, mode: mode)
+          }
+          return
         }
         let catalog = try await mode.catalog()
         switch target {

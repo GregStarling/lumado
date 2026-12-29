@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Shared by the Dock window and the menu bar popover.
 struct QuickCapture: View {
   enum Action: Equatable {
-    case screenshot, annotate, scroll, window, display, video, gif, stop
+    case screenshot, timedScreenshot, annotate, scroll, window, display, video, gif, stop
     case launcher, locate, library, settings, setup, uploads, sharing, paste, importFile, quit
     case open(Capture)
     case save(Capture)
@@ -25,13 +25,22 @@ struct QuickCapture: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
-        LumadoMark(size: 22)
-        Text("Lumado").font(.system(size: 18, weight: .semibold))
+        if recorder.showsSetup {
+          Button(action: recorder.close) {
+            Label("Quick Capture", systemImage: "chevron.left")
+              .font(.system(size: 14, weight: .medium))
+          }.buttonStyle(.plain).foregroundStyle(Color.lumadoAccent)
+            .accessibilityLabel("Back to Quick Capture").keyboardShortcut(.cancelAction)
+        } else {
+          LumadoMark(size: 22)
+          Text("Lumado").font(.system(size: 18, weight: .semibold))
+        }
         Spacer()
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
         Glyph("gearshape", "Settings") { perform(.settings) }
         Menu {
           Button("Find Lumado in Menu Bar") { perform(.locate) }
+          Button("Paste image or file") { perform(.paste) }
           Button("Import file…") { perform(.importFile) }
           Button("Sharing destinations…") { perform(.sharing) }
           Button("Open library") { perform(.library) }
@@ -42,11 +51,21 @@ struct QuickCapture: View {
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
       }.padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 9)
       HStack(spacing: 7) {
-        tool("Screenshot", "viewfinder", .screenshot, primary: true)
+        tool("Screenshot", "viewfinder", .screenshot, primary: !recorder.showsSetup)
         tool("Annotate", "pencil.tip", .annotate)
-        tool("Record", "video", .video)
-        tool("GIF", "rectangle.stack", .gif)
+        tool("Record", "video", .video, primary: recorder.showsSetup && !recorder.options.gif)
+        tool("GIF", "rectangle.stack", .gif, primary: recorder.showsSetup && recorder.options.gif)
       }.padding(.horizontal, 14)
+      if recorder.showsSetup {
+        RecordPalette(model: recorder)
+      } else {
+        home
+      }
+    }.frame(width: 408, height: 510)
+      .background(Color(nsColor: .windowBackgroundColor)).tint(.lumadoAccent)
+  }
+  private var home: some View {
+    VStack(spacing: 0) {
       HStack(spacing: 6) {
         shortcut("Window", "macwindow", .window)
         Spacer(minLength: 0)
@@ -54,7 +73,9 @@ struct QuickCapture: View {
         Spacer(minLength: 0)
         shortcut("Scroll", "arrow.up.and.down", .scroll)
         Spacer(minLength: 0)
-        shortcut("Paste", "doc.on.clipboard", .paste)
+        shortcut("5s Timer", "timer", .timedScreenshot)
+          .help("Take a screenshot after a five-second countdown")
+          .accessibilityLabel("Screenshot in 5 seconds")
       }.padding(.horizontal, 21).padding(.vertical, 13)
       if recording {
         HStack {
@@ -136,8 +157,7 @@ struct QuickCapture: View {
           Spacer()
         }
       }.padding(.horizontal, 18).frame(height: 40)
-    }.frame(width: 408, height: 510)
-      .background(Color(nsColor: .windowBackgroundColor)).tint(.lumadoAccent)
+    }
       .overlay {
         if dragOver {
           RoundedRectangle(cornerRadius: 10).stroke(Color.lumado, lineWidth: 4).allowsHitTesting(
@@ -168,6 +188,7 @@ struct QuickCapture: View {
       .foregroundStyle(primary ? Color.white : Color.primary)
       .contentShape(Rectangle())
     }.buttonStyle(QuickToolStyle(primary: primary)).accessibilityLabel(name)
+      .accessibilityAddTraits(recorder.showsSetup && primary ? .isSelected : [])
   }
   private func shortcut(_ name: String, _ symbol: String, _ action: Action) -> some View {
     Button {

@@ -14,12 +14,15 @@ Updates are manual. Download the latest signed disk image and replace the app in
 
 ## Quick Capture
 
+These instructions describe the 1.0.2 source build. The public 1.0.1 download has the earlier Quick Capture layout and uses a different library folder. Keep your existing library and export any captures you need before switching builds. The new build leaves the earlier folder untouched and uses its own settings and sharing credentials.
+
 Open **Lumado** from Applications or the Dock. While Lumado is running, click the viewfinder in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Lumado in Menu Bar**. The panel opens beneath the icon. To import a file, release it when the viewfinder highlights or drop it into Quick Capture. To keep Lumado on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
 
 - **Screenshot** freezes the screen. Drag over part of it or click once to take that whole display. Right-click or press Escape to cancel. The floating preview lets you edit, copy, save, pin or share.
 - **Annotate** uses the same selection and opens the editor with the arrow ready. This skips the usual after-capture action.
-- **Record** and **GIF** open the recorder with that format selected. Choose the display and area, then start when ready.
-- **Window** offers a window chooser. **Full Screen** captures the display under the pointer immediately. **Paste** imports an image or file.
+- **Record** and **GIF** show settings in Quick Capture. Switch between them without leaving the window. Use the back arrow, Escape or the red close button to return to recent captures. When selecting a recording area, Escape returns to settings.
+- **5s Timer** gives you five seconds to open a menu or reveal a tooltip. Cancel from the countdown bar or let the screen freeze, then drag over a region or click for the entire display.
+- **Window** offers a window chooser. **Full Screen** captures the display under the pointer immediately. **More (…) → Paste image or file** or ⌘V imports from the clipboard.
 - Search or open a recent capture, copy it, or share it. The link icon copies an existing shared link. Choose **Open library** for the full history and editor. Drop files on the panel or use **Import file**.
 
 For a larger target, drop images or videos on Lumado’s Dock icon, even when the app is closed. Finder’s **Open With → Lumado** also works for PNG, JPEG, HEIC, TIFF, WebP, GIF, MP4 and MOV files. Lumado imports a local copy and leaves the original in place.

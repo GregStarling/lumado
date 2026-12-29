@@ -160,7 +160,12 @@ enum Fixture {
       try panelShot(DeliveryView(s: s, export: try s.delivery(item)), "Share")
     }
     recorder.options.microphone = true
-    try panelShot(RecordPalette(model: recorder), "Recorder")
+    recorder.show()
+    try quick("Recorder")
+    recorder.options.gif = true
+    try quick("GIF", dark: true)
+    recorder.close()
+    try panelShot(CountdownBar(timer: ScreenshotCountdown(), cancel: {}), "Timer")
     let scroll = try ScrollSession(first: contacts) { _ in }
     try panelShot(ScrollBar(session: scroll), "Scrolling")
     for job in s.indexingJobs.values { job.cancel() }
