@@ -207,19 +207,14 @@ struct AccessGuide: View {
           )
           .overlay(DragSurface(url: appURL))
         }
-        VStack(alignment: .leading, spacing: 10) {
-          Text(
-            "If Lumado is listed, switch it on. You can also use **+** to add it. Choose **Quit & Reopen** if asked."
-          )
-          .font(.callout).fixedSize(horizontal: false, vertical: true)
-          Text(
-            "**Already on?** Reopen Lumado. If access is still missing, select the old Lumado entry, click **−**, then drag this copy back."
-          )
-          .font(.callout).fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(Color.stageInk).lineSpacing(2)
-        .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 12))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+        Text(
+          "If Lumado is listed, switch it on. You can also use **+** to add it. Choose **Quit & Reopen** if asked."
+        )
+        .font(.callout).foregroundStyle(Color.mist).fixedSize(horizontal: false, vertical: true)
+        Text(
+          "**Already on?** Reopen Lumado. If access is still missing, select the old Lumado entry, click **−**, then drag this copy back."
+        )
+        .font(.callout).fixedSize(horizontal: false, vertical: true)
       }
       Divider()
       Text("Optional for video").font(.headline)

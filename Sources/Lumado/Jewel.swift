@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Color {
-  static let stageInk = Color(red: 0.028, green: 0.043, blue: 0.104)
+  static let stageInk = Color(red: 0.031, green: 0.061, blue: 0.133)
   static let welcomeText = Color(red: 0.24, green: 0.33, blue: 0.46)
   static let lumadoAccent = Color(nsColor: NSColor(name: nil) { appearance in
     appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -11,7 +11,7 @@ extension Color {
   static let commandFill = LinearGradient(
     colors: [Color(red: 0.17, green: 0.39, blue: 0.88), .sapphire],
     startPoint: .top, endPoint: .bottom)
-  static let ice = Color(red: 0.45, green: 0.88, blue: 1)
+  static let ice = Color(red: 0.52, green: 0.82, blue: 1)
   static let amber = Color(red: 1, green: 0.77, blue: 0.46)
   static let mist = Color(red: 0.71, green: 0.78, blue: 0.88)
 }
@@ -26,17 +26,17 @@ private struct Stage: ViewModifier {
       .monospacedDigit()
       .background {
         LinearGradient(
-          colors: [Color(red: 0.057, green: 0.092, blue: 0.21),
+          colors: [Color(red: 0.07, green: 0.14, blue: 0.26),
                    .stageInk],
           startPoint: .top, endPoint: .bottom)
           .overlay {
-            EllipticalGradient(colors: [Color(red: 0.18, green: 0.39, blue: 1).opacity(0.30), .clear],
-                               center: UnitPoint(x: 0.50, y: 0), endRadiusFraction: 0.73)
+            EllipticalGradient(colors: [Color(red: 0.04, green: 0.52, blue: 1).opacity(0.19), .clear],
+                               center: UnitPoint(x: 0.09, y: 0), endRadiusFraction: 0.89)
           }
           .overlay {
             if welcome {
-              LinearGradient(colors: [Color(red: 0.85, green: 0.90, blue: 1),
-                                      Color(red: 0.98, green: 0.995, blue: 1)],
+              LinearGradient(colors: [Color(red: 0.87, green: 0.94, blue: 1),
+                                      Color(red: 0.98, green: 0.99, blue: 1)],
                              startPoint: .topLeading, endPoint: .bottomTrailing)
             }
           }
@@ -55,10 +55,8 @@ extension View {
   func actionDeck() -> some View {
     let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
     return background {
-      shape.fill(LinearGradient(colors: [.white.opacity(0.125), .white.opacity(0.05)],
-                                startPoint: .top, endPoint: .bottom))
-        .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.09)],
-                                                  startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
+      shape.fill(.white.opacity(0.075))
+        .overlay(shape.strokeBorder(.primary.opacity(0.13), lineWidth: 0.75))
     }
   }
 }
