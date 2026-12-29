@@ -46,6 +46,12 @@ button {
   letter-spacing: -0.022em;
   cursor: pointer;
 }
+header nav a[aria-current] {
+  color: var(--blue);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 7px;
+}
 header a:hover {
   color: var(--blue);
 }
@@ -285,6 +291,10 @@ small {
     width: 44px;
     margin-right: -9px;
   }
+  .menu:not([open]) summary svg + svg,
+  .menu[open] summary svg:first-child {
+    display: none;
+  }
   .menu svg {
     width: 23px;
     height: 23px;
@@ -425,13 +435,21 @@ a:hover {
   top: 50px;
   gap: 0;
   background: white;
-  padding: 9px 16px;
-  width: 210px;
-  box-shadow: 0 10px 36px #122a5730;
-  border-radius: 16px;
+  padding: 6px 18px;
+  width: min(calc(89vw + 18px), 578px);
+  border: 1px solid var(--rule);
+  box-shadow: 0 12px 32px #122a5724;
+  border-radius: 14px;
 }
 .menu[open] nav a {
-  padding: 4px 8px;
+  min-height: 50px;
+  font-size: 17px;
+}
+.menu[open] nav a + a {
+  border-top: 1px solid #e6ebf1;
+}
+.menu[open] nav a[aria-current] {
+  text-underline-offset: 5px;
 }
 .wrap {
   width: var(--width);

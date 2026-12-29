@@ -32,10 +32,17 @@ rmSync('dist/assets', { recursive: true, force: true })
 cpSync('assets', 'dist/assets', { recursive: true })
 cpSync('../docs/bird.png', 'dist/assets/bird.png')
 
-const nav = `<a href="/#features">Features</a><a href="/best-screen-capture-tool">Why Lumado</a><a href="/compare">Compare</a><a href="/#help">Help</a><a href="${repo}">${git}GitHub</a>`
-const header = `<header><a class="brand-link" href="/" aria-label="Lumado home">${brand}</a>
+function header(path = '/') {
+  const current = (href) => {
+    if (path === href) return ' aria-current="page"'
+    if (path.startsWith(href + '/')) return ' aria-current="location"'
+    return ''
+  }
+  const nav = `<a href="/#features">Features</a><a href="/best-screen-capture-tool"${current('/best-screen-capture-tool')}>Why Lumado</a><a href="/compare"${current('/compare')}>Compare</a><a href="/#help">Help</a><a href="${repo}">${git}GitHub</a>`
+  return `<header><a class="brand-link" href="/" aria-label="Lumado home">${brand}</a>
 <nav aria-label="Main">${nav}</nav>
-<details class="menu"><summary aria-label="Menu">${ic('menu')}</summary><nav aria-label="Mobile">${nav}</nav></details></header>`
+<details class="menu"><summary aria-label="Menu">${ic('menu')}${ic('cross')}</summary><nav aria-label="Mobile">${nav}</nav></details></header>`
+}
 
 const download = `<div class="actions"><a class="download" href="${dmg}">${apple}Download free for Mac</a><small>Apple silicon with macOS 15 or later</small></div>`
 
@@ -145,7 +152,7 @@ const questions = [
 
 const help = `<section class="wrap help" id="help"><div><h2>Getting started</h2><a href="${repo}/blob/v${version}/README.md#quick-capture">Read the Mac guide ${ic('next')}</a></div><div>${questions.map(([id, q, a]) => `<details id="${id}"><summary>${q}</summary><p>${a}</p></details>`).join('')}</div></section>`
 
-const home = `<main id="main"><div class="masthead">${header}<section class="hero">${headline}${frame}</section></div>${featureSection}
+const home = `<main id="main"><div class="masthead">${header()}<section class="hero">${headline}${frame}</section></div>${featureSection}
 <section class="price-band"><div class="wrap"><div><h2>Free for personal and commercial use</h2><p>The <a href="/best-screen-capture-tool">full Mac app</a> works offline without an account. Optional hosting may cost extra.</p></div><a class="secondary" href="/compare">Compare six apps ${ic('next')}</a></div></section>
 ${help}</main>`
 
@@ -206,7 +213,7 @@ save(
     '/compare',
     'Compare Mac Screen Capture Tools — Lumado vs. CleanShot X, Shottr, Snagit, Zight & Loom',
     'Compare the first-year cost, free plans, capture tools and sharing options of Lumado, CleanShot X, Shottr, Snagit, Zight and Loom for Mac.',
-    comparison(header, download),
+    comparison(header('/compare'), download),
     { schema: compareSchema },
   ),
 )
@@ -235,7 +242,7 @@ for (const comp of competitors) {
 
   save(
     'compare/' + comp.slug + '.html',
-    page(path, comp.title, comp.summary, headToHead(comp, header, download), {
+    page(path, comp.title, comp.summary, headToHead(comp, header(path), download), {
       schema: h2hSchema,
     }),
   )
@@ -272,7 +279,7 @@ save(
     bestPath,
     'Why Lumado? Screenshots and screen recording for Mac',
     'See how to compare a fix, review private details and record a walkthrough with Lumado. Check Mac requirements, limits and when to choose another app.',
-    bestToolPage(header, download),
+    bestToolPage(header(bestPath), download),
     { ogType: 'article', schema: bestSchema },
   ),
 )
@@ -283,7 +290,7 @@ save(
     '/404',
     'Page not found — Lumado',
     'Return to Lumado for Mac, get help or compare screenshot apps.',
-    `${header}<main id="main" class="wrap missing">
+    `${header()}<main id="main" class="wrap missing">
   <div>
     <p class="error-code">404</p>
     <h1>Page not found</h1>
