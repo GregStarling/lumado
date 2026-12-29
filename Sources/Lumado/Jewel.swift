@@ -55,7 +55,8 @@ extension View {
   func actionDeck() -> some View {
     let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
     return background {
-      shape.fill(.white.opacity(0.075))
+      shape.fill(LinearGradient(colors: [.white.opacity(0.115), .white.opacity(0.048)],
+                                startPoint: .top, endPoint: .bottom))
         .overlay(shape.strokeBorder(.primary.opacity(0.13), lineWidth: 0.75))
     }
   }

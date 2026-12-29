@@ -21,7 +21,7 @@ struct QuickCapture: View {
   @State private var expanded = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private var welcome: Bool {
-    studio.items.isEmpty && !access.state.screen && !recorder.showsSetup && recorder.phase == .setup
+    studio.welcoming && !access.state.screen && !recorder.showsSetup && recorder.phase == .setup
   }
   private var accent: Color { welcome ? .sapphire : .ice }
   private var secondary: Color { welcome ? .welcomeText : .mist }
@@ -187,6 +187,9 @@ struct QuickCapture: View {
       }
       .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: studio.items.isEmpty)
       .onChange(of: query) { expanded = false }
+      .onChange(of: studio.items.isEmpty) { _, empty in
+        if empty { query = ""; expanded = false }
+      }
       .onDrop(of: [.fileURL], isTargeted: $dragOver) { providers in
         for provider in providers {
           _ = provider.loadObject(ofClass: URL.self) { url, _ in

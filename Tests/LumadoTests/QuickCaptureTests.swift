@@ -14,6 +14,7 @@ final class QuickCaptureTests: XCTestCase {
     let window = delegate.makeLauncher()
     delegate.launcher = window
     let content = window.contentView
+    XCTAssertTrue(delegate.studio.welcoming)
     let recorder = try XCTUnwrap(delegate.recorder)
     let windows = Set(NSApp.windows.map(ObjectIdentifier.init))
     delegate.performQuickAction(.video)
@@ -27,6 +28,9 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertFalse(NSApp.windows.contains { !windows.contains(ObjectIdentifier($0)) && $0.isVisible })
     XCTAssertFalse(try XCTUnwrap(window.delegate?.windowShouldClose?(window)))
     XCTAssertFalse(recorder.showsSetup)
+    XCTAssertFalse(delegate.studio.welcoming)
+    XCTAssertEqual(window.appearance?.name, .darkAqua)
+    XCTAssertEqual(delegate.window.appearance?.name, .darkAqua)
     XCTAssertTrue(delegate.windowShouldClose(window))
     delegate.performQuickAction(.video)
     XCTAssertTrue(recorder.options.microphone)

@@ -12,6 +12,13 @@ private actor TextIndexer {
 
 @MainActor final class Studio: ObservableObject {
   let library: Library
+  // The launcher and library share the first-run treatment. Closing setup or
+  // deleting the final capture must not flash the welcome screen back on.
+  @Published private(set) var welcoming = true
+  func beginWork() {
+    if welcoming { welcoming = false }
+  }
+
   @Published var items: [Capture]
   @Published var selected: String?
   @Published var query = ""
@@ -120,6 +127,7 @@ private actor TextIndexer {
   }
   func select(_ snapshot: Capture, source: CGImage? = nil) {
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
+    beginWork()
     dismissPreview()
     outgoing = nil
     reviewing = false

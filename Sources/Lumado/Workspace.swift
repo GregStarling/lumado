@@ -80,7 +80,7 @@ struct Workspace: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: inspecting)
-    .lumadoStage(welcome: s.items.isEmpty && !inspecting)
+    .lumadoStage(welcome: s.welcoming)
     .sheet(item: $s.captioning) { CaptionEditor(s: s, item: $0) }
   }
   private var libraryView: some View {
@@ -193,7 +193,7 @@ struct Workspace: View {
             Button {
               s.query = ""
             } label: {
-              Image(systemName: "xmark.circle.fill")
+              Image(systemName: "xmark.circle.fill").frame(width: 24, height: 24)
             }.buttonStyle(.plain).accessibilityLabel("Clear search")
           }
         }.padding(8).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
@@ -209,7 +209,7 @@ struct Workspace: View {
           LazyVStack(spacing: 4) {
             ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item) }
             if !s.query.isEmpty && !s.items.contains(where: { $0.matches(s.query) }) {
-              Text("No captures found").foregroundStyle(.secondary).padding()
+              Text("No captures found").foregroundStyle(Color.mist).padding()
             }
           }
         }
@@ -249,7 +249,7 @@ struct Workspace: View {
       Text(
         "Select a region, paste an image, or drop a file here.\nYour library stays on this Mac until you share."
       )
-      .font(.system(size: 14)).foregroundStyle(Color.welcomeText).multilineTextAlignment(.center).lineSpacing(4)
+      .font(.system(size: 14)).foregroundStyle(s.welcoming ? Color.welcomeText : Color.mist).multilineTextAlignment(.center).lineSpacing(4)
       HStack {
         Button("Choose a file…") { s.onImport() }
         Button("Select a region") { s.onCapture(nil, nil) }.buttonStyle(PrimaryAction())
