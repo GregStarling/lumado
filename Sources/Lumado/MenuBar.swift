@@ -14,7 +14,6 @@ enum MenuBar {
       .withSymbolConfiguration(.init(pointSize: 17, weight: .medium))
   }()
 
-
   static let name = "LumadoCapture"
   static func positionKey(_ name: String) -> String { "NSStatusItem Preferred Position " + name }
 

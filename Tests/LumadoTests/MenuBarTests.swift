@@ -28,6 +28,19 @@ private final class MenuDrag: NSObject, NSDraggingInfo {
 }
 
 final class MenuBarTests: XCTestCase {
+  @MainActor func testPhotographerHasASeparateMenuBarTemplate() async throws {
+    _ = NSApplication.shared
+    let menu = try XCTUnwrap(MenuBar.icon)
+    XCTAssertTrue(menu.isValid)
+    XCTAssertTrue(menu.isTemplate)
+    XCTAssertEqual(menu.size, NSSize(width: 18, height: 18))
+    let fullColor = LumadoMark.mark
+    XCTAssertTrue(fullColor.isValid)
+    XCTAssertFalse(fullColor.isTemplate)
+    XCTAssertTrue(fullColor.representations.contains { $0.pixelsWide >= 512 && $0.hasAlpha })
+    XCTAssertFalse(fullColor === menu)
+  }
+
   @MainActor func testFileDropFromDragPasteboard() async throws {
     _ = NSApplication.shared
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

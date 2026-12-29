@@ -138,9 +138,11 @@ struct Workspace: View {
   private func confirmDeletion(_ item: Capture) {
     guard let window else { return }
     let alert = NSAlert()
-    alert.messageText = "Delete this version from this Mac?"
+    let title = item.title.split(whereSeparator: \.isNewline).joined(separator: " ")
+    let label = title.count > 48 ? "\(title.prefix(30))…\(title.suffix(16))" : title
+    alert.messageText = "Delete “\(label)” v\(item.version) from this Mac?"
     alert.informativeText =
-      "Its editable original and local edits will be removed. Shared files and queued uploads are separate."
+      "This removes the editable original and local edits. Shared files and queued uploads stay as they are."
     alert.addButton(withTitle: "Cancel")
     alert.addButton(withTitle: "Delete").hasDestructiveAction = true
     alert.styleForLumado()
