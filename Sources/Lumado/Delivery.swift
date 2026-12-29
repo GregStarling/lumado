@@ -163,6 +163,7 @@ extension Studio {
 struct DeliveryView: View {
   @ObservedObject var s: Studio
   let export: Delivery
+  var previewSpace: Namespace.ID?
   @State private var png: SharedPNG?
   @State private var issue: String?
   var body: some View {
@@ -175,7 +176,9 @@ struct DeliveryView: View {
       }
       if let image = export.image {
         let display = Image(decorative: image, scale: 1)
-        display.resizable().scaledToFit().captureEdge().frame(maxWidth: .infinity, maxHeight: 286)
+        display.resizable().scaledToFit().captureEdge()
+          .sharedPreview(export.earlier == nil ? export.item.id : nil, in: previewSpace)
+          .frame(maxWidth: .infinity, maxHeight: 286)
         HStack(spacing: 12) {
           Text("Flattened PNG")
           Text("\(image.width) × \(image.height)").monospacedDigit()

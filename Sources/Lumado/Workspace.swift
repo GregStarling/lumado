@@ -59,6 +59,7 @@ struct Workspace: View {
   @State private var hovered = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var search: Bool
+  @Namespace private var previewSpace
   private enum Inspection { case share, privacy }
   private var inspection: Inspection? {
     if s.outgoing != nil { return .share }
@@ -67,10 +68,11 @@ struct Workspace: View {
   var body: some View {
     ZStack {
       if let export = s.outgoing {
-        DeliveryView(s: s, export: export).id(export.id)
+        DeliveryView(s: s, export: export, previewSpace: reduceMotion ? nil : previewSpace)
+          .id(export.id)
           .transition(.opacity)
       } else if s.reviewing {
-        PrivacyReview(s: s)
+        PrivacyReview(s: s, previewSpace: reduceMotion ? nil : previewSpace)
           .transition(.opacity)
       } else {
         libraryView.transition(.opacity)

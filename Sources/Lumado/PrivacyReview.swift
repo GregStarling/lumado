@@ -152,6 +152,7 @@ extension Studio {
 
 struct PrivacyReview: View {
   @ObservedObject var s: Studio
+  var previewSpace: Namespace.ID?
   @State private var omitted = Set<UUID>()
   var chosen: Set<UUID> { Set(s.findings.map(\.id)).subtracting(omitted) }
   var body: some View {
@@ -161,37 +162,41 @@ struct PrivacyReview: View {
         .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
       if let image = s.preview {
         GeometryReader { g in
-          let frame = CGRect(origin: .zero, size: g.size).fit(
-            CGSize(width: image.width, height: image.height))
-          Image(decorative: image, scale: 1).resizable().scaledToFit().captureEdge().frame(
-            width: g.size.width, height: g.size.height)
-          ForEach(Array(s.findings.enumerated()), id: \.element.id) { i, hit in
-            let active = !omitted.contains(hit.id)
-            let rect = hit.rect
-            Button {
-              toggle(hit.id)
-            } label: {
-              let ink = active ? Color.reviewInk : Color.secondaryInk
-              let line = StrokeStyle(lineWidth: 1.5, dash: active ? [] : [4, 3])
-              Rectangle().fill(active ? Color.amber.opacity(0.14) : Color.clear)
-                .overlay {
-                  Rectangle().stroke(.white.opacity(0.9), lineWidth: 3)
-                  Rectangle().stroke(ink, style: line)
+          Image(decorative: image, scale: 1).resizable().scaledToFit().captureEdge()
+            .overlay {
+              GeometryReader { picture in
+                let frame = CGRect(origin: .zero, size: picture.size)
+                ForEach(Array(s.findings.enumerated()), id: \.element.id) { i, hit in
+                  let active = !omitted.contains(hit.id)
+                  let rect = hit.rect
+                  Button {
+                    toggle(hit.id)
+                  } label: {
+                    let ink = active ? Color.reviewInk : Color.secondaryInk
+                    let line = StrokeStyle(lineWidth: 1.5, dash: active ? [] : [4, 3])
+                    Rectangle().fill(active ? Color.amber.opacity(0.14) : Color.clear)
+                      .overlay {
+                        Rectangle().stroke(.white.opacity(0.9), lineWidth: 3)
+                        Rectangle().stroke(ink, style: line)
+                      }
+                      .overlay(alignment: .topLeading) {
+                        Text("\(i+1)").font(.callout.bold()).frame(minWidth: 18, minHeight: 18)
+                          .foregroundStyle(.white).background(ink)
+                          .overlay { Rectangle().stroke(.white.opacity(0.9), lineWidth: 0.75) }
+                          .fixedSize().offset(x: rect.minX * frame.width >= 20 ? -18 : 0)
+                          .allowsHitTesting(false)
+                      }.contentShape(Rectangle())
+                  }.buttonStyle(.plain).accessibilityLabel("Toggle \(hit.category) \(i+1)")
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .frame(width: rect.width * frame.width, height: rect.height * frame.height)
+                    .position(
+                      x: frame.minX + rect.midX * frame.width,
+                      y: frame.minY + (1 - rect.midY) * frame.height)
                 }
-                .overlay(alignment: .topLeading) {
-                  Text("\(i+1)").font(.callout.bold()).frame(minWidth: 18, minHeight: 18)
-                    .foregroundStyle(.white).background(ink)
-                    .overlay { Rectangle().stroke(.white.opacity(0.9), lineWidth: 0.75) }
-                    .fixedSize().offset(x: rect.minX * frame.width >= 20 ? -18 : 0)
-                    .allowsHitTesting(false)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Toggle \(hit.category) \(i+1)")
-              .accessibilityAddTraits(active ? .isSelected : [])
-              .frame(width: rect.width * frame.width, height: rect.height * frame.height)
-              .position(
-                x: frame.minX + rect.midX * frame.width,
-                y: frame.minY + (1 - rect.midY) * frame.height)
-          }
+              }
+            }
+            .sharedPreview(s.selected, in: previewSpace)
+            .frame(width: g.size.width, height: g.size.height)
         }.frame(minHeight: 200, idealHeight: 290, maxHeight: 290)
       }
       if s.findings.isEmpty {

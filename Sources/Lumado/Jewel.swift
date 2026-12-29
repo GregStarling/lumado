@@ -28,6 +28,15 @@ extension View {
       .environment(\.colorScheme, .light)
   }
 
+  @ViewBuilder
+  func sharedPreview(_ id: String?, in space: Namespace.ID?) -> some View {
+    if let id, let space {
+      matchedGeometryEffect(id: id, in: space)
+    } else {
+      self
+    }
+  }
+
   // Draw outside the capture so even its first and last pixels stay legible.
   func captureEdge(radius: CGFloat = 0) -> some View {
     background {
