@@ -26,8 +26,7 @@ Check screen access and **Open at login** after upgrading. If you use hosted sha
 
 Open **Lumado** from Applications or the Dock. While Lumado is running, click the camera bird in the menu bar to get the same controls beside your work. If the icon is hard to find, open Quick Capture from the Dock and choose **More (…) → Find Lumado in Menu Bar**. The panel opens beneath the icon. To import a file, release it when the bird highlights or drop it into Quick Capture. To keep Lumado on the Dock after you quit, right-click its icon and choose **Options → Keep in Dock**.
 
-- **Screenshot** freezes the screen. Drag over part of it or click once to take that whole display. Right-click or press Escape to cancel. The floating preview lets you edit, copy, save, pin or share.
-- **Annotate** uses the same selection and opens the editor with the arrow ready. This skips the usual after-capture action.
+- **Screenshot** freezes the screen. Drag over part of it or click once to take that whole display. Right-click or press Escape to cancel. The floating preview lets you drag the capture straight into a chat or app, or click **Edit**, **Copy**, **Save**, **Pin**, or **Share**.
 - **Record** and **GIF** show settings in Quick Capture. Switch between them without leaving the window. Use the back arrow, Escape or the red close button to return to recent captures. When selecting a recording area, Escape returns to settings.
 - **5s Timer** gives you five seconds to open a menu or reveal a tooltip. Cancel from the countdown bar or let the screen freeze, then drag over a region or click for the entire display.
 - **Window** offers a window chooser. **Full Screen** captures the display under the pointer immediately. **More (…) → Paste image or file** or ⌘V imports from the clipboard.
@@ -54,7 +53,7 @@ Open [the offline sample page](docs/scroll-check.html) in a browser to check all
 
 ### Spotlight
 
-Open an image or choose **Annotate**. Select **Spotlight** in the toolbar under the image. Drag around what you want people to see. The selected area stays bright, with a pink outline, and the rest darkens. Draw more boxes to keep several areas bright. Choose a different border color or stroke width before drawing. The separate highlighter still adds a translucent color over a selection.
+Open an image or click **Edit** on a floating preview. Select **Spotlight** in the toolbar under the image. Drag around what you want people to see. The selected area stays bright, with a pink outline, and the rest darkens. Draw more boxes to keep several areas bright. Choose a different border color or stroke width before drawing. The separate highlighter still adds a translucent color over a selection.
 
 Use **Select** to move a box or resize it from its top-right handle. While the box is selected, change the color or pixel width in the toolbar to restyle just that box. Drawing defaults stay the same. Undo and redo work like other annotations. Lumado keeps the boxes editable locally and includes the effect when you copy, save or share. The dimmed area remains readable. Use **Redact** for sensitive information.
 

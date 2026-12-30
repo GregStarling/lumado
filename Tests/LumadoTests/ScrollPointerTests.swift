@@ -9,7 +9,7 @@ final class ScrollPointerTests: XCTestCase {
   private let helper = "com.openai.sky.dive"
 
   func testExcludeBothObservedPointerLayersOnlyWhileScrolling() {
-    for mode in [Screenshot.SelectionMode.scroll, .region, .screenshot, .annotate] {
+    for mode in [Screenshot.SelectionMode.scroll, .region, .screenshot] {
       for (level, bounds) in [(105, arrow), (106, display)] {
         XCTAssertEqual(
           mode.excludesPointer(owner: helper, layer: level, frame: bounds, display: display),

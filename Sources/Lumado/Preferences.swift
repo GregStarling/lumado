@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Combine
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor final class Shortcuts: ObservableObject {
   static let commands = [
@@ -136,6 +137,31 @@ import SwiftUI
   }
 }
 
+@MainActor enum DockVisibility {
+  static let key = "showInDock"
+
+  static func showsInDock(defaults: UserDefaults = .standard) -> Bool {
+    defaults.object(forKey: key) as? Bool ?? true
+  }
+
+  static func policy(showsInDock: Bool) -> NSApplication.ActivationPolicy {
+    showsInDock ? .regular : .accessory
+  }
+
+  static func apply(
+    showsInDock: Bool, defaults: UserDefaults = .standard,
+    setPolicy: ((NSApplication.ActivationPolicy) -> Bool)? = nil
+  ) {
+    defaults.set(showsInDock, forKey: key)
+    let next = policy(showsInDock: showsInDock)
+    if let setPolicy {
+      _ = setPolicy(next)
+    } else {
+      _ = NSApp.setActivationPolicy(next)
+    }
+  }
+}
+
 struct PreferencesView: View {
   @ObservedObject var shortcuts: Shortcuts
   let sharing: () -> Void
@@ -146,6 +172,7 @@ struct PreferencesView: View {
   let setup: () -> Void
   @AppStorage("afterCapture") var after = "preview"
   @AppStorage(DeleteConfirmation.key) var confirmBeforeDeleting = true
+  @AppStorage(DockVisibility.key) var showInDock = true
   var body: some View {
     Form {
       Section("Capture") {
@@ -179,8 +206,20 @@ struct PreferencesView: View {
         if !issue.isEmpty { Text(issue).foregroundStyle(Color.reviewInk) }
         Toggle("Confirm before deleting versions", isOn: $confirmBeforeDeleting)
           .toggleStyle(SkyCheckbox())
+        Toggle(
+          "Show in Dock",
+          isOn: Binding(
+            get: { showInDock },
+            set: { value in
+              showInDock = value
+              DockVisibility.apply(showsInDock: value)
+              NSApp.activate(ignoringOtherApps: true)
+            })
+        )
+        .toggleStyle(SkyCheckbox())
+        .help("Turn off to keep Lumado in the menu bar only. You can still open it from Spotlight or Applications.")
         Text(
-          "Lumado keeps editable originals and recognized text in your local library. Delete a version to remove its local files."
+          "Turn off Show in Dock to keep Lumado in the menu bar only. Lumado keeps editable originals and recognized text in your local library."
         ).font(.callout).foregroundStyle(Color.secondaryInk)
       }
       Section("Access on this Mac") {
@@ -233,7 +272,7 @@ struct PreferencesView: View {
         }
       }
     }.formStyle(SkyForm())
-      .frame(width: 510, height: 640).lumadoStage()
+      .frame(width: 510, height: 680).lumadoStage()
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
         access.refresh()
@@ -245,23 +284,39 @@ struct QuickLookCard: View {
   @ObservedObject var s: Studio
   var item: Capture
   let image: CGImage
+  var copied = false
   var close: () -> Void
+
+  /// Provide both a temporary PNG file URL (for chat/browser/Finder dropzones)
+  /// and raw PNG data (for image-only pasteboards/apps).
+  @MainActor static func dragProvider(
+    for item: Capture, image: CGImage, exportURL: () throws -> URL
+  ) -> NSItemProvider {
+    let provider: NSItemProvider
+    if let url = try? exportURL() {
+      provider = NSItemProvider(object: url as NSURL)
+    } else {
+      provider = NSItemProvider()
+    }
+    provider.suggestedName = item.title + ".png"
+    provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) {
+      completion in
+      do { completion(try Raster.encode(image), nil) } catch { completion(nil, error) }
+      return nil
+    }
+    return provider
+  }
+
   var body: some View {
     VStack(spacing: 6) {
       Group {
         Image(decorative: image, scale: 1).resizable().scaledToFit()
           .clipShape(RoundedRectangle(cornerRadius: 7)).captureEdge(radius: 8)
           .frame(width: 264, height: 132)
+          .help("Drag into a chat or app, or click to edit")
           .onTapGesture { open() }
           .onDrag {
-            let provider = NSItemProvider()
-            provider.suggestedName = item.title + ".png"
-            provider.registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) {
-              completion in
-              do { completion(try Raster.encode(image), nil) } catch { completion(nil, error) }
-              return nil
-            }
-            return provider
+            Self.dragProvider(for: item, image: image) { try s.exported(item) }
           }
       }
       HStack(spacing: 4) {
@@ -286,14 +341,21 @@ struct QuickLookCard: View {
         Glyph("xmark", "Dismiss") { close() }
       }
       HStack(spacing: 4) {
-        Text("Auto-copy & shortcuts in")
-          .foregroundStyle(Color.secondaryInk)
-        Button("Settings…") {
-          close()
-          s.onSettings()
+        if copied {
+          Image(systemName: "checkmark.circle.fill")
+            .foregroundStyle(Color.sapphire)
+          Text("Copied · drag preview into any chat")
+            .foregroundStyle(Color.secondaryInk)
+        } else {
+          Text("Drag to drop · auto-copy in")
+            .foregroundStyle(Color.secondaryInk)
+          Button("Settings…") {
+            close()
+            s.onSettings()
+          }
+          .buttonStyle(.link)
+          .foregroundStyle(Color.sapphire)
         }
-        .buttonStyle(.link)
-        .foregroundStyle(Color.sapphire)
         Spacer(minLength: 0)
       }
       .font(.system(size: 11))

@@ -122,7 +122,7 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertEqual(results, [unitSquare, CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5), nil])
   }
 
-  @MainActor func testAnnotateSkipsThePreviewAction() async throws {
+  @MainActor func testQuickLookDragProviderIncludesFileURLAndPNG() async throws {
     _ = NSApplication.shared
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let studio = try Studio(at: dir)
@@ -130,23 +130,30 @@ final class QuickCaptureTests: XCTestCase {
       for job in studio.indexingJobs.values { job.cancel() }
       try? FileManager.default.removeItem(at: dir)
     }
-    var opened = 0
-    var previewed = 0
-    studio.onOpen = { opened += 1 }
-    studio.onPreview = { _ in previewed += 1 }
     let image = Fixture.card(width: 200, height: 100)
-    let region = Region(display: 1, rect: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))
-    let capture = Screenshot(studio)
-    studio.tool = .crop
-    try capture.saveSelection(image, region: region, mode: .annotate)
-    XCTAssertEqual(studio.tool, .arrow)
-    XCTAssertEqual(studio.preview?.width, 100)
-    XCTAssertEqual(opened, 1)
-    XCTAssertEqual(previewed, 0)
-    try capture.saveSelection(image, region: region, mode: .screenshot)
-    XCTAssertEqual(opened, 1)
-    XCTAssertEqual(previewed, 1)
-    XCTAssertEqual(studio.items.count, 2)
+    studio.add(image, title: "Chat drop", showPreview: false)
+    let item = try XCTUnwrap(studio.current)
+    let provider = QuickLookCard.dragProvider(for: item, image: image) {
+      try studio.exported(item)
+    }
+    XCTAssertTrue(provider.hasItemConformingToTypeIdentifier("public.file-url"))
+    XCTAssertTrue(provider.hasItemConformingToTypeIdentifier("public.png"))
+    let loadedURL = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<URL, Error>) in
+      provider.loadItem(forTypeIdentifier: "public.file-url") { value, error in
+        if let error {
+          cont.resume(throwing: error)
+        } else if let data = value as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+          cont.resume(returning: url)
+        } else if let url = value as? URL {
+          cont.resume(returning: url)
+        } else {
+          cont.resume(throwing: Problem("Missing file URL"))
+        }
+      }
+    }
+    defer { try? FileManager.default.removeItem(at: loadedURL.deletingLastPathComponent()) }
+    XCTAssertTrue(FileManager.default.fileExists(atPath: loadedURL.path))
+    XCTAssertEqual(try Raster.load(loadedURL).width, 200)
   }
 
   @MainActor func testDockMenuAndLoginLaunch() async throws {
@@ -157,12 +164,12 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertEqual(
       commands.map(\.title),
       [
-        "Quick Capture", "Open Library", "Screenshot", "Screenshot in 5 Seconds", "Annotate", "Capture Window", "Full Screen",
+        "Quick Capture", "Open Library", "Screenshot", "Screenshot in 5 Seconds", "Capture Window", "Full Screen",
         "Scrolling Screenshot", "Record Video", "Record GIF",
       ])
     XCTAssertEqual(
       commands.compactMap { $0.representedObject as? QuickCapture.Action },
-      [.launcher, .library, .screenshot, .timedScreenshot, .annotate, .window, .display, .scroll, .video, .gif])
+      [.launcher, .library, .screenshot, .timedScreenshot, .window, .display, .scroll, .video, .gif])
     XCTAssertTrue(
       commands.allSatisfy {
         $0.target === delegate && $0.action == #selector(AppDelegate.dispatchQuickAction(_:))
@@ -258,5 +265,30 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertNil(shortcuts.label(for: 0))
     shortcuts.issues.insert(3)
     XCTAssertNil(shortcuts.label(for: 3))
+  }
+
+  @MainActor func testDockVisibilityDefaultsAndActivationPolicy() async throws {
+    let suite = "com.lumado.test.dock.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    XCTAssertTrue(DockVisibility.showsInDock(defaults: defaults))
+    XCTAssertEqual(DockVisibility.policy(showsInDock: true), .regular)
+    XCTAssertEqual(DockVisibility.policy(showsInDock: false), .accessory)
+
+    var applied = [NSApplication.ActivationPolicy]()
+    DockVisibility.apply(showsInDock: false, defaults: defaults) { policy in
+      applied.append(policy)
+      return true
+    }
+    XCTAssertFalse(DockVisibility.showsInDock(defaults: defaults))
+    XCTAssertEqual(applied, [.accessory])
+
+    DockVisibility.apply(showsInDock: true, defaults: defaults) { policy in
+      applied.append(policy)
+      return true
+    }
+    XCTAssertTrue(DockVisibility.showsInDock(defaults: defaults))
+    XCTAssertEqual(applied, [.accessory, .regular])
   }
 }

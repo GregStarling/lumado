@@ -39,7 +39,7 @@ extension Region {
     case full, window
   }
   enum SelectionMode {
-    case region, screenshot, annotate, scroll
+    case region, screenshot, scroll
 
     // These two Skydive windows are separately composited on the display.
     // showsCursor only controls the system cursor. Match the owner, layer
@@ -230,12 +230,7 @@ extension Region {
       }
       return
     }
-    let previous = s.selected
-    s.add(try region.crop(image), region: region, showPreview: mode != .annotate)
-    if mode == .annotate && s.selected != previous {
-      s.tool = .arrow
-      s.onOpen()
-    }
+    s.add(try region.crop(image), region: region, showPreview: true)
   }
   func show(
     _ frames: [(NSScreen, CGImage)], mode: SelectionMode = .region, scrollWindows: Set<Int> = []
@@ -252,7 +247,7 @@ extension Region {
       let selector = RegionPicker(
         frame: NSRect(origin: .zero, size: screen.frame.size), image: image)
       selector.scrollMode = mode == .scroll
-      selector.clickForDisplay = mode == .annotate || mode == .screenshot
+      selector.clickForDisplay = mode == .screenshot
       let id = screen.lumadoID
       selector.finish = { [weak self] rect in
         self?.dismiss()

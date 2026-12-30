@@ -83,7 +83,7 @@ import SwiftUI
       return
     }
     app.delegate = delegate
-    app.setActivationPolicy(.regular)
+    app.setActivationPolicy(DockVisibility.policy(showsInDock: DockVisibility.showsInDock()))
     withExtendedLifetime(delegate) { app.run() }
   }
 }
@@ -352,10 +352,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     default: hideLauncher()
     }
     switch action {
-    case .screenshot, .timedScreenshot, .annotate:
+    case .screenshot, .timedScreenshot:
       flyout?.orderOut(nil)
-      capturer.take(.area(nil, nil), mode: action == .annotate ? .annotate : .screenshot,
-                    delayed: action == .timedScreenshot)
+      capturer.take(.area(nil, nil), mode: .screenshot, delayed: action == .timedScreenshot)
     case .scroll:
       flyout?.orderOut(nil)
       capturer.take(.area(nil, nil), mode: .scroll)
@@ -604,7 +603,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     var entries: [(QuickCapture.Action, String)] = [
       (.launcher, "Quick Capture"), (.library, "Open Library"), (.screenshot, "Screenshot"),
       (.timedScreenshot, "Screenshot in 5 Seconds"),
-      (.annotate, "Annotate"), (.window, "Capture Window"), (.display, "Full Screen"),
+      (.window, "Capture Window"), (.display, "Full Screen"),
       (.scroll, "Scrolling Screenshot"),
       (.video, "Record Video"), (.gif, "Record GIF"),
     ]
@@ -695,10 +694,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   @objc func paste(_ sender: Any?) { studio.paste() }
   @objc func copy(_ sender: Any?) { studio.copyCurrent() }
   func preview(_ item: Capture) {
-    switch UserDefaults.standard.string(forKey: "afterCapture") {
+    let mode = UserDefaults.standard.string(forKey: "afterCapture")
+    var copiedAutomatically = false
+    switch mode {
     case "copy":
       studio.copy(item)
-      return
+      copiedAutomatically = true
     case "editor":
       open()
       return
@@ -709,7 +710,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
         ?? NSScreen.main
     else {
-      open()
+      if !copiedAutomatically { open() }
       return
     }
     let f = screen.visibleFrame
@@ -725,13 +726,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     p.appearance = NSAppearance(named: .aqua)
     p.contentView = NSHostingView(
       rootView: QuickLookCard(
-        s: studio, item: item, image: image, close: { [weak p] in p?.orderOut(nil) }))
+        s: studio, item: item, image: image, copied: copiedAutomatically,
+        close: { [weak p] in p?.orderOut(nil) }))
     p.orderFrontRegardless()
     flyout = p
+    let dwell = copiedAutomatically ? 3 : 7
     Task { [weak p] in
-      try? await Task.sleep(for: .seconds(7))
-      while let p, p.isVisible, p.frame.contains(NSEvent.mouseLocation) {
-        try? await Task.sleep(for: .seconds(1))
+      try? await Task.sleep(for: .seconds(dwell))
+      while let p, p.isVisible,
+        p.frame.contains(NSEvent.mouseLocation) || NSEvent.pressedMouseButtons != 0
+      {
+        try? await Task.sleep(for: .milliseconds(500))
       }
       p?.orderOut(nil)
     }

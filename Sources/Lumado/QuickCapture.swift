@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct QuickCapture: View {
   static let size = CGSize(width: 408, height: 510)
   enum Action: Equatable {
-    case screenshot, timedScreenshot, annotate, scroll, window, display, video, gif, stop
+    case screenshot, timedScreenshot, scroll, window, display, video, gif, stop
     case launcher, locate, library, settings, updates, setup, uploads, sharing, paste, importFile, quit
     case open(Capture)
     case save(Capture)
@@ -74,7 +74,6 @@ struct QuickCapture: View {
         tool(
           "Screenshot", "camera.viewfinder", .screenshot,
           primary: !recorder.showsSetup && !recording, hint: shortcutHelp("Capture region", 0))
-        tool("Annotate", "pencil.and.scribble", .annotate, hint: "Capture an area and open in editor")
         tool(
           "Record", "video.fill", .video,
           primary: recorder.showsSetup && !recorder.options.gif, hint: shortcutHelp("Record screen", 3))
