@@ -173,4 +173,47 @@ extension ScrollTests {
     XCTAssertEqual(reads, 3)
     XCTAssertEqual(results, [560])
   }
+
+  @MainActor func testSmoothDeltasLiveStripOverlayFrameAndCancelCallback() throws {
+    let deltas = ScrollTarget.smoothDeltas(total: 160, chunks: 6)
+    XCTAssertEqual(deltas.count, 6)
+    XCTAssertEqual(deltas.reduce(0, +), 160)
+    XCTAssertTrue(deltas.allSatisfy { $0 > 0 })
+    XCTAssertEqual(ScrollTarget.smoothDeltas(total: 3, chunks: 6), [1, 1, 1])
+    XCTAssertEqual(ScrollTarget.smoothDeltas(total: 0, chunks: 6), [])
+
+    let overlay = ScrollSession.overlayFrame(
+      selection: CGRect(x: 0.1, y: 0.2, width: 0.5, height: 0.4),
+      screen: CGRect(x: 100, y: 50, width: 1000, height: 800), outset: 6)
+    XCTAssertEqual(overlay, CGRect(x: 194, y: 204, width: 512, height: 332))
+
+    let source = page()
+    var cancellations = 0
+    let session = try ScrollSession(first: frame(source, 0)) { _ in }
+    session.configure(
+      ScrollDriver(
+        allowed: { true }, onTarget: { true },
+        advance: { true },
+        cancel: { cancellations += 1 }))
+    XCTAssertEqual(session.sectionCount, 1)
+    let beforePulse = session.scrollPulse
+    XCTAssertTrue(session.accept(frame(source, 160)))
+    XCTAssertTrue(session.accept(frame(source, 320)))
+    XCTAssertEqual(session.sectionCount, 3)
+    XCTAssertGreaterThan(session.scrollPulse, beforePulse)
+    // Live strip crops the bottom window rather than scaling the entire tall height.
+    XCTAssertEqual(session.liveStrip.width, source.width)
+    XCTAssertLessThan(session.liveStrip.height, session.preview.height)
+    let expectedBottom = try XCTUnwrap(
+      session.preview.cropping(
+        to: CGRect(
+          x: 0, y: session.preview.height - session.liveStrip.height,
+          width: session.liveStrip.width, height: session.liveStrip.height)))
+    XCTAssertEqual(try Raster.encode(session.liveStrip), try Raster.encode(expectedBottom))
+
+    session.toggleAutomatic()
+    XCTAssertEqual(cancellations, 1)
+    session.finish(false)
+    XCTAssertEqual(cancellations, 2)
+  }
 }

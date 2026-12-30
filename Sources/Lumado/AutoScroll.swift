@@ -15,13 +15,25 @@ struct ScrollTarget {
     step = max(1, Int32((selection.height * screen.height * 0.4).rounded()))
   }
 
-  func wheel() -> CGEvent? {
+  func wheel(delta: Int32) -> CGEvent? {
     let event = CGEvent(
-      scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -step, wheel2: 0,
+      scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -delta, wheel2: 0,
       wheel3: 0)
     event?.location = location
     event?.flags = []
     return event
+  }
+
+  func wheel() -> CGEvent? { wheel(delta: step) }
+
+  /// Split one scroll step into short ticks that sum to the exact same distance
+  /// so the page visibly glides down instead of jumping in one frame.
+  static func smoothDeltas(total: Int32, chunks: Int = 6) -> [Int32] {
+    guard total > 0 else { return [] }
+    let count = max(1, min(chunks, Int(total)))
+    let base = total / Int32(count)
+    let remainder = Int(total % Int32(count))
+    return (0..<count).map { index in base + (index < remainder ? 1 : 0) }
   }
 }
 
@@ -38,6 +50,15 @@ struct ScrollTarget {
   let onTarget: () -> Bool
   var inputBusy: () -> Bool = { false }
   let advance: () -> Bool
+  var cancel: () -> Void = {}
+
+  @MainActor private final class GlideState {
+    var task: Task<Void, Never>?
+    func stop() {
+      task?.cancel()
+      task = nil
+    }
+  }
 
   static func live(screen: NSScreen, region: Region, windows: Set<Int>) -> Self? {
     let bounds = CGDisplayBounds(region.display)
@@ -45,19 +66,37 @@ struct ScrollTarget {
     func windowAtCenter() -> Int {
       NSWindow.windowNumber(at: target.center, belowWindowWithWindowNumber: 0)
     }
+    func isBusy() -> Bool {
+      NSEvent.pressedMouseButtons != 0
+        || !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty
+    }
     let window = windowAtCenter()
     guard windows.contains(window) else { return nil }
+    let glide = GlideState()
     return Self(
       onTarget: { CGDisplayBounds(region.display) == bounds && windowAtCenter() == window },
-      inputBusy: {
-        NSEvent.pressedMouseButtons != 0
-          || !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty
-      },
+      inputBusy: isBusy,
       advance: {
-        guard let event = target.wheel() else { return false }
+        glide.stop()
+        let deltas = ScrollTarget.smoothDeltas(total: target.step, chunks: 6)
+        guard let first = deltas.first, let event = target.wheel(delta: first) else { return false }
         event.post(tap: .cgSessionEventTap)
+        let rest = Array(deltas.dropFirst())
+        if !rest.isEmpty {
+          glide.task = Task { @MainActor in
+            for delta in rest {
+              try? await Task.sleep(for: .milliseconds(16))
+              guard !Task.isCancelled, CGDisplayBounds(region.display) == bounds,
+                windowAtCenter() == window, !isBusy()
+              else { break }
+              target.wheel(delta: delta)?.post(tap: .cgSessionEventTap)
+            }
+            glide.task = nil
+          }
+        }
         return true
-      })
+      },
+      cancel: { glide.stop() })
   }
 }
 

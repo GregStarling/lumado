@@ -178,4 +178,85 @@ final class QuickCaptureTests: XCTestCase {
       NSAppleEventDescriptor(enumCode: keyAELaunchedAsLogInItem), forKeyword: keyAEPropData)
     XCTAssertTrue(AppDelegate.isLoginLaunch(event))
   }
+
+  @MainActor func testDeleteConfirmationSuppressionAndQuickCaptureDelete() async throws {
+    _ = NSApplication.shared
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let suite = "com.lumado.test.delete.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: root)
+    }
+    let delegate = AppDelegate()
+    try delegate.bootstrap(at: root, isolated: true)
+    defer { delegate.studio.indexingJobs.values.forEach { $0.cancel() } }
+    delegate.studio.add(Fixture.card(width: 160, height: 120), title: "First", showPreview: false)
+    delegate.studio.add(Fixture.card(width: 160, height: 120), title: "Second", showPreview: false)
+    XCTAssertEqual(delegate.studio.items.count, 2)
+    let newest = try XCTUnwrap(delegate.studio.items.first)
+    let older = try XCTUnwrap(delegate.studio.items.last)
+
+    XCTAssertTrue(DeleteConfirmation.shouldPrompt(defaults: defaults))
+    let alert = DeleteConfirmation.makeAlert(for: older)
+    XCTAssertTrue(alert.showsSuppressionButton)
+    XCTAssertEqual(alert.suppressionButton?.title, "Don’t ask me again")
+
+    // Cancelling with the checkbox checked must not delete or suppress future prompts.
+    var deleted = 0
+    DeleteConfirmation.resolve(
+      response: .alertFirstButtonReturn, suppress: true, defaults: defaults
+    ) { deleted += 1 }
+    XCTAssertEqual(deleted, 0)
+    XCTAssertTrue(DeleteConfirmation.shouldPrompt(defaults: defaults))
+
+    // Confirming with suppression checked deletes and skips subsequent prompts.
+    DeleteConfirmation.resolve(
+      response: .alertSecondButtonReturn, suppress: true, defaults: defaults
+    ) { deleted += 1 }
+    XCTAssertEqual(deleted, 1)
+    XCTAssertFalse(DeleteConfirmation.shouldPrompt(defaults: defaults))
+
+    // Deleting a non-selected item via Quick Capture deletes immediately without changing selection.
+    delegate.confirmQuickDelete(older, defaults: defaults)
+    XCTAssertEqual(delegate.studio.items.map(\.id), [newest.id])
+    XCTAssertEqual(delegate.studio.selected, newest.id)
+
+    // Deleting the selected item clears it cleanly.
+    delegate.confirmQuickDelete(newest, defaults: defaults)
+    XCTAssertTrue(delegate.studio.items.isEmpty)
+    XCTAssertNil(delegate.studio.selected)
+
+    // Re-enabling confirmation in Settings restores the prompt.
+    DeleteConfirmation.setPrompt(true, defaults: defaults)
+    XCTAssertTrue(DeleteConfirmation.shouldPrompt(defaults: defaults))
+  }
+
+  @MainActor func testQuickPopoverSizingAndPreferredEdge() async throws {
+    _ = NSApplication.shared
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let delegate = AppDelegate()
+    try delegate.bootstrap(at: root, isolated: true)
+    delegate.configureQuickPopover()
+    XCTAssertEqual(delegate.quickPopover.contentSize, QuickCapture.size)
+    let controller = try XCTUnwrap(delegate.quickPopover.contentViewController)
+    XCTAssertEqual(controller.preferredContentSize, QuickCapture.size)
+    XCTAssertEqual(controller.view.frame.size, QuickCapture.size)
+    XCTAssertEqual(AppDelegate.popoverPreferredEdge(isFlipped: true), .maxY)
+    XCTAssertEqual(AppDelegate.popoverPreferredEdge(isFlipped: false), .minY)
+  }
+
+  @MainActor func testShortcutLabelReflectsChoicesAndIssues() async throws {
+    let suite = "com.lumado.test.shortcuts.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let shortcuts = Shortcuts(defaults: defaults, bindings: [])
+    XCTAssertEqual(shortcuts.label(for: 0), "⌥⇧⌘1")
+    XCTAssertEqual(shortcuts.label(for: 3), "⌥⇧⌘R")
+    shortcuts.choices[0] = ""
+    XCTAssertNil(shortcuts.label(for: 0))
+    shortcuts.issues.insert(3)
+    XCTAssertNil(shortcuts.label(for: 3))
+  }
 }

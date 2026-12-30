@@ -246,13 +246,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     return true
   }
   private func quickView() -> QuickCapture {
-    QuickCapture(studio: studio, recorder: recorder, access: access) { [weak self] action in
+    QuickCapture(
+      studio: studio, recorder: recorder, access: access, shortcuts: shortcuts
+    ) { [weak self] action in
       self?.performQuickAction(action)
     }
   }
   func makeLauncher() -> NSWindow {
     let result = NSWindow(
-      contentRect: CGRect(x: 0, y: 0, width: 408, height: 510),
+      contentRect: CGRect(origin: .zero, size: QuickCapture.size),
       styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
     result.title = "Lumado Quick Capture"
     result.appearance = NSAppearance(named: .aqua)
@@ -289,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   func popoverDidClose(_ notification: Notification) {
     if recorder.showsSetup && launcher?.isVisible != true { recorder.close() }
+    if !quickPopover.isShown { quickPopover.contentViewController = nil }
   }
   @objc func showQuickPopover(_ sender: NSStatusBarButton) {
     if quickPopover.isShown {
@@ -316,19 +319,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     presentQuickPopover(button)
   }
+  static func popoverPreferredEdge(isFlipped: Bool) -> NSRectEdge {
+    isFlipped ? .maxY : .minY
+  }
+  func configureQuickPopover() {
+    let controller = NSHostingController(rootView: quickView())
+    controller.sizingOptions = .preferredContentSize
+    controller.preferredContentSize = QuickCapture.size
+    controller.safeAreaRegions = []
+    controller.view.frame = CGRect(origin: .zero, size: QuickCapture.size)
+    controller.view.layoutSubtreeIfNeeded()
+    quickPopover.delegate = self
+    quickPopover.behavior = .transient
+    quickPopover.animates = false
+    quickPopover.contentSize = QuickCapture.size
+    quickPopover.contentViewController = controller
+  }
   private func presentQuickPopover(_ sender: NSStatusBarButton) {
     capturer.countdown.cancel()
     launcher?.orderOut(nil)
     access.refresh()
-    quickPopover.delegate = self
-    quickPopover.behavior = .transient
-    quickPopover.animates = false
-    quickPopover.contentViewController = NSHostingController(rootView: quickView())
-    quickPopover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+    configureQuickPopover()
+    quickPopover.show(
+      relativeTo: sender.bounds, of: sender,
+      preferredEdge: Self.popoverPreferredEdge(isFlipped: sender.isFlipped))
+    quickPopover.contentViewController?.view.window?.makeKey()
     if !quickPopover.isShown { showLauncher() }
   }
   func performQuickAction(_ action: QuickCapture.Action) {
-    if action != .video && action != .gif && action != .updates { hideLauncher() }
+    switch action {
+    case .video, .gif, .updates, .delete: break
+    default: hideLauncher()
+    }
     switch action {
     case .screenshot, .timedScreenshot, .annotate:
       flyout?.orderOut(nil)
@@ -364,6 +386,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     case .share(let item): studio.presentDelivery(item)
     case .recapture(let item):
       if let region = item.region { shoot(.area(region, item)) }
+    case .delete(let item):
+      confirmQuickDelete(item)
+    }
+  }
+  func confirmQuickDelete(_ item: Capture, defaults: UserDefaults = .standard) {
+    let host = launcher?.isVisible == true ? launcher : nil
+    DeleteConfirmation.request(for: item, in: host, defaults: defaults) { [weak self] in
+      self?.studio.remove(item)
     }
   }
   func open() {
@@ -684,7 +714,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     let f = screen.visibleFrame
     let p = NSPanel(
-      contentRect: NSRect(x: f.maxX - 308, y: f.minY + 20, width: 288, height: 192),
+      contentRect: NSRect(x: f.maxX - 308, y: f.minY + 20, width: 288, height: 212),
       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     p.level = .floating
     p.hidesOnDeactivate = false

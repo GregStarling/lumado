@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 /// Shared by the Dock window and the menu bar popover.
 struct QuickCapture: View {
+  static let size = CGSize(width: 408, height: 510)
   enum Action: Equatable {
     case screenshot, timedScreenshot, annotate, scroll, window, display, video, gif, stop
     case launcher, locate, library, settings, updates, setup, uploads, sharing, paste, importFile, quit
@@ -11,10 +12,12 @@ struct QuickCapture: View {
     case save(Capture)
     case share(Capture)
     case recapture(Capture)
+    case delete(Capture)
   }
   @ObservedObject var studio: Studio
   @ObservedObject var recorder: RecordingController
   @ObservedObject var access: MacAccess
+  var shortcuts: Shortcuts? = nil
   let perform: (Action) -> Void
   @FocusState private var searching: Bool
   @State var query = ""
@@ -52,7 +55,7 @@ struct QuickCapture: View {
         }
         Spacer()
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
-        Glyph("gearshape", "Settings") { perform(.settings) }
+        Glyph("gearshape", "Settings — shortcuts & auto-copy (⌘,)") { perform(.settings) }
         Menu {
           Button("Find Lumado in Menu Bar") { perform(.locate) }
           Button("Paste image or file") { perform(.paste) }
@@ -68,11 +71,16 @@ struct QuickCapture: View {
       }.padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 9)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: recorder.showsSetup)
       HStack(spacing: 3) {
-        tool("Screenshot", "camera.viewfinder", .screenshot, primary: !recorder.showsSetup && !recording)
-        tool("Annotate", "pencil.and.scribble", .annotate)
-        tool("Record", "video.fill", .video, primary: recorder.showsSetup && !recorder.options.gif)
         tool(
-          "GIF", "rectangle.stack.fill", .gif, primary: recorder.showsSetup && recorder.options.gif)
+          "Screenshot", "camera.viewfinder", .screenshot,
+          primary: !recorder.showsSetup && !recording, hint: shortcutHelp("Capture region", 0))
+        tool("Annotate", "pencil.and.scribble", .annotate, hint: "Capture an area and open in editor")
+        tool(
+          "Record", "video.fill", .video,
+          primary: recorder.showsSetup && !recorder.options.gif, hint: shortcutHelp("Record screen", 3))
+        tool(
+          "GIF", "rectangle.stack.fill", .gif, primary: recorder.showsSetup && recorder.options.gif,
+          hint: "Record an animated GIF")
       }.padding(5).actionDeck().padding(.horizontal, 14)
       ZStack {
         if recorder.showsSetup {
@@ -81,21 +89,20 @@ struct QuickCapture: View {
           home.transition(.opacity)
         }
       }.animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: recorder.showsSetup)
-    }.frame(width: 408, height: 510)
+    }.frame(width: Self.size.width, height: Self.size.height)
       .lumadoStage()
   }
   private var home: some View {
     let recent = matchingCaptures
     return VStack(spacing: 0) {
       HStack(spacing: 6) {
-        shortcut("Window", "macwindow", .window)
+        shortcut("Window", "macwindow", .window, hint: shortcutHelp("Capture window", 1))
         Spacer(minLength: 0)
-        shortcut("Full Screen", "display", .display)
+        shortcut("Full Screen", "display", .display, hint: shortcutHelp("Capture display", 2))
         Spacer(minLength: 0)
-        shortcut("Scroll", "arrow.up.and.down", .scroll)
+        shortcut("Scroll", "arrow.up.and.down", .scroll, hint: "Capture a scrolling area")
         Spacer(minLength: 0)
-        shortcut("5s Timer", "timer", .timedScreenshot)
-          .help("Take a screenshot after a five-second countdown")
+        shortcut("5s Timer", "timer", .timedScreenshot, hint: "Take a screenshot after a five-second countdown")
           .accessibilityLabel("Screenshot in 5 seconds")
       }.padding(.horizontal, 19).frame(height: 40)
       if recording {
@@ -138,7 +145,7 @@ struct QuickCapture: View {
             }.buttonStyle(.plain).foregroundStyle(Color.sapphire).frame(minHeight: 24).padding(.trailing, 8)
           }
           Button("Open library") { perform(.library) }.buttonStyle(.plain).foregroundStyle(Color.sapphire)
-            .frame(minHeight: 24)
+            .frame(minHeight: 24).help(shortcutHelp("Open library", 4))
         }.frame(height: 26).padding(.horizontal, 18).padding(.top, recording ? 4 : 7).padding(.bottom, 3)
       }
       if recent.isEmpty {
@@ -154,10 +161,15 @@ struct QuickCapture: View {
             Text(captureHint).foregroundStyle(Color.secondaryInk)
               .contentTransition(.opacity)
               .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: captureHint)
-            Button("Try a sample") {
-              studio.addSample()
-              perform(.library)
-            }.buttonStyle(.plain).foregroundStyle(Color.sapphire).frame(minHeight: 24)
+            HStack(spacing: 14) {
+              Button("Try a sample") {
+                studio.addSample()
+                perform(.library)
+              }.buttonStyle(.plain).foregroundStyle(Color.sapphire).frame(minHeight: 24)
+              Button("Shortcuts & auto-copy…") {
+                perform(.settings)
+              }.buttonStyle(.plain).foregroundStyle(Color.secondaryInk).frame(minHeight: 24)
+            }
           }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
@@ -224,9 +236,13 @@ struct QuickCapture: View {
       return true
     }
   }
-  private func tool(_ name: String, _ symbol: String, _ action: Action, primary: Bool = false)
-    -> some View
-  {
+  private func shortcutHelp(_ title: String, _ index: Int) -> String {
+    guard let key = shortcuts?.label(for: index) else { return title }
+    return "\(title) (\(key))"
+  }
+  private func tool(
+    _ name: String, _ symbol: String, _ action: Action, primary: Bool = false, hint: String? = nil
+  ) -> some View {
     Button {
       perform(action)
     } label: {
@@ -244,16 +260,19 @@ struct QuickCapture: View {
       QuickToolStyle(
         primary: primary && !recorder.showsSetup, selected: primary && recorder.showsSetup)
     ).accessibilityLabel(name)
+      .help(hint ?? name)
       .accessibilityAddTraits(recorder.showsSetup && primary ? .isSelected : [])
   }
-  private func shortcut(_ name: String, _ symbol: String, _ action: Action) -> some View {
+  private func shortcut(
+    _ name: String, _ symbol: String, _ action: Action, hint: String? = nil
+  ) -> some View {
     Button {
       perform(action)
     } label: {
       Label(name, systemImage: symbol).font(.system(size: 12, weight: .medium))
         .foregroundStyle(Color.secondaryInk)
         .frame(minHeight: 28).contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityLabel(name)
+    }.buttonStyle(.plain).accessibilityLabel(name).help(hint ?? name)
   }
 }
 
@@ -330,6 +349,8 @@ private struct RecentRow: View {
           Button("Share…") { perform(.share(item)) }
           if item.region != nil { Button("Recapture region") { perform(.recapture(item)) } }
           if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
+          Divider()
+          Button("Delete this version…", role: .destructive) { perform(.delete(item)) }
         } label: {
           Image(systemName: "ellipsis").frame(width: 24, height: 28)
         }.tint(Color.secondaryInk).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
@@ -342,5 +363,15 @@ private struct RecentRow: View {
       )
       .onHover { hovering = $0 }
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+      .contextMenu {
+        Button(item.image ? "Edit" : "Open") { perform(.open(item)) }
+        Button(item.image ? "Copy image" : "Copy file") { studio.copy(item) }
+        Button("Save as…") { perform(.save(item)) }
+        Button("Share…") { perform(.share(item)) }
+        if item.region != nil { Button("Recapture region") { perform(.recapture(item)) } }
+        if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
+        Divider()
+        Button("Delete this version…", role: .destructive) { perform(.delete(item)) }
+      }
   }
 }

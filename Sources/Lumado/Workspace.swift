@@ -138,18 +138,8 @@ struct Workspace: View {
     .background(Button("") { search = true }.keyboardShortcut("f").hidden())
   }
   private func confirmDeletion(_ item: Capture) {
-    guard let window else { return }
-    let alert = NSAlert()
-    let title = item.title.split(whereSeparator: \.isNewline).joined(separator: " ")
-    let label = title.count > 128 ? "\(title.prefix(84))…\(title.suffix(40))" : title
-    alert.messageText = "Delete version \(item.version) from this Mac?"
-    alert.informativeText =
-      "“\(label)”\n\nThis removes the editable original and local edits. Shared files and queued uploads stay as they are."
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Delete").hasDestructiveAction = true
-    alert.styleForLumado()
-    alert.beginSheetModal(for: window) { response in
-      if response == .alertSecondButtonReturn, s.selected == item.id { s.remove() }
+    DeleteConfirmation.request(for: item, in: window) {
+      s.remove(item)
     }
   }
 
@@ -270,7 +260,6 @@ struct Workspace: View {
         search = false
       },
       onDelete: {
-        s.select(item)
         confirmDeletion(item)
       })
   }

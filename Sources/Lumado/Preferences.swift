@@ -69,7 +69,73 @@ import SwiftUI
     }
     defaults.set(choices, forKey: "shortcuts")
   }
+  func label(for index: Int) -> String? {
+    guard choices.indices.contains(index), !choices[index].isEmpty, !issues.contains(index) else {
+      return nil
+    }
+    return "⌥⇧⌘" + choices[index]
+  }
 }
+@MainActor enum DeleteConfirmation {
+  static let key = "confirmBeforeDeleting"
+
+  static func shouldPrompt(defaults: UserDefaults = .standard) -> Bool {
+    defaults.object(forKey: key) as? Bool ?? true
+  }
+
+  static func setPrompt(_ value: Bool, defaults: UserDefaults = .standard) {
+    defaults.set(value, forKey: key)
+  }
+
+  static func makeAlert(for item: Capture) -> NSAlert {
+    let alert = NSAlert()
+    let title = item.title.split(whereSeparator: \.isNewline).joined(separator: " ")
+    let label = title.count > 128 ? "\(title.prefix(84))…\(title.suffix(40))" : title
+    alert.messageText = "Delete version \(item.version) from this Mac?"
+    alert.informativeText =
+      "“\(label)”\n\nThis removes the editable original and local edits. Shared files and queued uploads stay as they are."
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+    alert.showsSuppressionButton = true
+    alert.suppressionButton?.title = "Don’t ask me again"
+    alert.styleForLumado()
+    return alert
+  }
+
+  static func resolve(
+    response: NSApplication.ModalResponse, suppress: Bool,
+    defaults: UserDefaults = .standard, onDelete: () -> Void
+  ) {
+    guard response == .alertSecondButtonReturn else { return }
+    if suppress { setPrompt(false, defaults: defaults) }
+    onDelete()
+  }
+
+  static func request(
+    for item: Capture, in window: NSWindow?, defaults: UserDefaults = .standard,
+    onDelete: @escaping () -> Void
+  ) {
+    guard shouldPrompt(defaults: defaults) else {
+      onDelete()
+      return
+    }
+    let alert = makeAlert(for: item)
+    if let window, window.isVisible {
+      alert.beginSheetModal(for: window) { response in
+        resolve(
+          response: response, suppress: alert.suppressionButton?.state == .on,
+          defaults: defaults, onDelete: onDelete)
+      }
+    } else {
+      NSApp.activate(ignoringOtherApps: true)
+      let response = alert.runLumadoModal()
+      resolve(
+        response: response, suppress: alert.suppressionButton?.state == .on,
+        defaults: defaults, onDelete: onDelete)
+    }
+  }
+}
+
 struct PreferencesView: View {
   @ObservedObject var shortcuts: Shortcuts
   let sharing: () -> Void
@@ -79,6 +145,7 @@ struct PreferencesView: View {
   @ObservedObject var access: MacAccess
   let setup: () -> Void
   @AppStorage("afterCapture") var after = "preview"
+  @AppStorage(DeleteConfirmation.key) var confirmBeforeDeleting = true
   var body: some View {
     Form {
       Section("Capture") {
@@ -110,6 +177,8 @@ struct PreferencesView: View {
           Button("Approve Lumado in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
         }
         if !issue.isEmpty { Text(issue).foregroundStyle(Color.reviewInk) }
+        Toggle("Confirm before deleting versions", isOn: $confirmBeforeDeleting)
+          .toggleStyle(SkyCheckbox())
         Text(
           "Lumado keeps editable originals and recognized text in your local library. Delete a version to remove its local files."
         ).font(.callout).foregroundStyle(Color.secondaryInk)
@@ -216,6 +285,19 @@ struct QuickLookCard: View {
         Spacer()
         Glyph("xmark", "Dismiss") { close() }
       }
+      HStack(spacing: 4) {
+        Text("Auto-copy & shortcuts in")
+          .foregroundStyle(Color.secondaryInk)
+        Button("Settings…") {
+          close()
+          s.onSettings()
+        }
+        .buttonStyle(.link)
+        .foregroundStyle(Color.sapphire)
+        Spacer(minLength: 0)
+      }
+      .font(.system(size: 11))
+      .padding(.top, 1)
     }.padding(11).frame(width: 288).lumadoStage()
       .clipShape(RoundedRectangle(cornerRadius: 19))
   }

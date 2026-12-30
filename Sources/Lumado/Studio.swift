@@ -298,22 +298,29 @@ private actor TextIndexer {
   }
   func remove() {
     guard let item = current else { return }
+    remove(item)
+  }
+  func remove(_ snapshot: Capture) {
+    guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
     do {
       dismissPreview()
       try library.remove(item)
       indexingJobs[item.id]?.cancel()
       indexingJobs[item.id] = nil
       indexing = !indexingJobs.isEmpty
-      outgoing = nil
-      reviewing = false
+      let wasSelected = selected == item.id
       scans[item.id] = nil
       items.removeAll { $0.id == item.id }
-      selected = nil
-      base = nil
-      preview = nil
-      undoList = []
-      redoList = []
-      if let first = items.first { select(first) }
+      if wasSelected {
+        outgoing = nil
+        reviewing = false
+        selected = nil
+        base = nil
+        preview = nil
+        undoList = []
+        redoList = []
+        if let first = items.first { select(first) }
+      }
     } catch { failure = error.localizedDescription }
   }
   func exported(_ item: Capture) throws -> URL {

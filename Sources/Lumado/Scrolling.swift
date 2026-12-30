@@ -191,6 +191,7 @@ struct ScrollJoin {
   private var join: ScrollJoin
   private var task: Task<Void, Never>?
   private var panel: NSPanel?
+  private var regionOverlay: NSPanel?
   private var escape: ScrollEscape?
   private var driver: ScrollDriver?
   private var waitingForMotion = false
@@ -203,18 +204,56 @@ struct ScrollJoin {
   @Published var status = "Scroll down slowly, half a page at a time."
   @Published var height: Int
   @Published var preview: CGImage
+  @Published private(set) var liveStrip: CGImage
+  @Published private(set) var sectionCount = 1
+  @Published private(set) var scrollPulse = 0
   @Published var warning = false
   private let complete: (CGImage?) -> Void
+
+  static func previewStrip(from image: CGImage, aspectRatio: CGFloat = 84.0 / 96.0) -> CGImage {
+    let targetHeight = max(1, Int((CGFloat(image.width) / aspectRatio).rounded()))
+    guard image.height > targetHeight else { return image }
+    let crop = CGRect(
+      x: 0, y: image.height - targetHeight, width: image.width, height: targetHeight)
+    return image.cropping(to: crop) ?? image
+  }
+
+  static func overlayFrame(selection: CGRect, screen: CGRect, outset: CGFloat = 6) -> CGRect {
+    CGRect(
+      x: screen.minX + selection.minX * screen.width,
+      y: screen.minY + selection.minY * screen.height,
+      width: selection.width * screen.width,
+      height: selection.height * screen.height
+    ).insetBy(dx: -outset, dy: -outset)
+  }
+
   init(first: CGImage, complete: @escaping (CGImage?) -> Void) throws {
     join = try ScrollJoin(first)
     height = first.height
     preview = first
+    liveStrip = Self.previewStrip(from: first)
     self.complete = complete
   }
   func show(
     on screen: NSScreen, region: Region, driver: ScrollDriver?,
     read: @escaping () async throws -> CGImage
   ) {
+    let frameRect = Self.overlayFrame(selection: region.rect, screen: screen.frame)
+    let framePanel = NSPanel(
+      contentRect: frameRect, styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    framePanel.isOpaque = false
+    framePanel.backgroundColor = .clear
+    framePanel.hasShadow = false
+    framePanel.ignoresMouseEvents = true
+    framePanel.hidesOnDeactivate = false
+    framePanel.isReleasedWhenClosed = false
+    framePanel.level = .floating
+    framePanel.collectionBehavior = [.fullScreenAuxiliary]
+    framePanel.contentView = NSHostingView(rootView: ScrollRegionFrame(session: self, outset: 6))
+    regionOverlay = framePanel
+    framePanel.orderFrontRegardless()
+
     let p = NSPanel(
       contentRect: .zero, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
       backing: .buffered, defer: false)
@@ -238,7 +277,10 @@ struct ScrollJoin {
     if let driver { configure(driver) }
     start(read)
   }
-  func bringForward() { panel?.orderFrontRegardless() }
+  func bringForward() {
+    regionOverlay?.orderFrontRegardless()
+    panel?.orderFrontRegardless()
+  }
 
   func configure(_ driver: ScrollDriver) {
     self.driver = driver
@@ -253,6 +295,7 @@ struct ScrollJoin {
     guard canAutoScroll, let driver else { return }
     if automatic {
       automatic = false
+      driver.cancel()
       status = "Paused. Scroll by hand or resume auto-scroll."
     } else if driver.allowed() {
       beginAutomatic()
@@ -276,6 +319,7 @@ struct ScrollJoin {
     guard automatic, let driver else { return }
     guard driver.allowed(), driver.onTarget() else {
       automatic = false
+      driver.cancel()
       status = "Auto-scroll paused. Check the window or scroll by hand."
       return
     }
@@ -298,7 +342,9 @@ struct ScrollJoin {
     guard !driver.inputBusy() else { return }
     stationaryReads = 0
     waitingForMotion = driver.advance()
-    if !waitingForMotion {
+    if waitingForMotion {
+      scrollPulse += 1
+    } else {
       automatic = false
       status = "Auto-scroll unavailable. Scroll by hand."
     }
@@ -309,6 +355,7 @@ struct ScrollJoin {
   func requestFinish() {
     guard active, !finishing else { return }
     automatic = false
+    driver?.cancel()
     if warning || task == nil {
       finish(true)
       return
@@ -342,6 +389,7 @@ struct ScrollJoin {
           // capture while still active must offer the same recovery as any error.
           guard let self, active else { return }
           self.automatic = false
+          self.driver?.cancel()
           self.finishing = false
           self.warning = true
           self.status = "Capture stopped. Done keeps the last match."
@@ -358,6 +406,9 @@ struct ScrollJoin {
       case .appended:
         height = join.output.height
         preview = join.output
+        liveStrip = Self.previewStrip(from: join.output)
+        sectionCount = join.count
+        scrollPulse += 1
         status =
           automatic
           ? "Auto-scrolling… \(join.count) sections joined."
@@ -370,10 +421,12 @@ struct ScrollJoin {
         }
       case .unmatched:
         automatic = false
+        driver?.cancel()
         status = "Scroll back up to match. Done keeps the last match."
         warning = true
       case .full:
         automatic = false
+        driver?.cancel()
         status = "Size limit reached. Done keeps the last match."
         warning = true
         return false
@@ -382,6 +435,7 @@ struct ScrollJoin {
       return active
     } catch {
       automatic = false
+      driver?.cancel()
       status = error.localizedDescription
       warning = true
       return false
@@ -391,9 +445,13 @@ struct ScrollJoin {
     guard active else { return }
     active = false
     automatic = false
+    driver?.cancel()
     escape = nil
     task?.cancel()
     task = nil
+    regionOverlay?.orderOut(nil)
+    regionOverlay?.contentView = nil
+    regionOverlay = nil
     panel?.orderOut(nil)
     panel?.contentView = nil
     panel = nil
@@ -401,23 +459,132 @@ struct ScrollJoin {
   }
 }
 
+struct ScrollRegionFrame: View {
+  @ObservedObject var session: ScrollSession
+  let outset: CGFloat
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var pulseActive = false
+
+  private var accent: Color { session.warning ? Color.reviewInk : Color.sapphire }
+
+  var body: some View {
+    ZStack {
+      // Outer crisp capture boundary positioned around the captured pixels.
+      RoundedRectangle(cornerRadius: 4, style: .continuous)
+        .strokeBorder(.white.opacity(0.92), lineWidth: 1)
+        .padding(outset - 1)
+      RoundedRectangle(cornerRadius: 5, style: .continuous)
+        .strokeBorder(accent, lineWidth: pulseActive ? 3 : 2)
+        .padding(outset - 3)
+        .shadow(color: accent.opacity(pulseActive ? 0.55 : 0.25), radius: pulseActive ? 5 : 2)
+
+      // Bottom directional scroll indicator so active downward scrolling is unmistakable.
+      VStack {
+        Spacer()
+        if session.automatic && !session.warning {
+          HStack(spacing: 4) {
+            Image(systemName: "arrow.down")
+              .font(.system(size: 10, weight: .bold))
+              .offset(y: pulseActive && !reduceMotion ? 2 : -1)
+            Text("Scrolling • \(session.sectionCount)")
+              .font(.system(size: 10.5, weight: .semibold))
+              .monospacedDigit()
+          }
+          .foregroundStyle(.white)
+          .padding(.horizontal, 8)
+          .padding(.vertical, 3)
+          .background(Color.sapphire.opacity(0.92), in: Capsule())
+          .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
+          .padding(.bottom, outset + 6)
+        }
+      }
+    }
+    .allowsHitTesting(false)
+    .onChange(of: session.scrollPulse) { _, _ in
+      guard !reduceMotion else { return }
+      withAnimation(.easeOut(duration: 0.14)) { pulseActive = true }
+      Task { @MainActor in
+        try? await Task.sleep(for: .milliseconds(160))
+        withAnimation(.easeInOut(duration: 0.22)) { pulseActive = false }
+      }
+    }
+  }
+}
+
 struct ScrollBar: View {
   @ObservedObject var session: ScrollSession
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var badgePulse = false
+
+  private var stateLabel: String {
+    if session.warning { return "Needs alignment" }
+    if session.finishing { return "Finishing" }
+    return session.automatic ? "Scrolling" : "Manual"
+  }
+
+  private var stateColor: Color {
+    if session.warning { return Color.reviewInk }
+    return session.automatic ? Color.sapphire : Color.secondaryInk
+  }
+
   var body: some View {
     HStack(spacing: 12) {
-      Image(decorative: session.preview, scale: 1).resizable().scaledToFit().captureEdge().frame(
-        width: 50, height: 82)
+      ZStack(alignment: .bottomTrailing) {
+        Image(decorative: session.liveStrip, scale: 1)
+          .resizable()
+          .scaledToFit()
+          .frame(width: 84, height: 96, alignment: .bottom)
+          .background(.white.opacity(0.9))
+          .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+          .captureEdge(radius: 7)
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: session.height)
+        Text("\(session.sectionCount)×")
+          .font(.system(size: 10, weight: .bold))
+          .monospacedDigit()
+          .foregroundStyle(.white)
+          .padding(.horizontal, 5)
+          .padding(.vertical, 2)
+          .background(stateColor.opacity(0.92), in: Capsule())
+          .padding(4)
+      }
+      .frame(width: 84, height: 96)
+
       VStack(alignment: .leading, spacing: 6) {
-        HStack {
+        HStack(spacing: 6) {
           Text("Scrolling screenshot").font(.headline)
-          Spacer()
-          Text("\(session.height) px").font(.subheadline).foregroundStyle(Color.secondaryInk)
+          Spacer(minLength: 4)
+          HStack(spacing: 4) {
+            if session.automatic && !session.warning {
+              Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.sapphire)
+                .scaleEffect(badgePulse && !reduceMotion ? 1.18 : 1.0)
+            } else if session.warning {
+              Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.reviewInk)
+            } else {
+              Circle()
+                .fill(Color.secondaryInk.opacity(0.55))
+                .frame(width: 6, height: 6)
+            }
+            Text(stateLabel)
+              .font(.system(size: 11, weight: .semibold))
+              .foregroundStyle(stateColor)
+          }
+          .padding(.horizontal, 7)
+          .padding(.vertical, 2.5)
+          .background(stateColor.opacity(0.11), in: Capsule())
+        }
+        HStack(spacing: 6) {
+          Text(session.status).font(.callout).foregroundStyle(
+            session.warning ? Color.reviewInk : Color.secondaryInk
+          )
+          .frame(maxWidth: .infinity, alignment: .leading)
+          Text("\(session.height) px").font(.caption).foregroundStyle(Color.secondaryInk)
             .monospacedDigit()
         }
-        Text(session.status).font(.callout).foregroundStyle(
-          session.warning ? Color.reviewInk : Color.secondaryInk
-        )
-        .frame(width: 265, height: 32, alignment: .leading)
+        .frame(height: 32, alignment: .topLeading)
         HStack(spacing: 4) {
           Button("Cancel (Esc)") { session.finish(false) }.buttonStyle(QuietAction())
           Spacer()
@@ -430,6 +597,14 @@ struct ScrollBar: View {
             .buttonStyle(PrimaryAction())
         }
       }
-    }.padding(14).frame(width: 360).lumadoStage()
+    }.padding(14).frame(width: 406).lumadoStage()
+      .onChange(of: session.scrollPulse) { _, _ in
+        guard !reduceMotion else { return }
+        withAnimation(.easeOut(duration: 0.12)) { badgePulse = true }
+        Task { @MainActor in
+          try? await Task.sleep(for: .milliseconds(160))
+          withAnimation(.easeInOut(duration: 0.2)) { badgePulse = false }
+        }
+      }
   }
 }
