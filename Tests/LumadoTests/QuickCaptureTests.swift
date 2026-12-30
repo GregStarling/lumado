@@ -291,4 +291,111 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertTrue(DockVisibility.showsInDock(defaults: defaults))
     XCTAssertEqual(applied, [.accessory, .regular])
   }
+
+  func testWindowCandidateGeometryAndFrontToBackHitTesting() throws {
+    let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    // Quartz top-left (100, 50, 400x300) -> AppKit bottom-left y = 900 - (50 + 300) = 550
+    let local = try XCTUnwrap(
+      WindowCandidate.localFrame(
+        window: CGRect(x: 100, y: 50, width: 400, height: 300), display: primary))
+    XCTAssertEqual(local, CGRect(x: 100, y: 550, width: 400, height: 300))
+
+    // Secondary display at negative X with partial edge overhang clips cleanly.
+    let secondary = CGRect(x: -1280, y: 0, width: 1280, height: 720)
+    let clipped = try XCTUnwrap(
+      WindowCandidate.localFrame(
+        window: CGRect(x: -1380, y: 20, width: 300, height: 200), display: secondary))
+    XCTAssertEqual(clipped, CGRect(x: 0, y: 500, width: 200, height: 200))
+    XCTAssertNil(
+      WindowCandidate.localFrame(
+        window: CGRect(x: 500, y: 50, width: 200, height: 200), display: secondary))
+
+    // Front-to-back overlapping hit test.
+    let front = WindowCandidate(
+      id: 10, frame: CGRect(x: 100, y: 100, width: 200, height: 200), appName: "Safari",
+      title: "Docs")
+    let back = WindowCandidate(
+      id: 20, frame: CGRect(x: 50, y: 50, width: 300, height: 300), appName: "Terminal",
+      title: "")
+    XCTAssertEqual(WindowCandidate.hit(at: CGPoint(x: 150, y: 150), in: [front, back]), front)
+    XCTAssertEqual(WindowCandidate.hit(at: CGPoint(x: 70, y: 70), in: [front, back]), back)
+    XCTAssertNil(WindowCandidate.hit(at: CGPoint(x: 10, y: 10), in: [front, back]))
+    XCTAssertEqual(front.label, "Safari — Docs")
+    XCTAssertEqual(back.label, "Terminal")
+  }
+
+  @MainActor func testSpacebarTogglesWindowPickerAndCapturesWindow() async throws {
+    _ = NSApplication.shared
+    let front = WindowCandidate(
+      id: 101, frame: CGRect(x: 40, y: 40, width: 160, height: 120), appName: "Safari",
+      title: "Lumado")
+    let back = WindowCandidate(
+      id: 202, frame: CGRect(x: 150, y: 40, width: 200, height: 120), appName: "Notes",
+      title: "Todo")
+    let picker = RegionPicker(
+      frame: CGRect(x: 0, y: 0, width: 400, height: 200), image: Fixture.card(),
+      windowCandidates: [front, back])
+    picker.clickForDisplay = true
+    let window = NSWindow(
+      contentRect: picker.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = picker
+
+    var regionResults = [CGRect?]()
+    var windowResults = [CGWindowID]()
+    var modeEvents = [Bool]()
+    picker.finish = { regionResults.append($0) }
+    picker.finishWindow = { windowResults.append($0) }
+    picker.onToggleWindowMode = { modeEvents.append($0) }
+
+    func key(_ code: UInt16, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: "",
+        charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+    }
+    func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
+      NSEvent.mouseEvent(
+        with: type, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    // Cursor on empty wallpaper -> Space selects the front-most active window.
+    picker.point = CGPoint(x: 5, y: 5)
+    XCTAssertFalse(picker.windowMode)
+    picker.keyDown(with: key(49))  // Space
+    XCTAssertTrue(picker.windowMode)
+    XCTAssertEqual(modeEvents, [true])
+    XCTAssertEqual(picker.highlightedWindow, front)
+
+    // Tab cycles to next window; Shift+Tab cycles back; Return captures it.
+    picker.keyDown(with: key(48))  // Tab
+    XCTAssertEqual(picker.highlightedWindow, back)
+    picker.keyDown(with: key(36))  // Return
+    XCTAssertEqual(windowResults, [202])
+    XCTAssertTrue(regionResults.isEmpty)
+
+    // Hovering and clicking a window captures the hovered window; clicking wallpaper does nothing.
+    picker.mouseMoved(with: mouse(.mouseMoved, 80, 80))
+    XCTAssertEqual(picker.highlightedWindow, front)
+    picker.mouseDown(with: mouse(.leftMouseDown, 80, 80))
+    picker.mouseUp(with: mouse(.leftMouseUp, 80, 80))
+    XCTAssertEqual(windowResults, [202, 101])
+
+    picker.mouseDown(with: mouse(.leftMouseDown, 5, 5))
+    picker.mouseUp(with: mouse(.leftMouseUp, 5, 5))
+    XCTAssertEqual(windowResults, [202, 101])
+
+    // Space toggles back to region mode; Esc cancels cleanly.
+    picker.keyDown(with: key(49))
+    XCTAssertFalse(picker.windowMode)
+    XCTAssertNil(picker.highlightedWindow)
+    XCTAssertEqual(modeEvents, [true, false])
+    picker.keyDown(with: key(53))  // Esc
+    XCTAssertEqual(regionResults, [nil])
+
+    // Scroll mode must ignore Spacebar window toggle.
+    picker.scrollMode = true
+    picker.keyDown(with: key(49))
+    XCTAssertFalse(picker.windowMode)
+  }
 }
