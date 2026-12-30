@@ -1,4 +1,4 @@
-Lumado for Mac · 1.0.3 build 17 source
+Lumado for Mac · 1.0.4 build 18 source
 
 Lumado-source.zip contains the complete application and optional server source for this release. The application is licensed under GPLv3. The server and web app are licensed under AGPLv3. See the enclosed licenses and the license notices in the dependency archives.
 
