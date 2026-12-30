@@ -1,13 +1,13 @@
 {
-  "version": "1.0.4",
-  "build": "18",
-  "commit": "4619089452a93cdf23591f91c0262925ca499efe",
+  "version": "1.0.5",
+  "build": "19",
+  "commit": "fe632c6958f216e0c403e66a9c7cff7afe180404",
   "captures": {
     "quickcapture": {
       "source": "fixtures/QuickCapture.png",
       "width": 816,
       "height": 1020,
-      "sha256": "ea809ba30b0d82f3190fe80aa9bd70fa511f7329583f2640e2f6923eb02e5a9d"
+      "sha256": "588c6152315d82399b1795ecc81dbe38fedb586bb62fab565df39e45b08309c2"
     },
     "spotlight": {
       "source": "fixtures/Spotlight.png",
@@ -25,7 +25,7 @@
       "source": "fixtures/Recorder.png",
       "width": 816,
       "height": 1020,
-      "sha256": "d2e1dcd23b2ebc832ccf415469213691664be16b7926ceabb9428e13e4e0a79a"
+      "sha256": "5c1bc2fc9454e7f1bc8496841f375ecb12993e68b21cafac3cb0f3604cc70e17"
     },
     "trail": {
       "source": "export/trail.png",
