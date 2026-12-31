@@ -416,6 +416,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   func applicationDidBecomeActive(_ notification: Notification) {
     access?.refresh()
+    if let shortcuts, !shortcuts.systemConflicts.isEmpty, shortcuts.recordingIndex == nil {
+      shortcuts.register()
+    }
   }
   func showAccessGuide() {
     access.refresh()
@@ -574,10 +577,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     for item in menu.items
     where item.tag >= 0 && item.tag < 5 && item.action == #selector(dispatchItem(_:)) {
-      let choice = shortcuts.choices[item.tag]
-      item.title =
-        Shortcuts.commands[item.tag]
-        + (choice.isEmpty || shortcuts.issues.contains(item.tag) ? "" : "     ⌥⇧⌘" + choice)
+      let badge = shortcuts.label(for: item.tag)
+      item.title = Shortcuts.commands[item.tag] + (badge.map { "     " + $0 } ?? "")
     }
   }
   func dropTarget(frame: CGRect) -> DropTarget {
@@ -730,7 +731,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         close: { [weak p] in p?.orderOut(nil) }))
     p.orderFrontRegardless()
     flyout = p
-    let dwell = copiedAutomatically ? 3 : 7
+    let dwell = copiedAutomatically ? 4 : 8
     Task { [weak p] in
       try? await Task.sleep(for: .seconds(dwell))
       while let p, p.isVisible,

@@ -5,28 +5,198 @@ import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct ShortcutCombo: Codable, Equatable, Hashable {
+  let keyCode: Int
+  let modifiers: UInt32
+  let keyLabel: String
+
+  static let defaultModifiers = UInt32(cmdKey | shiftKey | optionKey)
+
+  var display: String {
+    var out = ""
+    if modifiers & UInt32(controlKey) != 0 { out += "⌃" }
+    if modifiers & UInt32(optionKey) != 0 { out += "⌥" }
+    if modifiers & UInt32(shiftKey) != 0 { out += "⇧" }
+    if modifiers & UInt32(cmdKey) != 0 { out += "⌘" }
+    return out + keyLabel
+  }
+
+  /// Convert an AppKit keyDown event into a global shortcut combo.
+  /// Requires Command or Control (or a Function key) so normal typing is never captured.
+  @MainActor static func from(event: NSEvent) -> ShortcutCombo? {
+    let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
+    let code = Int(event.keyCode)
+    guard let keyLabel = Shortcuts.label(forKeyCode: code) else { return nil }
+    var carbon: UInt32 = 0
+    if flags.contains(.control) { carbon |= UInt32(controlKey) }
+    if flags.contains(.option) { carbon |= UInt32(optionKey) }
+    if flags.contains(.shift) { carbon |= UInt32(shiftKey) }
+    if flags.contains(.command) { carbon |= UInt32(cmdKey) }
+    let hasPrimaryModifier = flags.contains(.command) || flags.contains(.control)
+    let isFunctionKey = Shortcuts.functionKeyCodes.contains(code)
+    guard hasPrimaryModifier || isFunctionKey else { return nil }
+    return ShortcutCombo(keyCode: code, modifiers: carbon, keyLabel: keyLabel)
+  }
+}
+
+enum SystemShortcutConflict {
+  struct BuiltIn: Equatable {
+    let symbolicID: String
+    let keyCode: Int
+    let modifiers: UInt32
+    let name: String
+  }
+
+  /// Default macOS Screenshot symbolic hotkeys (System Settings → Keyboard → Keyboard Shortcuts → Screenshots).
+  static let macOSScreenshots: [BuiltIn] = [
+    BuiltIn(
+      symbolicID: "28", keyCode: kVK_ANSI_3, modifiers: UInt32(cmdKey | shiftKey),
+      name: "Save picture of screen as a file"),
+    BuiltIn(
+      symbolicID: "29", keyCode: kVK_ANSI_3, modifiers: UInt32(cmdKey | shiftKey | controlKey),
+      name: "Copy picture of screen to the clipboard"),
+    BuiltIn(
+      symbolicID: "30", keyCode: kVK_ANSI_4, modifiers: UInt32(cmdKey | shiftKey),
+      name: "Save picture of selected area as a file"),
+    BuiltIn(
+      symbolicID: "31", keyCode: kVK_ANSI_4, modifiers: UInt32(cmdKey | shiftKey | controlKey),
+      name: "Copy picture of selected area to the clipboard"),
+    BuiltIn(
+      symbolicID: "184", keyCode: kVK_ANSI_5, modifiers: UInt32(cmdKey | shiftKey),
+      name: "Screenshot and recording options"),
+  ]
+
+  /// Returns true when macOS's built-in Screenshot shortcut still claims `combo`.
+  /// Read-only inspection of Apple's symbolic hotkeys domain; missing entries mean macOS defaults are enabled.
+  static func activeScreenshotConflict(
+    for combo: ShortcutCombo, symbolicHotKeys: [String: Any]? = currentSymbolicHotKeys()
+  ) -> BuiltIn? {
+    for builtIn in macOSScreenshots {
+      guard combo.keyCode == builtIn.keyCode, combo.modifiers == builtIn.modifiers else { continue }
+      guard let entry = symbolicHotKeys?[builtIn.symbolicID] as? [String: Any] else {
+        // Absent from user overrides => macOS default is active.
+        return builtIn
+      }
+      let enabled = (entry["enabled"] as? Bool) ?? ((entry["enabled"] as? NSNumber)?.boolValue ?? true)
+      guard enabled else { continue }
+      if let value = entry["value"] as? [String: Any],
+        let params = value["parameters"] as? [NSNumber], params.count >= 3
+      {
+        let assignedCode = params[1].intValue
+        let assignedCocoaMods = params[2].uint64Value
+        let assignedCarbon = carbonModifiers(fromCocoaMask: assignedCocoaMods)
+        if assignedCode == combo.keyCode && assignedCarbon == combo.modifiers {
+          return builtIn
+        }
+        continue
+      }
+      return builtIn
+    }
+    return nil
+  }
+
+  static func currentSymbolicHotKeys() -> [String: Any]? {
+    UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys")
+  }
+
+  static func carbonModifiers(fromCocoaMask mask: UInt64) -> UInt32 {
+    var carbon: UInt32 = 0
+    if mask & (1 << 17) != 0 { carbon |= UInt32(shiftKey) }
+    if mask & (1 << 18) != 0 { carbon |= UInt32(controlKey) }
+    if mask & (1 << 19) != 0 { carbon |= UInt32(optionKey) }
+    if mask & (1 << 20) != 0 { carbon |= UInt32(cmdKey) }
+    return carbon
+  }
+
+  @MainActor static func openKeyboardSettings() {
+    let urls = [
+      "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
+      "x-apple.systempreferences:com.apple.preference.keyboard?Shortcuts",
+    ]
+    for raw in urls {
+      if let url = URL(string: raw), NSWorkspace.shared.open(url) { return }
+    }
+  }
+}
+
 @MainActor final class Shortcuts: ObservableObject {
+  static let bindingsKey = "shortcutBindings"
   static let commands = [
     "Capture region", "Capture window", "Capture display", "Record screen", "Open library",
   ]
+  static let defaultChoices = ["1", "2", "3", "R", "G"]
   static let keys: [(String, Int)] = [
     ("1", kVK_ANSI_1), ("2", kVK_ANSI_2), ("3", kVK_ANSI_3), ("4", kVK_ANSI_4), ("5", kVK_ANSI_5),
-    ("6", kVK_ANSI_6), ("7", kVK_ANSI_7), ("8", kVK_ANSI_8), ("9", kVK_ANSI_9), ("R", kVK_ANSI_R),
-    ("G", kVK_ANSI_G), ("S", kVK_ANSI_S), ("X", kVK_ANSI_X), ("C", kVK_ANSI_C), ("V", kVK_ANSI_V),
+    ("6", kVK_ANSI_6), ("7", kVK_ANSI_7), ("8", kVK_ANSI_8), ("9", kVK_ANSI_9), ("0", kVK_ANSI_0),
+    ("A", kVK_ANSI_A), ("B", kVK_ANSI_B), ("C", kVK_ANSI_C), ("D", kVK_ANSI_D), ("E", kVK_ANSI_E),
+    ("F", kVK_ANSI_F), ("G", kVK_ANSI_G), ("H", kVK_ANSI_H), ("I", kVK_ANSI_I), ("J", kVK_ANSI_J),
+    ("K", kVK_ANSI_K), ("L", kVK_ANSI_L), ("M", kVK_ANSI_M), ("N", kVK_ANSI_N), ("O", kVK_ANSI_O),
+    ("P", kVK_ANSI_P), ("Q", kVK_ANSI_Q), ("R", kVK_ANSI_R), ("S", kVK_ANSI_S), ("T", kVK_ANSI_T),
+    ("U", kVK_ANSI_U), ("V", kVK_ANSI_V), ("W", kVK_ANSI_W), ("X", kVK_ANSI_X), ("Y", kVK_ANSI_Y),
+    ("Z", kVK_ANSI_Z),
+    ("-", kVK_ANSI_Minus), ("=", kVK_ANSI_Equal), ("[", kVK_ANSI_LeftBracket),
+    ("]", kVK_ANSI_RightBracket), ("\\", kVK_ANSI_Backslash), (";", kVK_ANSI_Semicolon),
+    ("'", kVK_ANSI_Quote), (",", kVK_ANSI_Comma), (".", kVK_ANSI_Period), ("/", kVK_ANSI_Slash),
+    ("`", kVK_ANSI_Grave), ("Space", kVK_Space),
+    ("F1", kVK_F1), ("F2", kVK_F2), ("F3", kVK_F3), ("F4", kVK_F4), ("F5", kVK_F5),
+    ("F6", kVK_F6), ("F7", kVK_F7), ("F8", kVK_F8), ("F9", kVK_F9), ("F10", kVK_F10),
+    ("F11", kVK_F11), ("F12", kVK_F12), ("F13", kVK_F13), ("F14", kVK_F14), ("F15", kVK_F15),
+    ("F16", kVK_F16), ("F17", kVK_F17), ("F18", kVK_F18), ("F19", kVK_F19), ("F20", kVK_F20),
   ]
+  static let functionKeyCodes: Set<Int> = [
+    kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+    kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20,
+  ]
+  private static let keyLabelsByCode: [Int: String] = Dictionary(
+    uniqueKeysWithValues: keys.map { ($0.1, $0.0) })
+
+  static func label(forKeyCode code: Int) -> String? { keyLabelsByCode[code] }
+
   @Published var choices: [String]
+  @Published private(set) var combos: [ShortcutCombo?]
   @Published var issues = Set<Int>()
+  @Published private(set) var systemConflicts = [Int: SystemShortcutConflict.BuiltIn]()
+  @Published var recordingIndex: Int?
+  private var lastSyncedChoices: [String]
   private var registered = [EventHotKeyRef]()
   var trigger: (Int) -> Void = { _ in }
   var handler: EventHandlerRef?
   private let defaults: UserDefaults
   private let bindings: [(String, Int)]
-  init(defaults: UserDefaults = .standard, bindings: [(String, Int)]? = nil) {
+  private let symbolicHotKeysProvider: () -> [String: Any]?
+
+  init(
+    defaults: UserDefaults = .standard, bindings: [(String, Int)]? = nil,
+    symbolicHotKeys: @escaping () -> [String: Any]? = SystemShortcutConflict.currentSymbolicHotKeys
+  ) {
     self.defaults = defaults
     self.bindings = bindings ?? Self.keys
-    let saved = defaults.stringArray(forKey: "shortcuts")
-    choices = saved?.count == 5 ? saved! : ["1", "2", "3", "R", "G"]
-    if self.bindings.isEmpty { return }
+    self.symbolicHotKeysProvider = symbolicHotKeys
+    let table = (bindings?.isEmpty == false) ? bindings! : Self.keys
+    let initialCombos: [ShortcutCombo?]
+    let initialChoices: [String]
+    if let data = defaults.data(forKey: Self.bindingsKey),
+      let decoded = try? JSONDecoder().decode([ShortcutCombo?].self, from: data),
+      decoded.count == Self.commands.count
+    {
+      initialCombos = decoded
+      initialChoices = decoded.map { $0?.keyLabel ?? "" }
+    } else {
+      let saved = defaults.stringArray(forKey: "shortcuts")
+      let resolved = saved?.count == Self.commands.count ? saved! : Self.defaultChoices
+      initialChoices = resolved
+      initialCombos = resolved.map { key in
+        guard !key.isEmpty, let code = table.first(where: { $0.0 == key })?.1 else { return nil }
+        return ShortcutCombo(keyCode: code, modifiers: ShortcutCombo.defaultModifiers, keyLabel: key)
+      }
+    }
+    combos = initialCombos
+    choices = initialChoices
+    lastSyncedChoices = initialChoices
+    if self.bindings.isEmpty {
+      refreshConflicts()
+      return
+    }
     var type = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
     InstallEventHandler(
@@ -40,7 +210,10 @@ import UniformTypeIdentifiers
         if status == noErr, hot.signature == 0x474c_4e54 {
           let index = Int(hot.id)
           let owner = Unmanaged<Shortcuts>.fromOpaque(pointer).takeUnretainedValue()
-          DispatchQueue.main.async { owner.trigger(index) }
+          DispatchQueue.main.async {
+            guard owner.recordingIndex == nil else { return }
+            owner.trigger(index)
+          }
           return noErr
         }
         return OSStatus(eventNotHandledErr)
@@ -51,30 +224,106 @@ import UniformTypeIdentifiers
     for ref in registered { UnregisterEventHotKey(ref) }
     if let handler { RemoveEventHandler(handler) }
   }
-  func register() {
+
+  func set(_ combo: ShortcutCombo?, for index: Int) {
+    guard combos.indices.contains(index) else { return }
+    combos[index] = combo
+    choices[index] = combo?.keyLabel ?? ""
+    lastSyncedChoices = choices
+    persist()
+    register()
+  }
+
+  func resetDefaults() {
+    let table = bindings.isEmpty ? Self.keys : bindings
+    choices = Self.defaultChoices
+    combos = Self.defaultChoices.map { key in
+      guard let code = table.first(where: { $0.0 == key })?.1 else { return nil }
+      return ShortcutCombo(keyCode: code, modifiers: ShortcutCombo.defaultModifiers, keyLabel: key)
+    }
+    lastSyncedChoices = choices
+    persist()
+    register()
+  }
+
+  func refreshConflicts() {
+    let hotKeys = symbolicHotKeysProvider()
+    var next = [Int: SystemShortcutConflict.BuiltIn]()
+    for (i, combo) in combos.enumerated() {
+      if let combo,
+        let conflict = SystemShortcutConflict.activeScreenshotConflict(
+          for: combo, symbolicHotKeys: hotKeys)
+      {
+        next[i] = conflict
+      }
+    }
+    if next != systemConflicts { systemConflicts = next }
+  }
+
+  private func syncChoicesIfMutatedDirectly() {
+    guard choices != lastSyncedChoices else { return }
+    let table = bindings.isEmpty ? Self.keys : bindings
+    for i in choices.indices where choices[i] != lastSyncedChoices[i] {
+      let key = choices[i]
+      if key.isEmpty {
+        combos[i] = nil
+      } else if let code = table.first(where: { $0.0 == key })?.1 {
+        combos[i] = ShortcutCombo(
+          keyCode: code, modifiers: ShortcutCombo.defaultModifiers, keyLabel: key)
+      } else {
+        combos[i] = nil
+      }
+    }
+    lastSyncedChoices = choices
+  }
+
+  private func persist() {
+    defaults.set(choices, forKey: "shortcuts")
+    if let encoded = try? JSONEncoder().encode(combos) {
+      defaults.set(encoded, forKey: Self.bindingsKey)
+    }
+  }
+
+  func unregisterAll() {
     for ref in registered { UnregisterEventHotKey(ref) }
     registered = []
+  }
+
+  func register() {
+    syncChoicesIfMutatedDirectly()
+    unregisterAll()
     issues = []
-    var used = Set<Int>()
-    for (i, key) in choices.enumerated() {
-      guard let code = bindings.first(where: { $0.0 == key })?.1 else { continue }
-      guard handler != nil, used.insert(code).inserted else {
+    refreshConflicts()
+    guard !bindings.isEmpty else {
+      persist()
+      return
+    }
+    var used = Set<ShortcutCombo>()
+    for (i, combo) in combos.enumerated() {
+      guard let combo else { continue }
+      guard handler != nil, used.insert(combo).inserted else {
+        issues.insert(i)
+        continue
+      }
+      if systemConflicts[i] != nil {
         issues.insert(i)
         continue
       }
       var ref: EventHotKeyRef?
       let status = RegisterEventHotKey(
-        UInt32(code), UInt32(cmdKey | shiftKey | optionKey),
+        UInt32(combo.keyCode), combo.modifiers,
         EventHotKeyID(signature: 0x474c_4e54, id: UInt32(i)), GetApplicationEventTarget(), 0, &ref)
       if status == noErr, let ref { registered.append(ref) } else { issues.insert(i) }
     }
-    defaults.set(choices, forKey: "shortcuts")
+    persist()
   }
+
   func label(for index: Int) -> String? {
-    guard choices.indices.contains(index), !choices[index].isEmpty, !issues.contains(index) else {
-      return nil
-    }
-    return "⌥⇧⌘" + choices[index]
+    syncChoicesIfMutatedDirectly()
+    guard combos.indices.contains(index), let combo = combos[index], !issues.contains(index),
+      systemConflicts[index] == nil
+    else { return nil }
+    return combo.display
   }
 }
 @MainActor enum DeleteConfirmation {
@@ -173,6 +422,7 @@ struct PreferencesView: View {
   @AppStorage("afterCapture") var after = "preview"
   @AppStorage(DeleteConfirmation.key) var confirmBeforeDeleting = true
   @AppStorage(DockVisibility.key) var showInDock = true
+  @State private var keyMonitor: Any?
   var body: some View {
     Form {
       Section("Capture") {
@@ -240,26 +490,66 @@ struct PreferencesView: View {
         }
         if !access.message.isEmpty { Text(access.message).font(.callout) }
       }
-      Section("Global shortcuts (⌥⇧⌘)") {
+      Section {
+        HStack {
+          Text("Click a shortcut and press any key combo (e.g. ⇧⌘4).")
+            .font(.callout).foregroundStyle(Color.secondaryInk)
+          Spacer(minLength: 8)
+          Button("Reset defaults") {
+            stopRecording()
+            shortcuts.resetDefaults()
+          }.buttonStyle(.link).foregroundStyle(Color.actionBlue).font(.callout)
+        }
         ForEach(Shortcuts.commands.indices, id: \.self) { i in
-          HStack {
+          HStack(spacing: 8) {
             Text(Shortcuts.commands[i])
             Spacer()
-            if shortcuts.issues.contains(i) { Text("Unavailable").foregroundStyle(Color.reviewInk) }
-            Picker(
-              Shortcuts.commands[i],
-              selection: Binding(
-                get: { shortcuts.choices[i] },
-                set: {
-                  shortcuts.choices[i] = $0
-                  shortcuts.register()
-                })
-            ) {
-              Text("Off").tag("")
-              ForEach(Shortcuts.keys.map { $0.0 }, id: \.self) { Text($0).tag($0) }
-            }.labelsHidden().frame(width: 85)
+            if shortcuts.systemConflicts[i] != nil {
+              Text("Used by macOS").font(.caption.weight(.medium)).foregroundStyle(Color.reviewInk)
+            } else if shortcuts.issues.contains(i) {
+              Text("Unavailable").font(.caption.weight(.medium)).foregroundStyle(Color.reviewInk)
+            }
+            ShortcutRecorderRow(
+              combo: shortcuts.combos[i],
+              isRecording: shortcuts.recordingIndex == i,
+              hasIssue: shortcuts.issues.contains(i) || shortcuts.systemConflicts[i] != nil,
+              onStart: { startRecording(index: i) },
+              onCancel: { stopRecording() },
+              onClear: {
+                stopRecording()
+                shortcuts.set(nil, for: i)
+              })
           }
         }
+        if !shortcuts.systemConflicts.isEmpty {
+          VStack(alignment: .leading, spacing: 8) {
+            let names = shortcuts.systemConflicts.keys.sorted()
+              .compactMap { shortcuts.combos[$0]?.display }
+              .joined(separator: ", ")
+            Text(
+              "macOS is using \(names) for built-in screenshots. Turn off the matching shortcut in System Settings → Keyboard → Keyboard Shortcuts → Screenshots so Lumado can use it."
+            )
+            .font(.callout)
+            .foregroundStyle(Color.reviewInk)
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+              Button("Open Keyboard Shortcuts…") {
+                SystemShortcutConflict.openKeyboardSettings()
+              }.buttonStyle(PrimaryAction())
+              Button("Check again") {
+                shortcuts.register()
+              }.buttonStyle(QuietAction())
+            }
+          }
+          .padding(11)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Color.reviewInk.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+          .overlay(
+            RoundedRectangle(cornerRadius: 10)
+              .strokeBorder(Color.reviewInk.opacity(0.24), lineWidth: 1))
+        }
+      } header: {
+        Text("Global shortcuts")
       }
       Section {
         HStack {
@@ -272,11 +562,106 @@ struct PreferencesView: View {
         }
       }
     }.formStyle(SkyForm())
-      .frame(width: 510, height: 680).lumadoStage()
+      .frame(width: 510, height: 700).lumadoStage()
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
         access.refresh()
+        if !shortcuts.systemConflicts.isEmpty && shortcuts.recordingIndex == nil {
+          let before = shortcuts.systemConflicts
+          shortcuts.refreshConflicts()
+          if shortcuts.systemConflicts != before { shortcuts.register() }
+        }
       }
+      .onDisappear { stopRecording() }
+  }
+
+  private func startRecording(index: Int) {
+    stopRecording()
+    shortcuts.recordingIndex = index
+    shortcuts.unregisterAll()
+    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      guard let active = shortcuts.recordingIndex else { return event }
+      let code = Int(event.keyCode)
+      let mods = event.modifierFlags.intersection([.control, .option, .shift, .command])
+      if code == kVK_Escape {
+        stopRecording()
+        return nil
+      }
+      if (code == kVK_Delete || code == kVK_ForwardDelete) && mods.isEmpty {
+        stopRecording()
+        shortcuts.set(nil, for: active)
+        return nil
+      }
+      if let combo = ShortcutCombo.from(event: event) {
+        stopRecording()
+        shortcuts.set(combo, for: active)
+        return nil
+      }
+      NSSound.beep()
+      return nil
+    }
+  }
+
+  private func stopRecording() {
+    if let monitor = keyMonitor {
+      NSEvent.removeMonitor(monitor)
+      keyMonitor = nil
+    }
+    if shortcuts.recordingIndex != nil {
+      shortcuts.recordingIndex = nil
+      shortcuts.register()
+    }
+  }
+}
+
+private struct ShortcutRecorderRow: View {
+  let combo: ShortcutCombo?
+  let isRecording: Bool
+  let hasIssue: Bool
+  let onStart: () -> Void
+  let onCancel: () -> Void
+  let onClear: () -> Void
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Button {
+        if isRecording { onCancel() } else { onStart() }
+      } label: {
+        Text(isRecording ? "Press shortcut…" : (combo?.display ?? "Off"))
+          .font(.system(size: 12.5, weight: .semibold))
+          .monospacedDigit()
+          .foregroundStyle(
+            isRecording
+              ? Color.sapphire
+              : (combo == nil ? Color.secondaryInk : Color.stageInk))
+          .frame(minWidth: 108, minHeight: 26)
+          .padding(.horizontal, 8)
+          .background(
+            isRecording ? Color.sapphire.opacity(0.12) : Color.white.opacity(0.85),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+          .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+              .strokeBorder(
+                isRecording
+                  ? Color.sapphire
+                  : (hasIssue ? Color.reviewInk.opacity(0.6) : Color.actionBlue.opacity(0.22)),
+                lineWidth: isRecording ? 1.5 : 0.75))
+      }
+      .buttonStyle(.plain)
+      .help(isRecording ? "Press any shortcut with ⌘ or ⌃, Delete to clear, or Esc to cancel" : "Click to record a custom shortcut")
+
+      if combo != nil && !isRecording {
+        Button(action: onClear) {
+          Image(systemName: "xmark.circle.fill")
+            .font(.system(size: 13))
+            .foregroundStyle(Color.secondaryInk.opacity(0.65))
+            .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear shortcut")
+        .help("Turn off this shortcut")
+      }
+    }
   }
 }
 

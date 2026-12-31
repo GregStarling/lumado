@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 import XCTest
 
@@ -397,5 +398,66 @@ final class QuickCaptureTests: XCTestCase {
     picker.scrollMode = true
     picker.keyDown(with: key(49))
     XCTAssertFalse(picker.windowMode)
+  }
+
+  @MainActor func testCustomShortcutCombosPersistenceAndMacOSConflictDetection() async throws {
+    let suite = "com.lumado.test.customshortcuts.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    // Event conversion: requires Command/Control or Function key.
+    func keyEvent(_ code: Int, flags: NSEvent.ModifierFlags) -> NSEvent {
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+        context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
+        keyCode: UInt16(code))!
+    }
+    XCTAssertNil(ShortcutCombo.from(event: keyEvent(kVK_ANSI_4, flags: [])))
+    XCTAssertNil(ShortcutCombo.from(event: keyEvent(kVK_ANSI_4, flags: [.shift])))
+    let cmdShift4 = try XCTUnwrap(
+      ShortcutCombo.from(event: keyEvent(kVK_ANSI_4, flags: [.command, .shift])))
+    XCTAssertEqual(cmdShift4.display, "⇧⌘4")
+    let cmdShift3 = try XCTUnwrap(
+      ShortcutCombo.from(event: keyEvent(kVK_ANSI_3, flags: [.command, .shift])))
+    XCTAssertEqual(cmdShift3.display, "⇧⌘3")
+    let f18 = try XCTUnwrap(ShortcutCombo.from(event: keyEvent(kVK_F18, flags: [])))
+    XCTAssertEqual(f18.display, "F18")
+
+    // Default macOS symbolic hotkeys (nil/absent) conflict with ⇧⌘3 and ⇧⌘4.
+    XCTAssertEqual(
+      SystemShortcutConflict.activeScreenshotConflict(for: cmdShift4, symbolicHotKeys: nil)?
+        .symbolicID, "30")
+    XCTAssertEqual(
+      SystemShortcutConflict.activeScreenshotConflict(for: cmdShift3, symbolicHotKeys: [:])?
+        .symbolicID, "28")
+
+    // Disabling macOS's built-in ⇧⌘4 clears the conflict cleanly.
+    let macHotKeys: [String: Any] = ["30": ["enabled": false]]
+    XCTAssertNil(
+      SystemShortcutConflict.activeScreenshotConflict(for: cmdShift4, symbolicHotKeys: macHotKeys))
+    XCTAssertNotNil(
+      SystemShortcutConflict.activeScreenshotConflict(for: cmdShift3, symbolicHotKeys: macHotKeys))
+
+    // Shortcuts persistence & live conflict recheck when user disables Apple's shortcut.
+    var simulatedAppleHotKeys: [String: Any] = [:]
+    let shortcuts = Shortcuts(defaults: defaults, bindings: []) { simulatedAppleHotKeys }
+    shortcuts.set(cmdShift4, for: 0)
+    XCTAssertNotNil(shortcuts.systemConflicts[0])
+    XCTAssertNil(shortcuts.label(for: 0))
+
+    simulatedAppleHotKeys = ["30": ["enabled": false]]
+    shortcuts.register()
+    XCTAssertNil(shortcuts.systemConflicts[0])
+    XCTAssertEqual(shortcuts.label(for: 0), "⇧⌘4")
+
+    // Reopening from UserDefaults preserves the custom ⇧⌘4 combo.
+    let reopened = Shortcuts(defaults: defaults, bindings: []) { simulatedAppleHotKeys }
+    XCTAssertEqual(reopened.combos[0], cmdShift4)
+    XCTAssertEqual(reopened.label(for: 0), "⇧⌘4")
+
+    // Reset defaults restores ⌥⇧⌘1.
+    reopened.resetDefaults()
+    XCTAssertEqual(reopened.label(for: 0), "⌥⇧⌘1")
+    XCTAssertEqual(reopened.label(for: 3), "⌥⇧⌘R")
   }
 }
