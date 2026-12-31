@@ -1,7 +1,7 @@
 {
-  "version": "1.0.7",
-  "build": "21",
-  "commit": "838b2b7751494bfcc0ba475af5d83b3f9efc6251",
+  "version": "1.0.8",
+  "build": "22",
+  "commit": "762c14584e24c360c241e9bf0adb9e93d5532f1f",
   "captures": {
     "quickcapture": {
       "source": "fixtures/QuickCapture.png",
