@@ -459,5 +459,19 @@ final class QuickCaptureTests: XCTestCase {
     reopened.resetDefaults()
     XCTAssertEqual(reopened.label(for: 0), "⌥⇧⌘1")
     XCTAssertEqual(reopened.label(for: 3), "⌥⇧⌘R")
+
+    // One-click preset assigns macOS's ⇧⌘4 / ⇧⌘3 directly and surfaces conflicts until disabled.
+    simulatedAppleHotKeys = [:]
+    reopened.useMacScreenshotDefaults()
+    XCTAssertEqual(reopened.combos[0]?.display, "⇧⌘4")
+    XCTAssertEqual(reopened.combos[2]?.display, "⇧⌘3")
+    XCTAssertEqual(reopened.systemConflicts[0]?.symbolicID, "30")
+    XCTAssertEqual(reopened.systemConflicts[2]?.symbolicID, "28")
+
+    simulatedAppleHotKeys = ["28": ["enabled": false], "30": ["enabled": false]]
+    reopened.register()
+    XCTAssertTrue(reopened.systemConflicts.isEmpty)
+    XCTAssertEqual(reopened.label(for: 0), "⇧⌘4")
+    XCTAssertEqual(reopened.label(for: 2), "⇧⌘3")
   }
 }

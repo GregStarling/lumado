@@ -16,8 +16,9 @@ struct ScrollTarget {
   }
 
   func wheel(delta: Int32) -> CGEvent? {
+    let source = CGEventSource(stateID: .hidSystemState)
     let event = CGEvent(
-      scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -delta, wheel2: 0,
+      scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: -delta, wheel2: 0,
       wheel3: 0)
     event?.location = location
     event?.flags = []
@@ -50,6 +51,7 @@ struct ScrollTarget {
   let onTarget: () -> Bool
   var inputBusy: () -> Bool = { false }
   let advance: () -> Bool
+  var activateTarget: () -> Void = {}
   var cancel: () -> Void = {}
 
   @MainActor private final class GlideState {
@@ -60,21 +62,52 @@ struct ScrollTarget {
     }
   }
 
+  /// Find the front-most regular app window at a Quartz top-left display point,
+  /// skipping Lumado's own overlays (RegionWindow, ScrollRegionFrame, ScrollBar).
+  static func frontAppWindow(
+    at quartzPoint: CGPoint, excludingPID: pid_t = getpid()
+  ) -> (id: Int, pid: pid_t)? {
+    guard
+      let list = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+    else { return nil }
+    for info in list {
+      guard
+        let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+        let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+        pid > 0, pid != excludingPID,
+        let number = (info[kCGWindowNumber as String] as? NSNumber)?.intValue,
+        let rawBounds = info[kCGWindowBounds as String] as? NSDictionary,
+        let rect = CGRect(dictionaryRepresentation: rawBounds),
+        rect.width > 30, rect.height > 30,
+        rect.contains(quartzPoint)
+      else { continue }
+      return (number, pid)
+    }
+    return nil
+  }
+
   static func live(screen: NSScreen, region: Region, windows: Set<Int>) -> Self? {
     let bounds = CGDisplayBounds(region.display)
     let target = ScrollTarget(selection: region.rect, screen: screen.frame, display: bounds)
-    func windowAtCenter() -> Int {
-      NSWindow.windowNumber(at: target.center, belowWindowWithWindowNumber: 0)
+    func windowAtCenter() -> (id: Int, pid: pid_t)? {
+      if let hit = frontAppWindow(at: target.location) { return hit }
+      let fallback = NSWindow.windowNumber(at: target.center, belowWindowWithWindowNumber: 0)
+      return windows.contains(fallback) ? (fallback, 0) : nil
     }
     func isBusy() -> Bool {
       NSEvent.pressedMouseButtons != 0
         || !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty
     }
-    let window = windowAtCenter()
-    guard windows.contains(window) else { return nil }
+    guard let initial = windowAtCenter(), windows.isEmpty || windows.contains(initial.id)
+    else { return nil }
+    let targetWindowID = initial.id
+    let targetPID = initial.pid
     let glide = GlideState()
     return Self(
-      onTarget: { CGDisplayBounds(region.display) == bounds && windowAtCenter() == window },
+      onTarget: {
+        CGDisplayBounds(region.display) == bounds && windowAtCenter()?.id == targetWindowID
+      },
       inputBusy: isBusy,
       advance: {
         glide.stop()
@@ -87,7 +120,7 @@ struct ScrollTarget {
             for delta in rest {
               try? await Task.sleep(for: .milliseconds(16))
               guard !Task.isCancelled, CGDisplayBounds(region.display) == bounds,
-                windowAtCenter() == window, !isBusy()
+                windowAtCenter()?.id == targetWindowID, !isBusy()
               else { break }
               target.wheel(delta: delta)?.post(tap: .cgSessionEventTap)
             }
@@ -95,6 +128,22 @@ struct ScrollTarget {
           }
         }
         return true
+      },
+      activateTarget: {
+        if targetPID > 0 {
+          NSRunningApplication(processIdentifier: targetPID)?.activate()
+        }
+        // macOS routes scroll wheel CGEvents to the current cursor location, not
+        // event.location. Place the cursor inside the selected region once when
+        // auto-scroll starts so wheel ticks land on the chosen pane instead of
+        // the drag corner or scrollbar.
+        CGWarpMouseCursorPosition(target.location)
+        if let move = CGEvent(
+          mouseEventSource: CGEventSource(stateID: .hidSystemState),
+          mouseType: .mouseMoved, mouseCursorPosition: target.location, mouseButton: .left)
+        {
+          move.post(tap: .cgSessionEventTap)
+        }
       },
       cancel: { glide.stop() })
   }

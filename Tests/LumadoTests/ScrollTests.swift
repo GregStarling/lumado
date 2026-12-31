@@ -271,4 +271,88 @@ final class ScrollTests: XCTestCase {
     XCTAssertEqual(results, [nil])
     XCTAssertFalse(session.warning)
   }
+
+  func testViewportShadedChatBubblesStitchCleanlyAndStillRejectWrongOffsets() throws {
+    // Simulate Apple Messages: right-aligned blue bubbles take a screen-space
+    // vertical gradient (lighter near the top of the viewport, deeper blue near
+    // the bottom), so scrolling shifts bubble RGB values smoothly by ~15-24 levels.
+    let width = 600
+    let viewport = 500
+    struct Bubble {
+      let y: Int
+      let height: Int
+      let outgoing: Bool
+      let label: String
+    }
+    let messages: [Bubble] = (0..<14).map { idx in
+      Bubble(
+        y: 20 + idx * 105,
+        height: 76,
+        outgoing: idx % 2 == 1,
+        label: "Message #\(idx) — testing smooth scroll join with screen-space gradient \(idx * 17)")
+    }
+    func renderViewport(scrollTop: Int) throws -> CGImage {
+      let ctx = try XCTUnwrap(
+        CGContext(
+          data: nil, width: width, height: viewport, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+      ctx.fill(CGRect(x: 0, y: 0, width: width, height: viewport))
+      for msg in messages {
+        let localTop = msg.y - scrollTop
+        let localBottom = localTop + msg.height
+        guard localBottom > 0, localTop < viewport else { continue }
+        // CoreGraphics origin is bottom-left.
+        let rect = CGRect(
+          x: msg.outgoing ? 170 : 24,
+          y: viewport - localBottom,
+          width: 400,
+          height: msg.height)
+        let path = CGPath(roundedRect: rect, cornerWidth: 16, cornerHeight: 16, transform: nil)
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        if msg.outgoing {
+          // Screen-space vertical blue gradient fixed to viewport coordinates.
+          let colors = [
+            CGColor(red: 0.24, green: 0.66, blue: 1.0, alpha: 1.0),
+            CGColor(red: 0.05, green: 0.45, blue: 0.96, alpha: 1.0),
+          ] as CFArray
+          let grad = try XCTUnwrap(
+            CGGradient(
+              colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors,
+              locations: [0.0, 1.0]))
+          ctx.drawLinearGradient(
+            grad, start: CGPoint(x: 0, y: viewport), end: CGPoint(x: 0, y: 0), options: [])
+        } else {
+          ctx.setFillColor(CGColor(red: 0.91, green: 0.91, blue: 0.93, alpha: 1))
+          ctx.fill(rect)
+        }
+        ctx.restoreGState()
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        (msg.label as NSString).draw(
+          in: rect.insetBy(dx: 14, dy: 14),
+          withAttributes: [
+            .font: NSFont.systemFont(ofSize: 15, weight: .medium),
+            .foregroundColor: msg.outgoing ? NSColor.white : NSColor.black,
+          ])
+        NSGraphicsContext.restoreGraphicsState()
+      }
+      return try XCTUnwrap(ctx.makeImage())
+    }
+
+    var join = try ScrollJoin(renderViewport(scrollTop: 0))
+    for top in [165, 340, 520] {
+      let step = top - (join.output.height - viewport)
+      XCTAssertEqual(try join.append(try renderViewport(scrollTop: top)), .appended(step))
+    }
+    XCTAssertEqual(join.count, 4)
+    XCTAssertEqual(join.output.height, viewport + 520)
+
+    // Scrolling backward or jumping past overlap must still fail alignment.
+    XCTAssertEqual(try join.append(try renderViewport(scrollTop: 100)), .unmatched)
+    XCTAssertEqual(try join.append(try renderViewport(scrollTop: 990)), .unmatched)
+  }
 }

@@ -23,6 +23,7 @@ enum MediaPermission: String, CaseIterable {
 
 struct AccessState: Equatable {
   var screen = false
+  var accessibility = false
   var microphone: AVAuthorizationStatus = .notDetermined
   var camera: AVAuthorizationStatus = .notDetermined
   subscript(_ device: MediaPermission) -> AVAuthorizationStatus {
@@ -31,6 +32,7 @@ struct AccessState: Equatable {
   static func current() -> AccessState {
     AccessState(
       screen: CGPreflightScreenCaptureAccess(),
+      accessibility: CGPreflightPostEventAccess(),
       microphone: AVCaptureDevice.authorizationStatus(for: .audio),
       camera: AVCaptureDevice.authorizationStatus(for: .video))
   }

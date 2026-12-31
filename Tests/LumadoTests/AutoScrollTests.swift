@@ -216,4 +216,40 @@ extension ScrollTests {
     session.finish(false)
     XCTAssertEqual(cancellations, 2)
   }
+
+  @MainActor func testAccessibilityGrantAutoStartsAndActivatesTarget() async throws {
+    let source = page()
+    var granted = false
+    var activations = 0
+    var steps = 0
+    var results = [Int?]()
+    let session = try ScrollSession(first: frame(source, 0)) { results.append($0?.height) }
+    defer { session.finish(false) }
+    session.configure(
+      ScrollDriver(
+        allowed: { granted },
+        onTarget: { true },
+        advance: {
+          steps += 1
+          return true
+        },
+        activateTarget: { activations += 1 }))
+    XCTAssertTrue(session.needsAccessibility)
+    XCTAssertFalse(session.automatic)
+    XCTAssertEqual(activations, 0)
+
+    var readCount = 0
+    session.start {
+      readCount += 1
+      if readCount == 1 { granted = true }
+      return self.frame(source, min(320, steps * 160))
+    }
+    for _ in 0..<80 where steps < 2 { try await Task.sleep(for: .milliseconds(50)) }
+    XCTAssertFalse(session.needsAccessibility)
+    XCTAssertTrue(session.automatic)
+    XCTAssertEqual(activations, 1)
+    XCTAssertGreaterThanOrEqual(steps, 2)
+    session.finish(false)
+    XCTAssertEqual(results, [nil])
+  }
 }

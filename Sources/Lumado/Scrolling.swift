@@ -100,6 +100,160 @@ private struct Stripes {
     return oldEdges > newEdges ? before : after
   }
 
+  private func softSeam(_ next: Stripes, shift: Int, trim: Int) -> (seam: Int, meanDiff: Double)? {
+    guard let a = native.data, let b = next.native.data else { return nil }
+    let width = native.width - min(20, native.width / 30)
+    let bytes = native.bytesPerRow
+    let band = height - 2 * trim - shift
+    guard width > 4, band > 16 else { return nil }
+    let side = min(64, width / 10, height / 10)
+    var patches = [Patch]()
+    var oldEdges = 0
+    var newEdges = 0
+    var remainingHardPixels = width * band / 80
+    var remainingHardRows = max(8, band / 6)
+    var totalChannelDiff: Int64 = 0
+    var totalEdgeDiff: Int64 = 0
+    for y in trim..<(trim + band) {
+      let old = a.advanced(by: (y + shift) * bytes)
+      let new = b.advanced(by: y * bytes)
+      if memcmp(old, new, width * 4) == 0 { continue }
+      let lhs = old.assumingMemoryBound(to: UInt32.self)
+      let rhs = new.assumingMemoryBound(to: UInt32.self)
+      let oldAtNewRow = a.advanced(by: y * bytes).assumingMemoryBound(to: UInt32.self)
+      let newAtOldRow = b.advanced(by: (y + shift) * bytes).assumingMemoryBound(to: UInt32.self)
+      var rowHasHard = false
+      var prevLuma1 = 0
+      var prevLuma2 = 0
+      for x in 0..<width {
+        let p1 = lhs[x]
+        let p2 = rhs[x]
+        let r1 = Int(p1 & 0xFF)
+        let g1 = Int((p1 >> 8) & 0xFF)
+        let b1 = Int((p1 >> 16) & 0xFF)
+        let r2 = Int(p2 & 0xFF)
+        let g2 = Int((p2 >> 8) & 0xFF)
+        let b2 = Int((p2 >> 16) & 0xFF)
+        let luma1 = (r1 + g1 + b1) / 3
+        let luma2 = (r2 + g2 + b2) / 3
+        if x > 0 {
+          totalEdgeDiff += Int64(abs((luma1 - prevLuma1) - (luma2 - prevLuma2)))
+        }
+        prevLuma1 = luma1
+        prevLuma2 = luma2
+        guard p1 != p2 else { continue }
+        let dr = abs(r1 - r2)
+        let dg = abs(g1 - g2)
+        let db = abs(b1 - b2)
+        totalChannelDiff += Int64(dr + dg + db)
+        let maxDiff = max(dr, max(dg, db))
+        // Tolerate smooth viewport gradients (e.g. Apple Messages blue bubbles),
+        // macOS vibrancy, and subpixel anti-aliasing on shifted tints, while
+        // still catching sharp text/digit or content mismatches.
+        guard maxDiff > 72 else { continue }
+        if !rowHasHard {
+          rowHasHard = true
+          remainingHardRows -= 1
+          guard remainingHardRows >= 0 else { return nil }
+        }
+        if x > 0 && shift != 0 {
+          if lhs[x] != lhs[x - 1], lhs[x] == newAtOldRow[x] { oldEdges += 1 }
+          if rhs[x] != rhs[x - 1], rhs[x] == oldAtNewRow[x] { newEdges += 1 }
+        }
+        remainingHardPixels -= 1
+        guard remainingHardPixels >= 0 else { return nil }
+        if !patches.isEmpty, patches[0].include(x: x, y: y, side: side) { continue }
+        if patches.count == 2 {
+          guard patches[1].include(x: x, y: y, side: side) else { return nil }
+        } else {
+          patches.append(Patch(left: x, right: x, top: y, bottom: y))
+        }
+      }
+    }
+    let meanDiff = Double(totalChannelDiff) / Double(width * band * 3)
+    let meanEdgeDiff = Double(totalEdgeDiff) / Double((width - 1) * band)
+    guard meanDiff <= 12.0, meanEdgeDiff <= 3.5 else { return nil }
+    let middle = (height - shift + 1) / 2
+    guard let first = patches.first else { return (middle, meanEdgeDiff) }
+    let before = first.top
+    let after = (patches.map { $0.bottom }.max() ?? first.bottom) + 1
+    let cut: Int
+    if oldEdges == newEdges {
+      cut = middle - before < after - middle ? before : after
+    } else {
+      cut = oldEdges > newEdges ? before : after
+    }
+    return (cut, meanEdgeDiff)
+  }
+
+  private func softAlignment(to next: Stripes, trim: Int, limit: Int) -> (shift: Int, seam: Int)? {
+    let columns = (stride - 8) / 2
+    var scores = [(delta: Int, score: Double)]()
+    scores.reserveCapacity(limit)
+    var bestDelta = 0
+    var bestScore = Double.greatestFiniteMagnitude
+    rows.withUnsafeBufferPointer { lhs in
+      next.rows.withUnsafeBufferPointer { rhs in
+        guard let aBase = lhs.baseAddress, let bBase = rhs.baseAddress else { return }
+        for delta in 1...limit {
+          let end = height - trim - delta
+          guard end > trim + 16 else { continue }
+          let step = max(1, (end - trim) / 40)
+          var samples = 0
+          var sumRaw = 0
+          var sumEdge = 0
+          var detail = 0
+          var row = trim
+          while row < end {
+            let a = (row + delta) * stride
+            let b = row * stride
+            var col = 4
+            while col < stride - 4 {
+              let v1 = Int(aBase[a + col])
+              let v2 = Int(bBase[b + col])
+              sumRaw += abs(v1 - v2)
+              // Horizontal gradient cancels smooth vertical viewport shading (e.g. Messages).
+              let dx1 = v1 - Int(aBase[a + col - 1])
+              let dx2 = v2 - Int(bBase[b + col - 1])
+              sumEdge += abs(dx1 - dx2)
+              detail += abs(v1 - Int(aBase[a + col - stride]))
+              col += 2
+            }
+            samples += 1
+            row += step
+          }
+          guard samples > 0, detail > samples * columns / 10 else { continue }
+          let denom = Double(samples * columns)
+          let score = (Double(sumEdge) + 0.35 * Double(sumRaw)) / denom
+          scores.append((delta, score))
+          if score < bestScore {
+            bestScore = score
+            bestDelta = delta
+          }
+        }
+      }
+    }
+    guard bestDelta > 0, bestScore <= 6.5 else { return nil }
+    // Require a decisive uniqueness gap against non-adjacent offsets so periodic
+    // patterns or identical rows are never falsely joined.
+    var secondBest = Double.greatestFiniteMagnitude
+    for entry in scores where abs(entry.delta - bestDelta) > 6 {
+      if entry.score < secondBest { secondBest = entry.score }
+    }
+    guard secondBest >= max(bestScore * 2.0, bestScore + 2.5) else { return nil }
+
+    var verified: (shift: Int, seam: Int, meanDiff: Double)?
+    for candidate in max(1, bestDelta - 1)...min(limit, bestDelta + 1) {
+      if let result = softSeam(next, shift: candidate, trim: trim) {
+        if verified == nil || result.meanDiff < verified!.meanDiff {
+          verified = (candidate, result.seam, result.meanDiff)
+        }
+      }
+    }
+    guard let verified else { return nil }
+    return (verified.shift, verified.seam)
+  }
+
   func alignment(to next: Stripes) -> (shift: Int, seam: Int)? {
     let trim = height / 10
     let limit = height * 3 / 5
@@ -137,7 +291,8 @@ private struct Stripes {
       if match != nil { return nil }
       match = (delta, cut)
     }
-    return match
+    if let match { return match }
+    return softAlignment(to: next, trim: trim, limit: limit)
   }
 }
 
@@ -199,6 +354,7 @@ struct ScrollJoin {
   private var stationaryReads = 0
   private var active = true
   @Published private(set) var automatic = false
+  @Published private(set) var needsAccessibility = false
   var canAutoScroll: Bool { active && driver != nil && !warning && !finishing }
   @Published private(set) var finishing = false
   @Published var status = "Scroll down slowly, half a page at a time."
@@ -285,9 +441,11 @@ struct ScrollJoin {
   func configure(_ driver: ScrollDriver) {
     self.driver = driver
     if driver.allowed() {
+      needsAccessibility = false
       beginAutomatic()
     } else {
-      status = "Scroll by hand or choose Auto-scroll to allow Accessibility access."
+      needsAccessibility = true
+      status = "Allow Accessibility once so Lumado can auto-scroll."
     }
   }
 
@@ -298,18 +456,22 @@ struct ScrollJoin {
       driver.cancel()
       status = "Paused. Scroll by hand or resume auto-scroll."
     } else if driver.allowed() {
+      needsAccessibility = false
       beginAutomatic()
     } else {
-      status = "Allow Lumado in Accessibility, then try Auto-scroll again."
+      needsAccessibility = true
+      status = "Allow Lumado in Accessibility — auto-scroll starts automatically."
       driver.requestAccess()
     }
   }
 
   private func beginAutomatic() {
     automatic = true
+    needsAccessibility = false
     waitingForMotion = false
     madeProgress = false
     stationaryReads = 0
+    driver?.activateTarget()
     status = "Auto-scrolling… Done stops here. Esc cancels."
   }
 
@@ -375,6 +537,11 @@ struct ScrollJoin {
           let frame = try await read()
           try Task.checkCancellation()
           guard let self, active else { return }
+          if needsAccessibility, let driver, driver.allowed() {
+            beginAutomatic()
+            // Give the activated target app one beat to come forward before checking onTarget().
+            continue
+          }
           let more = accept(frame)
           if finishing && (finalRead || warning) {
             finishing = false
@@ -519,11 +686,13 @@ struct ScrollBar: View {
   private var stateLabel: String {
     if session.warning { return "Needs alignment" }
     if session.finishing { return "Finishing" }
+    if session.needsAccessibility { return "Needs access" }
     return session.automatic ? "Scrolling" : "Manual"
   }
 
   private var stateColor: Color {
     if session.warning { return Color.reviewInk }
+    if session.needsAccessibility { return Color.actionBlue }
     return session.automatic ? Color.sapphire : Color.secondaryInk
   }
 
@@ -589,7 +758,11 @@ struct ScrollBar: View {
           Button("Cancel (Esc)") { session.finish(false) }.buttonStyle(QuietAction())
           Spacer()
           if session.canAutoScroll {
-            Button(session.automatic ? "Pause" : "Auto-scroll") { session.toggleAutomatic() }
+            Button(
+              session.automatic
+                ? "Pause"
+                : (session.needsAccessibility ? "Enable Auto-scroll" : "Auto-scroll")
+            ) { session.toggleAutomatic() }
               .buttonStyle(QuietAction())
           }
           Button("Done") { session.requestFinish() }
@@ -597,7 +770,7 @@ struct ScrollBar: View {
             .buttonStyle(PrimaryAction())
         }
       }
-    }.padding(14).frame(width: 406).lumadoStage()
+    }.padding(14).frame(width: 430).lumadoStage()
       .onChange(of: session.scrollPulse) { _, _ in
         guard !reduceMotion else { return }
         withAnimation(.easeOut(duration: 0.12)) { badgePulse = true }

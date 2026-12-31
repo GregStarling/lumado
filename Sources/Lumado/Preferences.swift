@@ -96,7 +96,9 @@ enum SystemShortcutConflict {
   }
 
   static func currentSymbolicHotKeys() -> [String: Any]? {
-    UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys")
+    let domain = "com.apple.symbolichotkeys" as CFString
+    CFPreferencesAppSynchronize(domain)
+    return CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, domain) as? [String: Any]
   }
 
   static func carbonModifiers(fromCocoaMask mask: UInt64) -> UInt32 {
@@ -241,6 +243,18 @@ enum SystemShortcutConflict {
       guard let code = table.first(where: { $0.0 == key })?.1 else { return nil }
       return ShortcutCombo(keyCode: code, modifiers: ShortcutCombo.defaultModifiers, keyLabel: key)
     }
+    lastSyncedChoices = choices
+    persist()
+    register()
+  }
+
+  /// Assign macOS's familiar ⇧⌘4 (region) and ⇧⌘3 (display) directly without
+  /// needing the keypress to bypass macOS's built-in screenshot interceptor.
+  func useMacScreenshotDefaults() {
+    combos[0] = ShortcutCombo(keyCode: kVK_ANSI_4, modifiers: UInt32(cmdKey | shiftKey), keyLabel: "4")
+    combos[2] = ShortcutCombo(keyCode: kVK_ANSI_3, modifiers: UInt32(cmdKey | shiftKey), keyLabel: "3")
+    choices[0] = "4"
+    choices[2] = "3"
     lastSyncedChoices = choices
     persist()
     register()
@@ -424,7 +438,8 @@ struct PreferencesView: View {
   @AppStorage(DockVisibility.key) var showInDock = true
   @State private var keyMonitor: Any?
   var body: some View {
-    Form {
+    ScrollView {
+      Form {
       Section("Capture") {
         HStack {
           Text("After a screenshot")
@@ -485,20 +500,53 @@ struct PreferencesView: View {
             Button("Set up…", action: setup).buttonStyle(PrimaryAction()).accessibilityLabel("Set up screen access")
           }
         }
+        HStack {
+          Label("Accessibility (Auto-scroll)", systemImage: "arrow.up.and.down.circle")
+          Spacer()
+          if access.state.accessibility {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.actionBlue)
+              .accessibilityLabel("Allowed")
+            Button("Settings…") {
+              if let url = URL(
+                string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+              {
+                NSWorkspace.shared.open(url)
+              }
+            }.buttonStyle(.link).foregroundStyle(Color.actionBlue)
+              .accessibilityLabel("Open Accessibility settings")
+          } else {
+            Button("Allow…") {
+              if !CGRequestPostEventAccess(),
+                let url = URL(
+                  string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+              {
+                NSWorkspace.shared.open(url)
+              }
+              access.refresh()
+            }.buttonStyle(.link).foregroundStyle(Color.actionBlue)
+              .accessibilityLabel("Allow Accessibility for auto-scroll")
+          }
+        }
         ForEach(MediaPermission.allCases, id: \.self) { device in
           DeviceAccessRow(access: access, device: device)
         }
         if !access.message.isEmpty { Text(access.message).font(.callout) }
       }
       Section {
-        HStack {
-          Text("Click a shortcut and press any key combo (e.g. ⇧⌘4).")
+        HStack(spacing: 10) {
+          Text("Click a shortcut and press any key combo.")
             .font(.callout).foregroundStyle(Color.secondaryInk)
-          Spacer(minLength: 8)
-          Button("Reset defaults") {
+          Spacer(minLength: 4)
+          Button("Use ⇧⌘4 / ⇧⌘3") {
+            stopRecording()
+            shortcuts.useMacScreenshotDefaults()
+          }.buttonStyle(.link).foregroundStyle(Color.actionBlue).font(.callout)
+            .help("Assign ⇧⌘4 to Capture region and ⇧⌘3 to Capture display")
+          Button("Reset") {
             stopRecording()
             shortcuts.resetDefaults()
-          }.buttonStyle(.link).foregroundStyle(Color.actionBlue).font(.callout)
+          }.buttonStyle(.link).foregroundStyle(Color.secondaryInk).font(.callout)
+            .help("Restore default ⌥⇧⌘ shortcuts")
         }
         ForEach(Shortcuts.commands.indices, id: \.self) { i in
           HStack(spacing: 8) {
@@ -521,17 +569,60 @@ struct PreferencesView: View {
               })
           }
         }
+        if let activeIndex = shortcuts.recordingIndex {
+          VStack(alignment: .leading, spacing: 6) {
+            Text(
+              "macOS intercepts ⇧⌘3 and ⇧⌘4 while Apple’s built-in screenshots are on. Assign one directly:"
+            )
+            .font(.caption)
+            .foregroundStyle(Color.secondaryInk)
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+              Button("Assign ⇧⌘4") {
+                stopRecording()
+                shortcuts.set(
+                  ShortcutCombo(
+                    keyCode: kVK_ANSI_4, modifiers: UInt32(cmdKey | shiftKey), keyLabel: "4"),
+                  for: activeIndex)
+              }.buttonStyle(QuietAction())
+              Button("Assign ⇧⌘3") {
+                stopRecording()
+                shortcuts.set(
+                  ShortcutCombo(
+                    keyCode: kVK_ANSI_3, modifiers: UInt32(cmdKey | shiftKey), keyLabel: "3"),
+                  for: activeIndex)
+              }.buttonStyle(QuietAction())
+              Button("Use both") {
+                stopRecording()
+                shortcuts.useMacScreenshotDefaults()
+              }.buttonStyle(.link).foregroundStyle(Color.actionBlue).font(.caption.weight(.medium))
+            }
+          }
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Color.actionBlue.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
+          .overlay(
+            RoundedRectangle(cornerRadius: 9)
+              .strokeBorder(Color.actionBlue.opacity(0.2), lineWidth: 1))
+        }
         if !shortcuts.systemConflicts.isEmpty {
           VStack(alignment: .leading, spacing: 8) {
-            let names = shortcuts.systemConflicts.keys.sorted()
-              .compactMap { shortcuts.combos[$0]?.display }
-              .joined(separator: ", ")
+            let sorted = shortcuts.systemConflicts.keys.sorted()
             Text(
-              "macOS is using \(names) for built-in screenshots. Turn off the matching shortcut in System Settings → Keyboard → Keyboard Shortcuts → Screenshots so Lumado can use it."
+              "Turn off Apple’s built-in shortcut in System Settings → Keyboard → Keyboard Shortcuts → Screenshots so Lumado can use it:"
             )
             .font(.callout)
             .foregroundStyle(Color.reviewInk)
             .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+              ForEach(sorted, id: \.self) { index in
+                if let combo = shortcuts.combos[index], let builtIn = shortcuts.systemConflicts[index] {
+                  Text("• \(combo.display) — uncheck “\(builtIn.name)”")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.stageInk)
+                }
+              }
+            }
             HStack(spacing: 10) {
               Button("Open Keyboard Shortcuts…") {
                 SystemShortcutConflict.openKeyboardSettings()
@@ -561,8 +652,9 @@ struct PreferencesView: View {
           Button("Check for Updates…", action: update).buttonStyle(.link).foregroundStyle(Color.actionBlue)
         }
       }
-    }.formStyle(SkyForm())
-      .frame(width: 510, height: 700).lumadoStage()
+      }.formStyle(SkyForm())
+    }
+      .frame(width: 510, height: 750).lumadoStage()
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
         access.refresh()
