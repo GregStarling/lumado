@@ -20,6 +20,7 @@ struct ScrollTarget {
     let event = CGEvent(
       scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: -delta, wheel2: 0,
       wheel3: 0)
+    event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
     event?.location = location
     event?.flags = []
     return event
@@ -100,9 +101,15 @@ struct ScrollTarget {
         || !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty
     }
     guard let initial = windowAtCenter(), windows.isEmpty || windows.contains(initial.id)
-    else { return nil }
+    else {
+      ScrollDiagnostics.log("driver.live nil at location=\(target.location) center=\(target.center)")
+      return nil
+    }
     let targetWindowID = initial.id
     let targetPID = initial.pid
+    ScrollDiagnostics.log(
+      "driver.live id=\(targetWindowID) pid=\(targetPID) loc=\(target.location) step=\(target.step) allowed=\(CGPreflightPostEventAccess())"
+    )
     let glide = GlideState()
     return Self(
       onTarget: {
@@ -113,6 +120,7 @@ struct ScrollTarget {
         glide.stop()
         let deltas = ScrollTarget.smoothDeltas(total: target.step, chunks: 6)
         guard let first = deltas.first, let event = target.wheel(delta: first) else { return false }
+        ScrollDiagnostics.log("driver.advance step=\(target.step) deltas=\(deltas)")
         event.post(tap: .cgSessionEventTap)
         let rest = Array(deltas.dropFirst())
         if !rest.isEmpty {

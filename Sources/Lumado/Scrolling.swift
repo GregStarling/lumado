@@ -1,6 +1,37 @@
 import ScreenCaptureKit
 import SwiftUI
 
+/// Lightweight numeric-only diagnostic log for scrolling alignment (no images or text).
+enum ScrollDiagnostics {
+  private static let logURL: URL = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Logs/Lumado-scroll.log")
+
+  static func reset(_ line: String) {
+    #if DEBUG
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
+    #endif
+    let text = "\(Date().ISO8601Format()) \(line)\n"
+    try? FileManager.default.createDirectory(
+      at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? text.write(to: logURL, atomically: true, encoding: .utf8)
+  }
+
+  static func log(_ line: String) {
+    #if DEBUG
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
+    #endif
+    let entry = "\(Date().ISO8601Format()) \(line)\n"
+    guard let data = entry.data(using: .utf8) else { return }
+    if let handle = try? FileHandle(forWritingTo: logURL) {
+      defer { try? handle.close() }
+      _ = try? handle.seekToEnd()
+      try? handle.write(contentsOf: data)
+    } else {
+      try? data.write(to: logURL)
+    }
+  }
+}
+
 /// Match at native vertical resolution. Ignore the scrollbar and fixed headers.
 /// Equal matches at distinct offsets are unsafe (tables of identical rows).
 private struct Stripes {
@@ -54,7 +85,8 @@ private struct Stripes {
 
   private func seam(_ next: Stripes, shift: Int, trim: Int) -> Int? {
     guard let a = native.data, let b = next.native.data else { return nil }
-    let width = native.width - min(20, native.width / 30)
+    // Exclude macOS Retina overlay scrollbars (up to ~24-28pt = 48-56px on 2x displays).
+    let width = native.width - min(56, native.width / 16)
     let bytes = native.bytesPerRow
     let band = height - 2 * trim - shift
     let side = min(64, width / 10, height / 10)
@@ -102,7 +134,8 @@ private struct Stripes {
 
   private func softSeam(_ next: Stripes, shift: Int, trim: Int) -> (seam: Int, meanDiff: Double)? {
     guard let a = native.data, let b = next.native.data else { return nil }
-    let width = native.width - min(20, native.width / 30)
+    // Exclude macOS Retina overlay scrollbars (standard & hover-expanded up to ~28pt).
+    let width = native.width - min(56, native.width / 16)
     let bytes = native.bytesPerRow
     let band = height - 2 * trim - shift
     guard width > 4, band > 16 else { return nil }
@@ -114,12 +147,21 @@ private struct Stripes {
     var remainingHardRows = max(8, band / 6)
     var totalChannelDiff: Int64 = 0
     var totalEdgeDiff: Int64 = 0
+    @inline(__always) func maxRGBDiff(_ p1: UInt32, _ p2: UInt32) -> Int {
+      let dr = abs(Int(p1 & 0xFF) - Int(p2 & 0xFF))
+      let dg = abs(Int((p1 >> 8) & 0xFF) - Int((p2 >> 8) & 0xFF))
+      let db = abs(Int((p1 >> 16) & 0xFF) - Int((p2 >> 16) & 0xFF))
+      return max(dr, max(dg, db))
+    }
     for y in trim..<(trim + band) {
       let old = a.advanced(by: (y + shift) * bytes)
       let new = b.advanced(by: y * bytes)
       if memcmp(old, new, width * 4) == 0 { continue }
       let lhs = old.assumingMemoryBound(to: UInt32.self)
       let rhs = new.assumingMemoryBound(to: UInt32.self)
+      let rhsUp = y > 0 ? b.advanced(by: (y - 1) * bytes).assumingMemoryBound(to: UInt32.self) : rhs
+      let rhsDown =
+        y + 1 < height ? b.advanced(by: (y + 1) * bytes).assumingMemoryBound(to: UInt32.self) : rhs
       let oldAtNewRow = a.advanced(by: y * bytes).assumingMemoryBound(to: UInt32.self)
       let newAtOldRow = b.advanced(by: (y + shift) * bytes).assumingMemoryBound(to: UInt32.self)
       var rowHasHard = false
@@ -151,20 +193,37 @@ private struct Stripes {
         // macOS vibrancy, and subpixel anti-aliasing on shifted tints, while
         // still catching sharp text/digit or content mismatches.
         guard maxDiff > 72 else { continue }
+        // Tolerate 1px subpixel text anti-aliasing jitter on fractional Retina scrolls,
+        // while solid mismatched characters/bars/overlays remain > 72 across all neighbors.
+        var neighborMin = maxDiff
+        if x > 0 { neighborMin = min(neighborMin, maxRGBDiff(p1, rhs[x - 1])) }
+        if x + 1 < width { neighborMin = min(neighborMin, maxRGBDiff(p1, rhs[x + 1])) }
+        neighborMin = min(neighborMin, maxRGBDiff(p1, rhsUp[x]))
+        neighborMin = min(neighborMin, maxRGBDiff(p1, rhsDown[x]))
+        guard neighborMin > 72 else { continue }
         if !rowHasHard {
           rowHasHard = true
           remainingHardRows -= 1
-          guard remainingHardRows >= 0 else { return nil }
+          guard remainingHardRows >= 0 else {
+            ScrollDiagnostics.log("softSeam shift=\(shift) reject=hardRows y=\(y)")
+            return nil
+          }
         }
         if x > 0 && shift != 0 {
           if lhs[x] != lhs[x - 1], lhs[x] == newAtOldRow[x] { oldEdges += 1 }
           if rhs[x] != rhs[x - 1], rhs[x] == oldAtNewRow[x] { newEdges += 1 }
         }
         remainingHardPixels -= 1
-        guard remainingHardPixels >= 0 else { return nil }
+        guard remainingHardPixels >= 0 else {
+          ScrollDiagnostics.log("softSeam shift=\(shift) reject=hardPixels y=\(y)")
+          return nil
+        }
         if !patches.isEmpty, patches[0].include(x: x, y: y, side: side) { continue }
         if patches.count == 2 {
-          guard patches[1].include(x: x, y: y, side: side) else { return nil }
+          guard patches[1].include(x: x, y: y, side: side) else {
+            ScrollDiagnostics.log("softSeam shift=\(shift) reject=patches>2 x=\(x) y=\(y)")
+            return nil
+          }
         } else {
           patches.append(Patch(left: x, right: x, top: y, bottom: y))
         }
@@ -172,7 +231,11 @@ private struct Stripes {
     }
     let meanDiff = Double(totalChannelDiff) / Double(width * band * 3)
     let meanEdgeDiff = Double(totalEdgeDiff) / Double((width - 1) * band)
-    guard meanDiff <= 12.0, meanEdgeDiff <= 3.5 else { return nil }
+    guard meanDiff <= 14.0, meanEdgeDiff <= 4.0 else {
+      ScrollDiagnostics.log(
+        String(format: "softSeam shift=%d reject=mean meanDiff=%.2f edgeDiff=%.2f", shift, meanDiff, meanEdgeDiff))
+      return nil
+    }
     let middle = (height - shift + 1) / 2
     guard let first = patches.first else { return (middle, meanEdgeDiff) }
     let before = first.top
@@ -187,15 +250,13 @@ private struct Stripes {
   }
 
   private func softAlignment(to next: Stripes, trim: Int, limit: Int) -> (shift: Int, seam: Int)? {
-    let columns = (stride - 8) / 2
+    let columns = (stride - 10) / 2
     var scores = [(delta: Int, score: Double)]()
-    scores.reserveCapacity(limit)
-    var bestDelta = 0
-    var bestScore = Double.greatestFiniteMagnitude
+    scores.reserveCapacity(limit + 1)
     rows.withUnsafeBufferPointer { lhs in
       next.rows.withUnsafeBufferPointer { rhs in
         guard let aBase = lhs.baseAddress, let bBase = rhs.baseAddress else { return }
-        for delta in 1...limit {
+        for delta in 0...limit {
           let end = height - trim - delta
           guard end > trim + 16 else { continue }
           let step = max(1, (end - trim) / 40)
@@ -208,7 +269,7 @@ private struct Stripes {
             let a = (row + delta) * stride
             let b = row * stride
             var col = 4
-            while col < stride - 4 {
+            while col < stride - 6 {
               let v1 = Int(aBase[a + col])
               let v2 = Int(bBase[b + col])
               sumRaw += abs(v1 - v2)
@@ -226,32 +287,61 @@ private struct Stripes {
           let denom = Double(samples * columns)
           let score = (Double(sumEdge) + 0.35 * Double(sumRaw)) / denom
           scores.append((delta, score))
-          if score < bestScore {
-            bestScore = score
-            bestDelta = delta
+        }
+      }
+    }
+    guard !scores.isEmpty else {
+      ScrollDiagnostics.log("softAlign reject=noDetail")
+      return nil
+    }
+    // Collect up to 6 best non-adjacent candidate offsets (separated by >6px)
+    // and verify them at full native pixel resolution with softSeam.
+    // This prevents blurry 80-column thumbnails from falsely rejecting chat
+    // threads with similar bubble shapes while still catching repeated content.
+    scores.sort { $0.score < $1.score }
+    var peaks = [(delta: Int, score: Double)]()
+    let bestScore = scores[0].score
+    guard bestScore <= 8.0 else {
+      ScrollDiagnostics.log(
+        String(format: "softAlign reject=bestScore bestDelta=%d bestScore=%.2f", scores[0].delta, bestScore))
+      return nil
+    }
+    let cutoff = min(10.0, max(bestScore * 2.8, bestScore + 4.0))
+    for entry in scores where entry.score <= cutoff {
+      if peaks.allSatisfy({ abs($0.delta - entry.delta) > 6 }) {
+        peaks.append(entry)
+        if peaks.count >= 6 { break }
+      }
+    }
+
+    var uniqueMatch: (shift: Int, seam: Int, meanDiff: Double)?
+    for peak in peaks {
+      var bestForPeak: (shift: Int, seam: Int, meanDiff: Double)?
+      let lo = peak.delta == 0 ? 0 : max(1, peak.delta - 1)
+      let hi = peak.delta == 0 ? 0 : min(limit, peak.delta + 1)
+      for candidate in lo...hi {
+        if let result = softSeam(next, shift: candidate, trim: trim) {
+          if bestForPeak == nil || result.meanDiff < bestForPeak!.meanDiff {
+            bestForPeak = (candidate, result.seam, result.meanDiff)
           }
         }
       }
-    }
-    guard bestDelta > 0, bestScore <= 6.5 else { return nil }
-    // Require a decisive uniqueness gap against non-adjacent offsets so periodic
-    // patterns or identical rows are never falsely joined.
-    var secondBest = Double.greatestFiniteMagnitude
-    for entry in scores where abs(entry.delta - bestDelta) > 6 {
-      if entry.score < secondBest { secondBest = entry.score }
-    }
-    guard secondBest >= max(bestScore * 2.0, bestScore + 2.5) else { return nil }
-
-    var verified: (shift: Int, seam: Int, meanDiff: Double)?
-    for candidate in max(1, bestDelta - 1)...min(limit, bestDelta + 1) {
-      if let result = softSeam(next, shift: candidate, trim: trim) {
-        if verified == nil || result.meanDiff < verified!.meanDiff {
-          verified = (candidate, result.seam, result.meanDiff)
+      if let found = bestForPeak {
+        if uniqueMatch != nil {
+          // Two distinct non-adjacent offsets verified cleanly => ambiguous periodic content.
+          ScrollDiagnostics.log(
+            "softAlign reject=ambiguous first=\(uniqueMatch!.shift) second=\(found.shift)")
+          return nil
         }
+        uniqueMatch = found
       }
     }
-    guard let verified else { return nil }
-    return (verified.shift, verified.seam)
+    guard let verified = uniqueMatch else {
+      ScrollDiagnostics.log(
+        String(format: "softAlign reject=noSeam bestDelta=%d bestScore=%.2f peaks=%d", scores[0].delta, bestScore, peaks.count))
+      return nil
+    }
+    return (verified.shift, verified.shift == 0 ? 0 : verified.seam)
   }
 
   func alignment(to next: Stripes) -> (shift: Int, seam: Int)? {
@@ -352,6 +442,7 @@ struct ScrollJoin {
   private var waitingForMotion = false
   private var madeProgress = false
   private var stationaryReads = 0
+  private var syncedInitialFrame = false
   private var active = true
   @Published private(set) var automatic = false
   @Published private(set) var needsAccessibility = false
@@ -389,6 +480,7 @@ struct ScrollJoin {
     preview = first
     liveStrip = Self.previewStrip(from: first)
     self.complete = complete
+    ScrollDiagnostics.reset("session start first=\(first.width)x\(first.height)")
   }
   func show(
     on screen: NSScreen, region: Region, driver: ScrollDriver?,
@@ -568,7 +660,28 @@ struct ScrollJoin {
   @discardableResult func accept(_ frame: CGImage) -> Bool {
     guard active else { return false }
     do {
-      let change = try join.append(frame)
+      var change = try join.append(frame)
+      // The pre-selection `first` snapshot is captured while Lumado is active and
+      // the target window is still inactive. If the very first live frame after
+      // activating the target window changed appearance before any scroll began,
+      // adopt it as the clean active-window baseline instead of aborting auto-scroll.
+      if !syncedInitialFrame {
+        syncedInitialFrame = true
+        if change == .unmatched, automatic, join.count == 1, !waitingForMotion,
+          let refreshed = try? ScrollJoin(frame)
+        {
+          ScrollDiagnostics.log(
+            "rebaseline first live active frame \(frame.width)x\(frame.height)")
+          join = refreshed
+          height = join.output.height
+          preview = join.output
+          liveStrip = Self.previewStrip(from: join.output)
+          change = .unchanged
+        }
+      }
+      ScrollDiagnostics.log(
+        "accept frame=\(frame.width)x\(frame.height) change=\(change) count=\(join.count) auto=\(automatic) wait=\(waitingForMotion)"
+      )
       switch change {
       case .appended:
         height = join.output.height

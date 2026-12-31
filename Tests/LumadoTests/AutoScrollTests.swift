@@ -252,4 +252,31 @@ extension ScrollTests {
     session.finish(false)
     XCTAssertEqual(results, [nil])
   }
+
+  @MainActor func testFirstLiveActiveFrameRebaselinesInsteadOfAbortingAutoScroll() throws {
+    let source = page()
+    var steps = 0
+    var results = [Int?]()
+    // Simulate a stale pre-selection `first` snapshot that doesn't match the live
+    // active window on tick #1 (before any wheel event has fired).
+    let staleFirst = Fixture.card(width: source.width, height: 400)
+    let session = try ScrollSession(first: staleFirst) { results.append($0?.height) }
+    session.configure(
+      ScrollDriver(
+        allowed: { true }, onTarget: { true },
+        advance: {
+          steps += 1
+          return true
+        }))
+    XCTAssertTrue(session.automatic)
+    XCTAssertTrue(session.accept(frame(source, 0)))
+    XCTAssertFalse(session.warning)
+    XCTAssertTrue(session.automatic)
+    XCTAssertEqual(steps, 1)
+    XCTAssertTrue(session.accept(frame(source, 160)))
+    XCTAssertEqual(session.sectionCount, 2)
+    XCTAssertEqual(session.height, 560)
+    session.requestFinish()
+    XCTAssertEqual(results, [560])
+  }
 }

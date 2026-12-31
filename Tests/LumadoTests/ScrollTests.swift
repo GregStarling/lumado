@@ -355,4 +355,60 @@ final class ScrollTests: XCTestCase {
     XCTAssertEqual(try join.append(try renderViewport(scrollTop: 100)), .unmatched)
     XCTAssertEqual(try join.append(try renderViewport(scrollTop: 990)), .unmatched)
   }
+
+  func testShiftZeroWithRetinaOverlayScrollbarAndTintShiftStaysUnchanged() throws {
+    // Reproduces Messages activating and fading in a 32px Retina overlay scrollbar
+    // on the right edge before any scrolling has occurred (shift == 0), then scrolling.
+    let width = 1200
+    let viewport = 700
+    func render(scrollTop: Int, activeTint: Bool, showScrollbar: Bool) throws -> CGImage {
+      let ctx = try XCTUnwrap(
+        CGContext(
+          data: nil, width: width, height: viewport, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+      ctx.fill(CGRect(x: 0, y: 0, width: width, height: viewport))
+      for idx in 0..<18 {
+        let localTop = 20 + idx * 96 - scrollTop
+        let localBottom = localTop + 70
+        guard localBottom > 0, localTop < viewport else { continue }
+        let outgoing = idx % 2 == 1
+        let rect = CGRect(
+          x: outgoing ? 320 : 30, y: viewport - localBottom, width: 820, height: 70)
+        let blueShift: CGFloat = activeTint ? 0.04 : 0.0
+        ctx.setFillColor(
+          outgoing
+            ? CGColor(red: 0.14 + blueShift, green: 0.56 + blueShift, blue: 0.98, alpha: 1)
+            : CGColor(red: 0.92, green: 0.92, blue: 0.94, alpha: 1))
+        ctx.fill(rect)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        ("Chat bubble #\(idx) with unique text \(idx * 31)" as NSString).draw(
+          at: CGPoint(x: rect.minX + 16, y: rect.minY + 24),
+          withAttributes: [
+            .font: NSFont.systemFont(ofSize: 18, weight: .medium),
+            .foregroundColor: outgoing ? NSColor.white : NSColor.black,
+          ])
+        NSGraphicsContext.restoreGraphicsState()
+      }
+      if showScrollbar {
+        // 32px-wide Retina overlay scrollbar thumb near the right edge.
+        ctx.setFillColor(CGColor(gray: 0.45, alpha: 1))
+        ctx.fill(CGRect(x: width - 38, y: 120, width: 22, height: 320))
+      }
+      return try XCTUnwrap(ctx.makeImage())
+    }
+
+    var join = try ScrollJoin(render(scrollTop: 0, activeTint: false, showScrollbar: false))
+    // Tick #1 after activation: same scroll position, slight tint shift + Retina scrollbar.
+    XCTAssertEqual(
+      try join.append(render(scrollTop: 0, activeTint: true, showScrollbar: true)), .unchanged)
+    // Next scroll step with scrollbar still visible joins cleanly.
+    XCTAssertEqual(
+      try join.append(render(scrollTop: 220, activeTint: true, showScrollbar: true)), .appended(220))
+    XCTAssertEqual(
+      try join.append(render(scrollTop: 440, activeTint: true, showScrollbar: true)), .appended(220))
+    XCTAssertEqual(join.count, 3)
+  }
 }
