@@ -30,7 +30,7 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#0a2
 @media(max-height:420px){dialog[open]{overflow:auto}#tasks{overflow:visible}}
 </style>
 <main>
-<header><strong><img src="bird.png" width="40" height="40" alt=""> Lumado</strong><span class="tag">1.0.6 · Build 20 · macOS 15 or later</span></header>
+<header><strong><img src="bird.png" width="40" height="40" alt=""> Lumado</strong><span class="tag">1.0.7 · Build 21 · macOS 15 or later</span></header>
 <h1>Show me what changed.</h1>
 <p>Try the sample below to capture a change, compare two versions and share the result.</p>
 <p>Open the disk image, drag Lumado to Applications, then open it from there. You don’t need an account. Captures start on your Mac.</p>
@@ -98,7 +98,7 @@ el('swap').onclick=()=>{
 }
 const fields=['usual','setup','speed','friction','versions','switch']
 function reply(){
- return ['Lumado 1.0.6 build 20 feedback',...fields.map(id=>{
+ return ['Lumado 1.0.7 build 21 feedback',...fields.map(id=>{
  const field=el(id)
  return field.value.trim()?field.parentElement.firstChild.textContent+'\n'+field.value.trim():''
  })].filter(Boolean).join('\n\n')
