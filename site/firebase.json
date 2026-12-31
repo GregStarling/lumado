@@ -28,7 +28,7 @@
     "redirects": [
       {
         "source": "/download",
-        "destination": "https://github.com/GregStarling/lumado/releases/download/v1.0.9/Lumado-1.0.9.dmg",
+        "destination": "https://github.com/GregStarling/lumado/releases/download/v1.0.10/Lumado-1.0.10.dmg",
         "type": 302
       },
       { "source": "/comparison", "destination": "/compare", "type": 301 },
