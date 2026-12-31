@@ -323,6 +323,68 @@ private actor TextIndexer {
       }
     } catch { failure = error.localizedDescription }
   }
+
+  /// Captures currently active in an editor, review, share, or caption flow must not
+  /// be removed out from under the user by background retention cleanup.
+  func inUseCaptureIDs(protectSelected: Bool = false) -> Set<String> {
+    var protected = Set<String>()
+    if let id = outgoing?.item.id { protected.insert(id) }
+    if let id = outgoing?.earlier?.id { protected.insert(id) }
+    if let id = captioning?.id { protected.insert(id) }
+    if let selected,
+      protectSelected || reviewing || !undoList.isEmpty || !redoList.isEmpty
+    {
+      protected.insert(selected)
+    }
+    return protected
+  }
+
+  func expiredCaptures(
+    for policy: MediaRetention, now: Date = Date(),
+    protectedIDs: Set<String> = [], protectSelected: Bool = false
+  ) -> [Capture] {
+    guard policy != .never else { return [] }
+    let protected = protectedIDs.union(inUseCaptureIDs(protectSelected: protectSelected))
+    return items.filter { policy.isExpired($0, now: now) && !protected.contains($0.id) }
+  }
+
+  @discardableResult
+  func pruneExpiredCaptures(
+    for policy: MediaRetention, now: Date = Date(),
+    protectedIDs: Set<String> = [], protectSelected: Bool = false
+  ) -> Int {
+    let expired = expiredCaptures(
+      for: policy, now: now, protectedIDs: protectedIDs, protectSelected: protectSelected)
+    guard !expired.isEmpty else { return 0 }
+    var removedIDs = Set<String>()
+    for item in expired {
+      do {
+        try library.remove(item)
+        indexingJobs[item.id]?.cancel()
+        indexingJobs[item.id] = nil
+        scans[item.id] = nil
+        removedIDs.insert(item.id)
+      } catch {
+        // Skip items that could not be removed and continue cleaning remaining ones.
+      }
+    }
+    guard !removedIDs.isEmpty else { return 0 }
+    indexing = !indexingJobs.isEmpty
+    let wasSelected = selected.map { removedIDs.contains($0) } ?? false
+    items.removeAll { removedIDs.contains($0.id) }
+    if wasSelected {
+      dismissPreview()
+      outgoing = nil
+      reviewing = false
+      selected = nil
+      base = nil
+      preview = nil
+      undoList = []
+      redoList = []
+      if let first = items.first { select(first) }
+    }
+    return removedIDs.count
+  }
   func exported(_ item: Capture) throws -> URL {
     if !item.image {
       let file = library.original(item)

@@ -426,6 +426,83 @@ enum SystemShortcutConflict {
   }
 }
 
+enum MediaRetention: Int, CaseIterable, Identifiable, Equatable {
+  case never = 0
+  case days7 = 7
+  case days30 = 30
+  case days90 = 90
+  case days365 = 365
+
+  static let key = "autoDeleteDays"
+
+  var id: Int { rawValue }
+
+  var days: Int? {
+    self == .never ? nil : rawValue
+  }
+
+  var label: String {
+    switch self {
+    case .never: return "Off (keep forever)"
+    case .days7: return "After 7 days"
+    case .days30: return "After 30 days"
+    case .days90: return "After 90 days"
+    case .days365: return "After 365 days"
+    }
+  }
+
+  static func current(defaults: UserDefaults = .standard) -> MediaRetention {
+    MediaRetention(rawValue: defaults.integer(forKey: key)) ?? .never
+  }
+
+  static func set(_ value: MediaRetention, defaults: UserDefaults = .standard) {
+    defaults.set(value.rawValue, forKey: key)
+  }
+
+  func cutoff(now: Date = Date()) -> Date? {
+    guard let days else { return nil }
+    return now.addingTimeInterval(-TimeInterval(days) * 86_400)
+  }
+
+  func isExpired(_ item: Capture, now: Date = Date()) -> Bool {
+    guard let limit = cutoff(now: now) else { return false }
+    return item.created < limit
+  }
+
+  /// Removes stale temporary `Lumado-<UUID>` export directories older than `maxAge`.
+  @discardableResult
+  static func cleanTemporaryExports(
+    in directory: URL = FileManager.default.temporaryDirectory,
+    maxAge: TimeInterval = 86_400,
+    now: Date = Date()
+  ) -> Int {
+    let fm = FileManager.default
+    guard
+      let entries = try? fm.contentsOfDirectory(
+        at: directory,
+        includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey, .creationDateKey],
+        options: [.skipsHiddenFiles])
+    else { return 0 }
+    let limit = now.addingTimeInterval(-maxAge)
+    var removed = 0
+    for url in entries {
+      let name = url.lastPathComponent
+      guard name.hasPrefix("Lumado-") else { continue }
+      let suffix = String(name.dropFirst("Lumado-".count))
+      guard UUID(uuidString: suffix) != nil else { continue }
+      guard
+        let values = try? url.resourceValues(
+          forKeys: [.isDirectoryKey, .contentModificationDateKey, .creationDateKey]),
+        values.isDirectory == true,
+        let timestamp = values.contentModificationDate ?? values.creationDate,
+        timestamp < limit
+      else { continue }
+      if (try? fm.removeItem(at: url)) != nil { removed += 1 }
+    }
+    return removed
+  }
+}
+
 struct PreferencesView: View {
   @ObservedObject var shortcuts: Shortcuts
   let sharing: () -> Void
@@ -434,12 +511,42 @@ struct PreferencesView: View {
   @State var issue = ""
   @ObservedObject var access: MacAccess
   let setup: () -> Void
+  var back: () -> Void = {}
+  var openLibrary: () -> Void = {}
+  var countExpired: (MediaRetention) -> Int = { _ in 0 }
+  var cleanUpNow: (MediaRetention) -> Int = { _ in 0 }
   @AppStorage("afterCapture") var after = "preview"
   @AppStorage(DeleteConfirmation.key) var confirmBeforeDeleting = true
   @AppStorage(DockVisibility.key) var showInDock = true
+  @AppStorage(MediaRetention.key) var autoDeleteDays = MediaRetention.never.rawValue
+  @State private var expiredCount = 0
+  @State private var cleanupMessage = ""
   @State private var keyMonitor: Any?
+  private var retentionPolicy: MediaRetention {
+    MediaRetention(rawValue: autoDeleteDays) ?? .never
+  }
   var body: some View {
-    ScrollView {
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        Button(action: back) {
+          Label("Back to Lumado", systemImage: "chevron.left")
+            .font(.system(size: 13, weight: .medium))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.sapphire)
+        .accessibilityLabel("Back to Lumado")
+        .help("Close Settings and return to Lumado")
+        Spacer()
+        Button("Open Library", action: openLibrary)
+          .buttonStyle(.link)
+          .font(.callout)
+          .foregroundStyle(Color.actionBlue)
+          .help("Open the Lumado library window")
+      }
+      .padding(.horizontal, 18)
+      .padding(.vertical, 10)
+      Divider()
+      ScrollView {
       Form {
       Section("Capture") {
         HStack {
@@ -472,6 +579,48 @@ struct PreferencesView: View {
         if !issue.isEmpty { Text(issue).foregroundStyle(Color.reviewInk) }
         Toggle("Confirm before deleting versions", isOn: $confirmBeforeDeleting)
           .toggleStyle(SkyCheckbox())
+        HStack {
+          Text("Auto-delete media")
+          Spacer()
+          Picker("Auto-delete media", selection: $autoDeleteDays) {
+            ForEach(MediaRetention.allCases) { option in
+              Text(option.label).tag(option.rawValue)
+            }
+          }.labelsHidden()
+        }
+        if retentionPolicy != .never {
+          HStack(spacing: 8) {
+            if expiredCount > 0 {
+              Text(
+                "\(expiredCount) \(expiredCount == 1 ? "capture" : "captures") older than \(retentionPolicy.rawValue) days ready to remove."
+              )
+              .font(.caption)
+              .foregroundStyle(Color.secondaryInk)
+              Spacer(minLength: 4)
+              Button("Clean up now") {
+                let removed = cleanUpNow(retentionPolicy)
+                cleanupMessage =
+                  removed > 0
+                  ? "Removed \(removed) expired \(removed == 1 ? "capture" : "captures")."
+                  : "Nothing to remove right now."
+                expiredCount = countExpired(retentionPolicy)
+              }
+              .buttonStyle(.link)
+              .font(.caption.weight(.medium))
+              .foregroundStyle(Color.actionBlue)
+            } else if !cleanupMessage.isEmpty {
+              Text(cleanupMessage)
+                .font(.caption)
+                .foregroundStyle(Color.secondaryInk)
+            } else {
+              Text(
+                "Local captures older than \(retentionPolicy.rawValue) days are deleted automatically. Shared links and saved copies aren’t affected."
+              )
+              .font(.caption)
+              .foregroundStyle(Color.secondaryInk)
+            }
+          }
+        }
         Toggle(
           "Show in Dock",
           isOn: Binding(
@@ -667,11 +816,20 @@ struct PreferencesView: View {
         }
       }
       }.formStyle(SkyForm())
+      }
     }
       .frame(width: 510, height: 750).lumadoStage()
+      .onAppear {
+        expiredCount = countExpired(retentionPolicy)
+      }
+      .onChange(of: autoDeleteDays) { _, _ in
+        cleanupMessage = ""
+        expiredCount = countExpired(retentionPolicy)
+      }
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
         login = SMAppService.mainApp.status
         access.refresh()
+        expiredCount = countExpired(retentionPolicy)
         if !shortcuts.systemConflicts.isEmpty && shortcuts.recordingIndex == nil {
           let before = shortcuts.systemConflicts
           shortcuts.refreshConflicts()

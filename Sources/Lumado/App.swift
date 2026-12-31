@@ -101,11 +101,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   var launcher: NSWindow?
   let quickPopover = NSPopover()
   private var statusMenu: NSMenu?
+  enum SettingsReturnTarget: Equatable {
+    case launcher
+    case library
+  }
   var prefs: NSWindow?
+  var settingsReturnTarget: SettingsReturnTarget = .launcher
   private var updateWindow: NSWindow?
   var access: MacAccess!
   private var guide: NSPanel?
   private var accessTimer: Timer?
+  private var retentionTimer: Timer?
   var flyout: NSPanel?
   var pins = [NSPanel]()
   #if canImport(Sparkle)
@@ -198,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       s.onPreview = { [weak self] item in self?.preview(item) }
       s.onImport = { [weak self] in self?.choose() }
       s.onPin = { [weak self] image in self?.pin(image) }
-      s.onSettings = { [weak self] in self?.settings() }
+      s.onSettings = { [weak self] in self?.openSettings(returningTo: .library) }
       s.onOpen = { [weak self] in self?.open() }
     }
     window = NSWindow(
@@ -222,6 +228,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     shortcuts.trigger = { [weak self] index in self?.performCommand(index) }
     window.setFrameAutosaveName("Lumado Library")
     menus()
+    _ = runRetentionCleanup()
+    retentionTimer?.invalidate()
+    retentionTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+      Task { @MainActor in
+        _ = self?.runRetentionCleanup()
+      }
+    }
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if recorder?.deferQuit() == true { return .terminateLater }
@@ -245,9 +258,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     files.forEach(studio.ingest)
     return true
   }
-  private func quickView() -> QuickCapture {
+  private func quickView(isPopover: Bool = false) -> QuickCapture {
     QuickCapture(
-      studio: studio, recorder: recorder, access: access, shortcuts: shortcuts
+      studio: studio, recorder: recorder, access: access, shortcuts: shortcuts,
+      isPopover: isPopover
     ) { [weak self] action in
       self?.performQuickAction(action)
     }
@@ -260,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     result.appearance = NSAppearance(named: .aqua)
     result.isReleasedWhenClosed = false
     result.delegate = self
-    result.contentView = NSHostingView(rootView: quickView())
+    result.contentView = NSHostingView(rootView: quickView(isPopover: false))
     result.collectionBehavior = [.moveToActiveSpace]
     result.center()
     return result
@@ -323,7 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     isFlipped ? .maxY : .minY
   }
   func configureQuickPopover() {
-    let controller = NSHostingController(rootView: quickView())
+    let controller = NSHostingController(rootView: quickView(isPopover: true))
     controller.sizingOptions = .preferredContentSize
     controller.preferredContentSize = QuickCapture.size
     controller.safeAreaRegions = []
@@ -348,7 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   func performQuickAction(_ action: QuickCapture.Action) {
     switch action {
-    case .video, .gif, .updates, .delete: break
+    case .video, .gif, .updates, .delete, .settings: break
     default: hideLauncher()
     }
     switch action {
@@ -367,7 +381,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     case .launcher: showLauncher()
     case .locate: locateMenuBarItem()
     case .library: open()
-    case .settings: settings()
+    case .settings:
+      quickPopover.close()
+      openSettings(returningTo: .launcher)
     case .updates: checkForUpdates()
     case .setup: showAccessGuide()
     case .uploads: performCommand(7)
@@ -460,6 +476,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     if !access.state.screen { access.openPane() }
   }
   func windowWillClose(_ notification: Notification) {
+    if let closed = notification.object as? NSWindow, let prefs, closed === prefs {
+      if settingsReturnTarget == .library, window?.isVisible == true {
+        window.makeKeyAndOrderFront(nil)
+      } else if launcher?.isVisible == true {
+        launcher?.makeKeyAndOrderFront(nil)
+      }
+    }
     if let updateWindow, (notification.object as? NSWindow) === updateWindow {
       self.updateWindow = nil
     }
@@ -521,7 +544,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     updateWindow?.makeKeyAndOrderFront(nil)
   }
-  @objc func settings() {
+  func pendingShareCaptureIDs() -> Set<String> {
+    guard let sharing else { return [] }
+    return Set(sharing.jobs.filter { $0.link == nil }.map(\.captureID))
+  }
+
+  func expiredCaptureCount(for policy: MediaRetention, now: Date = Date()) -> Int {
+    guard let studio else { return 0 }
+    return studio.expiredCaptures(
+      for: policy, now: now, protectedIDs: pendingShareCaptureIDs(),
+      protectSelected: window?.isVisible == true
+    ).count
+  }
+
+  @discardableResult
+  func runRetentionCleanup(
+    policy: MediaRetention? = nil,
+    now: Date = Date(),
+    defaults: UserDefaults = .standard,
+    cleanTempExports: Bool = true
+  ) -> Int {
+    guard let studio else { return 0 }
+    let activePolicy = policy ?? MediaRetention.current(defaults: defaults)
+    guard activePolicy != .never else { return 0 }
+    let removed = studio.pruneExpiredCaptures(
+      for: activePolicy,
+      now: now,
+      protectedIDs: pendingShareCaptureIDs(),
+      protectSelected: window?.isVisible == true)
+    if cleanTempExports {
+      _ = MediaRetention.cleanTemporaryExports(now: now)
+    }
+    return removed
+  }
+
+  func returnFromSettings() {
+    prefs?.orderOut(nil)
+    switch settingsReturnTarget {
+    case .library: open()
+    case .launcher: showLauncher()
+    }
+  }
+
+  func openLibraryFromSettings() {
+    prefs?.orderOut(nil)
+    open()
+  }
+
+  func openSettings(returningTo target: SettingsReturnTarget? = nil) {
+    if let target {
+      settingsReturnTarget = target
+    } else if window?.isKeyWindow == true {
+      settingsReturnTarget = .library
+    } else {
+      settingsReturnTarget = .launcher
+    }
+    quickPopover.close()
     access.refresh()
     if prefs == nil {
       let p = NSWindow(
@@ -529,16 +607,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
           rootView: PreferencesView(
             shortcuts: shortcuts, sharing: { [weak self] in self?.sharing.showSettings() },
             update: { [weak self] in self?.checkForUpdates() }, access: access,
-            setup: { [weak self] in self?.showAccessGuide() })))
+            setup: { [weak self] in self?.showAccessGuide() },
+            back: { [weak self] in self?.returnFromSettings() },
+            openLibrary: { [weak self] in self?.openLibraryFromSettings() },
+            countExpired: { [weak self] policy in self?.expiredCaptureCount(for: policy) ?? 0 },
+            cleanUpNow: { [weak self] policy in
+              self?.runRetentionCleanup(policy: policy) ?? 0
+            })))
       p.appearance = NSAppearance(named: .aqua)
       p.title = "Lumado Settings"
       p.isReleasedWhenClosed = false
       p.styleMask = [.titled, .closable]
+      p.delegate = self
       p.center()
       prefs = p
     }
     NSApp.activate(ignoringOtherApps: true)
     prefs?.makeKeyAndOrderFront(nil)
+  }
+
+  @objc func settings() {
+    openSettings()
   }
   @objc func choose() {
     NSApp.activate(ignoringOtherApps: true)
@@ -634,6 +723,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       button.addSubview(dropTarget(frame: button.bounds))
     }
     let menu = NSMenu()
+    let openApp = menu.addItem(
+      withTitle: "Open App", action: #selector(dispatchQuickAction(_:)), keyEquivalent: "")
+    openApp.target = self
+    openApp.representedObject = QuickCapture.Action.launcher
+    menu.addItem(.separator())
     let names =
       Shortcuts.commands + [
         "Settings…", "Sharing destinations…", "Uploads…", "Stop recording", "Open file…",

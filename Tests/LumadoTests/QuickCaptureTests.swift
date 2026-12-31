@@ -503,4 +503,170 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertEqual(reopened.label(for: 0), "⇧⌘4")
     XCTAssertEqual(reopened.label(for: 2), "⇧⌘3")
   }
+
+  @MainActor func testSettingsKeepsLauncherAndNavigatesBackToOriginatingWindow() async throws {
+    _ = NSApplication.shared
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let suite = "com.lumado.test.settingsnav.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: root)
+    }
+    let delegate = AppDelegate()
+    try delegate.bootstrap(at: root, isolated: true)
+    delegate.shortcuts = Shortcuts(defaults: defaults, bindings: [])
+    let launcher = delegate.makeLauncher()
+    delegate.launcher = launcher
+    launcher.orderBack(nil)
+    defer {
+      delegate.prefs?.orderOut(nil)
+      launcher.orderOut(nil)
+      delegate.window.orderOut(nil)
+    }
+
+    // Opening Settings from Quick Capture must keep the launcher window open and return to it.
+    XCTAssertTrue(launcher.isVisible)
+    delegate.performQuickAction(.settings)
+    let prefs = try XCTUnwrap(delegate.prefs)
+    XCTAssertTrue(prefs.delegate === delegate)
+    XCTAssertEqual(delegate.settingsReturnTarget, .launcher)
+    XCTAssertTrue(launcher.isVisible)
+
+    // Returning from Settings closes Settings and focuses Quick Capture.
+    delegate.returnFromSettings()
+    XCTAssertFalse(prefs.isVisible)
+    XCTAssertTrue(launcher.isVisible)
+
+    // Opening Settings from Library remembers Library as the return target.
+    delegate.openSettings(returningTo: .library)
+    XCTAssertEqual(delegate.settingsReturnTarget, .library)
+    delegate.returnFromSettings()
+    XCTAssertFalse(prefs.isVisible)
+    XCTAssertTrue(delegate.window.isVisible)
+
+    // Open Library shortcut from Settings closes Settings and opens Library.
+    delegate.openSettings(returningTo: .launcher)
+    delegate.openLibraryFromSettings()
+    XCTAssertFalse(prefs.isVisible)
+    XCTAssertTrue(delegate.window.isVisible)
+  }
+
+  @MainActor func testPopoverModeShowsOpenAppOnlyInPopover() async throws {
+    _ = NSApplication.shared
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let delegate = AppDelegate()
+    try delegate.bootstrap(at: root, isolated: true)
+
+    let launcher = delegate.makeLauncher()
+    let launcherHost = try XCTUnwrap(launcher.contentView as? NSHostingView<QuickCapture>)
+    XCTAssertFalse(launcherHost.rootView.isPopover)
+
+    delegate.configureQuickPopover()
+    let popoverHost = try XCTUnwrap(
+      delegate.quickPopover.contentViewController as? NSHostingController<QuickCapture>)
+    XCTAssertTrue(popoverHost.rootView.isPopover)
+  }
+
+  @MainActor func testMediaRetentionOptionsDefaultsAndSafePruning() async throws {
+    _ = NSApplication.shared
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let tempExports = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "TempExportTest-" + UUID().uuidString)
+    let suite = "com.lumado.test.retention.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: root)
+      try? FileManager.default.removeItem(at: tempExports)
+    }
+
+    // Defaults strictly to Off and offers 7, 30, 90, and 365 day options.
+    XCTAssertEqual(MediaRetention.current(defaults: defaults), .never)
+    XCTAssertEqual(MediaRetention.allCases.map(\.rawValue), [0, 7, 30, 90, 365])
+    MediaRetention.set(.days30, defaults: defaults)
+    XCTAssertEqual(MediaRetention.current(defaults: defaults), .days30)
+    defaults.set(999, forKey: MediaRetention.key)
+    XCTAssertEqual(MediaRetention.current(defaults: defaults), .never)
+
+    // Seed captures at different ages: 2 days, 10 days, 45 days, 120 days, 400 days.
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let delegate = AppDelegate()
+    try delegate.bootstrap(at: root, isolated: true)
+    defer { delegate.studio.indexingJobs.values.forEach { $0.cancel() } }
+    let studio = try XCTUnwrap(delegate.studio)
+
+    func addCapture(title: String, daysAgo: Double) throws -> Capture {
+      let id = UUID().uuidString
+      let item = Capture(
+        id: id, group: id, version: 1,
+        created: now.addingTimeInterval(-daysAgo * 86_400),
+        title: title, suffix: "png", indexed: true)
+      let image = Fixture.card(width: 120, height: 80)
+      try studio.library.store(item, data: try Raster.encode(image))
+      try studio.library.thumbnail(item, image: image)
+      studio.items.insert(item, at: 0)
+      return item
+    }
+
+    let c2 = try addCapture(title: "Fresh 2d", daysAgo: 2)
+    let c10 = try addCapture(title: "Ten 10d", daysAgo: 10)
+    let c45 = try addCapture(title: "FortyFive 45d", daysAgo: 45)
+    let c120 = try addCapture(title: "HundredTwenty 120d", daysAgo: 120)
+    let c400 = try addCapture(title: "Old 400d", daysAgo: 400)
+    studio.select(c2)
+
+    // Off policy deletes nothing.
+    XCTAssertEqual(studio.pruneExpiredCaptures(for: .never, now: now), 0)
+    XCTAssertEqual(studio.items.count, 5)
+
+    // 365-day policy deletes only the 400-day capture and its files on disk.
+    let oldOriginal = studio.library.original(c400)
+    let oldThumb = studio.library.thumb(c400)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: oldOriginal.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: oldThumb.path))
+    XCTAssertEqual(studio.pruneExpiredCaptures(for: .days365, now: now), 1)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: oldOriginal.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: oldThumb.path))
+    XCTAssertEqual(Set(studio.items.map(\.id)), Set([c2.id, c10.id, c45.id, c120.id]))
+
+    // 90-day policy respects protected IDs (e.g. pending upload) and active edits.
+    XCTAssertEqual(
+      studio.pruneExpiredCaptures(for: .days90, now: now, protectedIDs: [c120.id]), 0)
+    XCTAssertEqual(studio.items.count, 4)
+
+    // Selecting c120 with protectSelected keeps it while pruning unlocked 30-day items (c45).
+    studio.select(c120)
+    XCTAssertEqual(
+      studio.pruneExpiredCaptures(for: .days30, now: now, protectSelected: true), 1)
+    XCTAssertEqual(Set(studio.items.map(\.id)), Set([c2.id, c10.id, c120.id]))
+
+    // Without protection, 7-day policy removes c10 and c120, leaving only c2 and updating selection.
+    XCTAssertEqual(studio.pruneExpiredCaptures(for: .days7, now: now), 2)
+    XCTAssertEqual(studio.items.map(\.id), [c2.id])
+    XCTAssertEqual(studio.selected, c2.id)
+    XCTAssertEqual(try studio.library.load().map(\.id), [c2.id])
+
+    // Stale temporary Lumado-<UUID> export folders are cleaned, while fresh and unrelated folders stay.
+    let fm = FileManager.default
+    try fm.createDirectory(at: tempExports, withIntermediateDirectories: true)
+    let staleExport = tempExports.appendingPathComponent("Lumado-" + UUID().uuidString)
+    let freshExport = tempExports.appendingPathComponent("Lumado-" + UUID().uuidString)
+    let unrelated = tempExports.appendingPathComponent("Lumado-not-a-uuid")
+    for dir in [staleExport, freshExport, unrelated] {
+      try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    try fm.setAttributes(
+      [.modificationDate: now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: staleExport.path)
+    try fm.setAttributes(
+      [.modificationDate: now.addingTimeInterval(-3600)], ofItemAtPath: freshExport.path)
+    try fm.setAttributes(
+      [.modificationDate: now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: unrelated.path)
+
+    XCTAssertEqual(MediaRetention.cleanTemporaryExports(in: tempExports, now: now), 1)
+    XCTAssertFalse(fm.fileExists(atPath: staleExport.path))
+    XCTAssertTrue(fm.fileExists(atPath: freshExport.path))
+    XCTAssertTrue(fm.fileExists(atPath: unrelated.path))
+  }
 }

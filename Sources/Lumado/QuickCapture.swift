@@ -18,6 +18,7 @@ struct QuickCapture: View {
   @ObservedObject var recorder: RecordingController
   @ObservedObject var access: MacAccess
   var shortcuts: Shortcuts? = nil
+  var isPopover = false
   let perform: (Action) -> Void
   @FocusState private var searching: Bool
   @State var query = ""
@@ -54,10 +55,30 @@ struct QuickCapture: View {
           LumadoWordmark()
         }
         Spacer()
+        if isPopover {
+          Button {
+            perform(.launcher)
+          } label: {
+            Label("Open App", systemImage: "macwindow")
+              .font(.system(size: 12, weight: .medium))
+              .padding(.horizontal, 8)
+              .frame(height: 24)
+              .background(Color.sapphire.opacity(0.10), in: Capsule())
+              .foregroundStyle(Color.sapphire)
+              .fixedSize()
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Open App")
+          .help("Open Lumado in its own window")
+        }
         Glyph("arrow.up.circle", "Uploads") { perform(.uploads) }
         Glyph("gearshape", "Settings — shortcuts & auto-copy (⌘,)") { perform(.settings) }
         Menu {
-          Button("Find Lumado in Menu Bar") { perform(.locate) }
+          if isPopover {
+            Button("Open App") { perform(.launcher) }
+          } else {
+            Button("Find Lumado in Menu Bar") { perform(.locate) }
+          }
           Button("Paste image or file") { perform(.paste) }
           Button("Import file…") { perform(.importFile) }
           Button("Sharing destinations…") { perform(.sharing) }
