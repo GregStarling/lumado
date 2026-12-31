@@ -592,9 +592,24 @@ private struct LibraryRow: View {
           : (hovering ? Color.actionBlue.opacity(0.08) : Color.clear),
         in: RoundedRectangle(cornerRadius: 9)
       ).contentShape(Rectangle())
-    }.buttonStyle(.plain).help(item.display)
+    }.buttonStyle(.plain).help("Click to open \(item.display), or drag into any chat or app")
       .accessibilityAddTraits(selected ? .isSelected : [])
       .onHover { hovering = $0 }
+      .onDrag {
+        studio.dragProvider(for: item)
+      } preview: {
+        Group {
+          if let thumbnail = NSImage(contentsOf: studio.library.thumb(item)) {
+            Image(nsImage: thumbnail).resizable().scaledToFit()
+              .frame(maxWidth: 160, maxHeight: 110)
+              .clipShape(RoundedRectangle(cornerRadius: 8))
+          } else {
+            Label(item.title, systemImage: item.movie ? "film" : "photo")
+              .padding(.horizontal, 10).padding(.vertical, 6)
+              .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+          }
+        }
+      }
       .contextMenu {
         Button("Open", action: onSelect)
         Button("Copy") { studio.copy(item) }

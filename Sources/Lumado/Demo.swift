@@ -119,6 +119,19 @@ enum Fixture {
         shortcuts: keys, sharing: {}, update: {}, login: .notRegistered,
         access: access, setup: {}
       ).defaultAppStorage(defaults), "Settings")
+    let conflictKeys = Shortcuts(defaults: defaults, bindings: []) { [:] }
+    conflictKeys.useMacScreenshotDefaults()
+    try panelShot(
+      PreferencesView(
+        shortcuts: conflictKeys, sharing: {}, update: {}, login: .notRegistered,
+        access: access, setup: {}
+      ).defaultAppStorage(defaults), "SettingsConflict")
+    try panelShot(
+      ShortcutConflictGuideView(
+        shortcuts: conflictKeys,
+        tracked: ShortcutConflictGuideController.trackedItems(from: conflictKeys),
+        reopenSettings: {}, close: {}),
+      "ShortcutGuide")
     let sharing = SharingController(directory: temp) { _, _ in }
     try panelShot(
       SharePreferences(controller: sharing, draft: ShareSettings())

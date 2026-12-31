@@ -333,8 +333,23 @@ private struct RecentRow: View {
           }
           Spacer(minLength: 0)
         }.contentShape(Rectangle())
-      }.buttonStyle(.plain).help("Open \(item.display)")
+      }.buttonStyle(.plain).help("Click to open \(item.display), or drag into any chat or app")
         .accessibilityLabel("Open \(item.display)")
+        .onDrag {
+          studio.dragProvider(for: item)
+        } preview: {
+          Group {
+            if item.image, let thumb = NSImage(contentsOf: studio.library.thumb(item)) {
+              Image(nsImage: thumb).resizable().scaledToFit()
+                .frame(maxWidth: 160, maxHeight: 110)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else {
+              Label(item.title, systemImage: item.movie ? "film" : "photo")
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            }
+          }
+        }
       Group {
         Glyph("doc.on.doc", item.image ? "Copy image" : "Copy file") { studio.copy(item) }
         if let link = item.shared {

@@ -155,6 +155,28 @@ final class QuickCaptureTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: loadedURL.deletingLastPathComponent()) }
     XCTAssertTrue(FileManager.default.fileExists(atPath: loadedURL.path))
     XCTAssertEqual(try Raster.load(loadedURL).width, 200)
+
+    // Recent Captures & Library dragProvider provides both file URL and PNG for images.
+    let recentProvider = studio.dragProvider(for: item)
+    XCTAssertTrue(recentProvider.hasItemConformingToTypeIdentifier("public.file-url"))
+    XCTAssertTrue(recentProvider.hasItemConformingToTypeIdentifier("public.png"))
+    XCTAssertEqual(recentProvider.suggestedName, "Chat drop.png")
+    let recentURL = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<URL, Error>) in
+      recentProvider.loadItem(forTypeIdentifier: "public.file-url") { value, error in
+        if let error {
+          cont.resume(throwing: error)
+        } else if let data = value as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+          cont.resume(returning: url)
+        } else if let url = value as? URL {
+          cont.resume(returning: url)
+        } else {
+          cont.resume(throwing: Problem("Missing file URL"))
+        }
+      }
+    }
+    defer { try? FileManager.default.removeItem(at: recentURL.deletingLastPathComponent()) }
+    XCTAssertTrue(FileManager.default.fileExists(atPath: recentURL.path))
+    XCTAssertEqual(try Raster.load(recentURL).width, 200)
   }
 
   @MainActor func testDockMenuAndLoginLaunch() async throws {
@@ -468,9 +490,16 @@ final class QuickCaptureTests: XCTestCase {
     XCTAssertEqual(reopened.systemConflicts[0]?.symbolicID, "30")
     XCTAssertEqual(reopened.systemConflicts[2]?.symbolicID, "28")
 
+    let tracked = ShortcutConflictGuideController.trackedItems(from: reopened)
+    XCTAssertEqual(tracked.map(\.combo.display), ["⇧⌘4", "⇧⌘3"])
+    XCTAssertEqual(
+      tracked.map(\.builtIn.name),
+      ["Save picture of selected area as a file", "Save picture of screen as a file"])
+
     simulatedAppleHotKeys = ["28": ["enabled": false], "30": ["enabled": false]]
     reopened.register()
     XCTAssertTrue(reopened.systemConflicts.isEmpty)
+    XCTAssertTrue(ShortcutConflictGuideController.trackedItems(from: reopened).isEmpty)
     XCTAssertEqual(reopened.label(for: 0), "⇧⌘4")
     XCTAssertEqual(reopened.label(for: 2), "⇧⌘3")
   }

@@ -112,6 +112,7 @@ enum SystemShortcutConflict {
 
   @MainActor static func openKeyboardSettings() {
     let urls = [
+      "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Shortcuts",
       "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
       "x-apple.systempreferences:com.apple.preference.keyboard?Shortcuts",
     ]
@@ -548,26 +549,46 @@ struct PreferencesView: View {
           }.buttonStyle(.link).foregroundStyle(Color.secondaryInk).font(.callout)
             .help("Restore default ⌥⇧⌘ shortcuts")
         }
-        ForEach(Shortcuts.commands.indices, id: \.self) { i in
-          HStack(spacing: 8) {
-            Text(Shortcuts.commands[i])
-            Spacer()
-            if shortcuts.systemConflicts[i] != nil {
-              Text("Used by macOS").font(.caption.weight(.medium)).foregroundStyle(Color.reviewInk)
-            } else if shortcuts.issues.contains(i) {
-              Text("Unavailable").font(.caption.weight(.medium)).foregroundStyle(Color.reviewInk)
+        if !shortcuts.systemConflicts.isEmpty {
+          VStack(alignment: .leading, spacing: 8) {
+            let sorted = shortcuts.systemConflicts.keys.sorted()
+            Text("To let Lumado use Apple’s screenshot shortcuts:")
+              .font(.callout.weight(.semibold))
+              .foregroundStyle(Color.reviewInk)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("1. Click **Open Keyboard Shortcuts…** below (a floating guide stays next to System Settings).")
+              Text("2. In the Keyboard Shortcuts popup’s **left sidebar**, click **Screenshots** (ignore Dock or Modifier Keys).")
+              Text("3. Uncheck the matching Apple shortcut(s) and click **Done**:")
             }
-            ShortcutRecorderRow(
-              combo: shortcuts.combos[i],
-              isRecording: shortcuts.recordingIndex == i,
-              hasIssue: shortcuts.issues.contains(i) || shortcuts.systemConflicts[i] != nil,
-              onStart: { startRecording(index: i) },
-              onCancel: { stopRecording() },
-              onClear: {
-                stopRecording()
-                shortcuts.set(nil, for: i)
-              })
+            .font(.caption)
+            .foregroundStyle(Color.stageInk)
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+              ForEach(sorted, id: \.self) { index in
+                if let combo = shortcuts.combos[index], let builtIn = shortcuts.systemConflicts[index] {
+                  Text("• \(combo.display) — uncheck “\(builtIn.name)”")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.stageInk)
+                }
+              }
+            }
+            .padding(.leading, 10)
+            HStack(spacing: 10) {
+              Button("Open Keyboard Shortcuts…") {
+                ShortcutConflictGuideController.shared.show(shortcuts: shortcuts)
+                SystemShortcutConflict.openKeyboardSettings()
+              }.buttonStyle(PrimaryAction())
+              Button("Check again") {
+                shortcuts.register()
+              }.buttonStyle(QuietAction())
+            }
           }
+          .padding(11)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Color.reviewInk.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+          .overlay(
+            RoundedRectangle(cornerRadius: 10)
+              .strokeBorder(Color.reviewInk.opacity(0.24), lineWidth: 1))
         }
         if let activeIndex = shortcuts.recordingIndex {
           VStack(alignment: .leading, spacing: 6) {
@@ -605,39 +626,32 @@ struct PreferencesView: View {
             RoundedRectangle(cornerRadius: 9)
               .strokeBorder(Color.actionBlue.opacity(0.2), lineWidth: 1))
         }
-        if !shortcuts.systemConflicts.isEmpty {
-          VStack(alignment: .leading, spacing: 8) {
-            let sorted = shortcuts.systemConflicts.keys.sorted()
-            Text(
-              "Turn off Apple’s built-in shortcut in System Settings → Keyboard → Keyboard Shortcuts → Screenshots so Lumado can use it:"
-            )
-            .font(.callout)
-            .foregroundStyle(Color.reviewInk)
-            .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 3) {
-              ForEach(sorted, id: \.self) { index in
-                if let combo = shortcuts.combos[index], let builtIn = shortcuts.systemConflicts[index] {
-                  Text("• \(combo.display) — uncheck “\(builtIn.name)”")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.stageInk)
-                }
-              }
-            }
-            HStack(spacing: 10) {
-              Button("Open Keyboard Shortcuts…") {
+        ForEach(Shortcuts.commands.indices, id: \.self) { i in
+          HStack(spacing: 8) {
+            Text(Shortcuts.commands[i])
+            Spacer()
+            if shortcuts.systemConflicts[i] != nil {
+              Button("Used by macOS — Fix…") {
+                ShortcutConflictGuideController.shared.show(shortcuts: shortcuts)
                 SystemShortcutConflict.openKeyboardSettings()
-              }.buttonStyle(PrimaryAction())
-              Button("Check again") {
-                shortcuts.register()
-              }.buttonStyle(QuietAction())
+              }
+              .buttonStyle(.link)
+              .font(.caption.weight(.medium))
+              .foregroundStyle(Color.reviewInk)
+            } else if shortcuts.issues.contains(i) {
+              Text("Unavailable").font(.caption.weight(.medium)).foregroundStyle(Color.reviewInk)
             }
+            ShortcutRecorderRow(
+              combo: shortcuts.combos[i],
+              isRecording: shortcuts.recordingIndex == i,
+              hasIssue: shortcuts.issues.contains(i) || shortcuts.systemConflicts[i] != nil,
+              onStart: { startRecording(index: i) },
+              onCancel: { stopRecording() },
+              onClear: {
+                stopRecording()
+                shortcuts.set(nil, for: i)
+              })
           }
-          .padding(11)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(Color.reviewInk.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-          .overlay(
-            RoundedRectangle(cornerRadius: 10)
-              .strokeBorder(Color.reviewInk.opacity(0.24), lineWidth: 1))
         }
       } header: {
         Text("Global shortcuts")
@@ -754,6 +768,243 @@ private struct ShortcutRecorderRow: View {
         .help("Turn off this shortcut")
       }
     }
+  }
+}
+
+struct TrackedShortcutConflict: Identifiable, Equatable {
+  let index: Int
+  let combo: ShortcutCombo
+  let builtIn: SystemShortcutConflict.BuiltIn
+  var id: Int { index }
+}
+
+/// Floats beside System Settings so users can follow the exact sidebar clicks
+/// and watch each shortcut flip to a green checkmark as they uncheck Apple's defaults.
+@MainActor final class ShortcutConflictGuideController {
+  static let shared = ShortcutConflictGuideController()
+  private var panel: NSPanel?
+
+  static func trackedItems(from shortcuts: Shortcuts) -> [TrackedShortcutConflict] {
+    shortcuts.systemConflicts.keys.sorted().compactMap { index in
+      guard let combo = shortcuts.combos[index], let builtIn = shortcuts.systemConflicts[index]
+      else { return nil }
+      return TrackedShortcutConflict(index: index, combo: combo, builtIn: builtIn)
+    }
+  }
+
+  func show(shortcuts: Shortcuts) {
+    let tracked = Self.trackedItems(from: shortcuts)
+    guard !tracked.isEmpty else {
+      close()
+      return
+    }
+    close()
+    let p = NSPanel(
+      contentRect: .zero,
+      styleMask: [.nonactivatingPanel, .titled, .closable, .fullSizeContentView],
+      backing: .buffered, defer: false)
+    p.appearance = NSAppearance(named: .aqua)
+    p.title = "Switch Mac Screenshot Shortcuts"
+    p.titleVisibility = .hidden
+    p.titlebarAppearsTransparent = true
+    p.hidesOnDeactivate = false
+    p.isReleasedWhenClosed = false
+    p.isMovableByWindowBackground = true
+    p.level = .floating
+    p.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+    let host = NSHostingView(
+      rootView: ShortcutConflictGuideView(
+        shortcuts: shortcuts,
+        tracked: tracked,
+        reopenSettings: { SystemShortcutConflict.openKeyboardSettings() },
+        close: { [weak self] in self?.close() }))
+    p.contentView = host
+    p.setContentSize(host.fittingSize)
+    let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+      ?? NSScreen.main
+    if let area = screen?.visibleFrame {
+      let origin = CGPoint(
+        x: area.maxX - p.frame.width - 20,
+        y: area.maxY - p.frame.height - 24)
+      p.setFrameOrigin(origin)
+    }
+    panel = p
+    p.orderFrontRegardless()
+  }
+
+  func close() {
+    panel?.orderOut(nil)
+    panel?.contentView = nil
+    panel = nil
+  }
+}
+
+struct ShortcutConflictGuideView: View {
+  @ObservedObject var shortcuts: Shortcuts
+  let tracked: [TrackedShortcutConflict]
+  let reopenSettings: () -> Void
+  let close: () -> Void
+
+  private var allResolved: Bool {
+    tracked.allSatisfy { shortcuts.systemConflicts[$0.index] == nil }
+  }
+
+  private func isResolved(_ item: TrackedShortcutConflict) -> Bool {
+    shortcuts.systemConflicts[item.index] == nil
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(spacing: 8) {
+        Image(systemName: allResolved ? "checkmark.circle.fill" : "keyboard")
+          .font(.system(size: 18, weight: .semibold))
+          .foregroundStyle(allResolved ? Color.sapphire : Color.actionBlue)
+        Text(allResolved ? "Lumado shortcuts are active!" : "Turn off Apple’s default shortcuts")
+          .font(.system(size: 15, weight: .semibold, design: .rounded))
+          .foregroundStyle(Color.stageInk)
+        Spacer(minLength: 4)
+        Button(action: close) {
+          Image(systemName: "xmark.circle.fill")
+            .font(.system(size: 15))
+            .foregroundStyle(Color.secondaryInk.opacity(0.65))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close guide")
+      }
+
+      if allResolved {
+        let keys = tracked.map(\.combo.display).joined(separator: " and ")
+        Text("You’re all set — \(keys) now trigger Lumado directly.")
+          .font(.callout)
+          .foregroundStyle(Color.stageInk)
+          .fixedSize(horizontal: false, vertical: true)
+      } else {
+        VStack(alignment: .leading, spacing: 8) {
+          stepRow("1", "In the Keyboard Shortcuts popup’s **left sidebar**, click **Screenshots** (ignore Dock or Modifier Keys):")
+
+          // Mini visual map of the macOS Keyboard Shortcuts sidebar so users spot Screenshots immediately.
+          VStack(alignment: .leading, spacing: 2) {
+            sidebarRow("Dock", icon: "dock.rectangle", highlighted: false)
+            sidebarRow("Keyboard", icon: "keyboard", highlighted: false)
+            sidebarRow("Input Sources", icon: "globe", highlighted: false)
+            sidebarRow("Screenshots", icon: "camera.viewfinder", highlighted: true)
+            sidebarRow("Spotlight", icon: "magnifyingglass", highlighted: false)
+          }
+          .padding(7)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Color.stageInk.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+          .overlay(
+            RoundedRectangle(cornerRadius: 9)
+              .strokeBorder(Color.actionBlue.opacity(0.18), lineWidth: 1))
+
+          Text("If the popup isn’t open yet, click **Keyboard Shortcuts…** in System Settings first.")
+            .font(.caption2)
+            .foregroundStyle(Color.secondaryInk)
+            .fixedSize(horizontal: false, vertical: true)
+
+          stepRow("2", "Uncheck these boxes, then click **Done**:")
+        }
+      }
+
+      VStack(alignment: .leading, spacing: 6) {
+        ForEach(tracked) { item in
+          let done = isResolved(item)
+          HStack(spacing: 8) {
+            Image(systemName: done ? "checkmark.circle.fill" : "square")
+              .font(.system(size: 13.5, weight: .semibold))
+              .foregroundStyle(done ? Color.sapphire : Color.reviewInk)
+            VStack(alignment: .leading, spacing: 1) {
+              Text(item.builtIn.name)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(done ? Color.secondaryInk : Color.stageInk)
+                .strikethrough(done)
+              Text(done ? "\(item.combo.display) ready in Lumado" : "Uncheck \(item.combo.display)")
+                .font(.caption2)
+                .foregroundStyle(done ? Color.sapphire : Color.reviewInk)
+            }
+            Spacer(minLength: 4)
+            Text(item.combo.display)
+              .font(.system(size: 11.5, weight: .semibold))
+              .monospacedDigit()
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(
+                (done ? Color.sapphire : Color.reviewInk).opacity(0.12),
+                in: RoundedRectangle(cornerRadius: 5))
+              .foregroundStyle(done ? Color.sapphire : Color.reviewInk)
+          }
+          .padding(.horizontal, 9)
+          .padding(.vertical, 6)
+          .background(.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
+          .overlay(
+            RoundedRectangle(cornerRadius: 8)
+              .strokeBorder(
+                (done ? Color.sapphire : Color.reviewInk).opacity(0.24), lineWidth: 1))
+        }
+      }
+
+      HStack {
+        if !allResolved {
+          Button("Reopen Settings") { reopenSettings() }
+            .buttonStyle(.link)
+            .font(.callout)
+            .foregroundStyle(Color.actionBlue)
+        } else {
+          Text("Updates automatically").font(.caption).foregroundStyle(Color.secondaryInk)
+        }
+        Spacer()
+        Button(allResolved ? "Done" : "Close", action: close)
+          .actionStyle(primary: allResolved)
+      }
+    }
+    .padding(16)
+    .frame(width: 344)
+    .fixedSize(horizontal: false, vertical: true)
+    .lumadoStage()
+    .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+      guard shortcuts.recordingIndex == nil else { return }
+      let before = shortcuts.systemConflicts
+      shortcuts.refreshConflicts()
+      if shortcuts.systemConflicts != before {
+        shortcuts.register()
+      }
+    }
+  }
+
+  private func stepRow(_ number: String, _ text: LocalizedStringKey) -> some View {
+    HStack(alignment: .top, spacing: 7) {
+      Text(number)
+        .font(.system(size: 10.5, weight: .bold))
+        .foregroundStyle(.white)
+        .frame(width: 17, height: 17)
+        .background(Color.actionBlue, in: Circle())
+        .padding(.top, 1)
+      Text(text)
+        .font(.caption)
+        .foregroundStyle(Color.stageInk)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func sidebarRow(_ title: String, icon: String, highlighted: Bool) -> some View {
+    HStack(spacing: 6) {
+      Image(systemName: icon)
+        .font(.system(size: 10.5, weight: .semibold))
+        .frame(width: 14)
+      Text(title)
+        .font(.system(size: 11.5, weight: highlighted ? .semibold : .regular))
+      Spacer()
+      if highlighted {
+        Text("← Click here")
+          .font(.system(size: 10.5, weight: .bold))
+      }
+    }
+    .foregroundStyle(highlighted ? .white : Color.secondaryInk.opacity(0.8))
+    .padding(.horizontal, 7)
+    .padding(.vertical, highlighted ? 4 : 2)
+    .background(
+      highlighted ? Color.actionBlue : Color.clear,
+      in: RoundedRectangle(cornerRadius: 5, style: .continuous))
   }
 }
 

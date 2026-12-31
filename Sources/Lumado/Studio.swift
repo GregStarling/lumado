@@ -340,6 +340,36 @@ private actor TextIndexer {
     try Raster.encode(img).write(to: url, options: .atomic)
     return url
   }
+
+  /// Build an NSItemProvider suitable for dragging a capture (rendered PNG with
+  /// edits/redactions, or original MP4/GIF file) into chat windows, browsers, or Finder.
+  func dragProvider(for item: Capture) -> NSItemProvider {
+    let provider: NSItemProvider
+    if let url = try? exported(item) {
+      provider = NSItemProvider(object: url as NSURL)
+    } else {
+      provider = NSItemProvider()
+    }
+    provider.suggestedName = "\(item.title).\(item.image ? "png" : item.suffix)"
+    if item.image {
+      let renderedImage = try? rendered(item)
+      provider.registerDataRepresentation(
+        forTypeIdentifier: UTType.png.identifier, visibility: .all
+      ) { completion in
+        do {
+          if let renderedImage {
+            completion(try Raster.encode(renderedImage), nil)
+          } else {
+            completion(nil, Problem("Could not render image."))
+          }
+        } catch {
+          completion(nil, error)
+        }
+        return nil
+      }
+    }
+    return provider
+  }
   func rendered(_ snapshot: Capture) throws -> CGImage? {
     guard let item = items.first(where: { $0.id == snapshot.id }) else {
       throw Problem("This version was deleted.")
