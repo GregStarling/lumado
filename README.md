@@ -2,11 +2,11 @@
 
 Take a screenshot, mark the part that matters, and paste it into a chat with your coding agent or teammates. Recapture the same area and compare the fix side by side. Lumado works offline without an account.
 
-**[Download Lumado 1.0.6 for Mac](https://github.com/GregStarling/lumado/releases/download/v1.0.6/Lumado-1.0.6.dmg)**
+**[Download Lumado 1.0.7 for Mac](https://github.com/GregStarling/lumado/releases/download/v1.0.7/Lumado-1.0.7.dmg)**
 
 Free for Apple silicon Macs with macOS 15 or later. The signed and notarized installer includes an offline guide. Optional sharing through your own server or storage provider may incur hosting costs.
 
-[Website](https://lumado.app/) &nbsp; [Compare prices](https://lumado.app/compare) &nbsp; [Release notes and checksum](https://github.com/GregStarling/lumado/releases/tag/v1.0.6)
+[Website](https://lumado.app/) &nbsp; [Compare prices](https://lumado.app/compare) &nbsp; [Release notes and checksum](https://github.com/GregStarling/lumado/releases/tag/v1.0.7)
 
 Quit any running copy of Lumado. Open the disk image, drag **Lumado** into **Applications** and open it from there. Choose **Set up screen access** to capture your screen, or try the sample in an empty library without granting permission. The **Lumado Guide** folder on the disk image includes an offline walkthrough, sample pages and source code.
 
