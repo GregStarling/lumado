@@ -50,6 +50,7 @@ export async function migrate() {
       await c.query(await readFile(new URL('../schema.sql', import.meta.url), 'utf8'))
       await c.query('insert into lumado_schema values(1)')
     }
+    await c.query("create index if not exists idx_jobs_running on jobs(updated_at) where state = 'running'")
   })
 }
 export const limit = Number(process.env.MAX_UPLOAD_BYTES || 524288000),

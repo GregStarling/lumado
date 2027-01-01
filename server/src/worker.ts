@@ -204,7 +204,7 @@ async function cleanup() {
 
 type Lane = 'fast' | 'heavy'
 
-const CLAIM_FAST_SQL = `
+export const CLAIM_FAST_SQL = `
   select j.*
   from jobs j
   where (
@@ -227,7 +227,7 @@ const CLAIM_FAST_SQL = `
   for update skip locked
 `
 
-const CLAIM_HEAVY_SQL = `
+export const CLAIM_HEAVY_SQL = `
   select j.*
   from jobs j
   where (

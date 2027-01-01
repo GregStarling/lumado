@@ -428,7 +428,7 @@ async function launchServer({ s3 = null, extraEnv = {} } = {}) {
     await rm(root, { recursive: true, force: true })
   }
 
-  return { origin, root, tmpDir, filesDir, db, auth, ownerId, api, shutdown, close }
+  return { origin, root, tmpDir, filesDir, db, env, auth, ownerId, api, shutdown, close }
 }
 
 const samplePng = await sharp({
@@ -1114,4 +1114,100 @@ test('Existing-item version placement failure rolls back pending media_versions 
   ).rows[0]
   assert.equal(v2Row.sha256, v2Sha)
   assert.equal(sha256(s3.objects.get(v2Row.storage_key).buf), v2Sha)
+})
+
+test('Worker claim queries use idx_jobs_poll + idx_jobs_running (no Seq Scan) with 20k done jobs and migrate() creates index on existing DBs', async (t) => {
+  const srv = await launchServer({ s3: null, extraEnv: { ROLE: 'web' } })
+  t.after(() => srv.close())
+
+  // 1. Verify idx_jobs_running exists on a fresh DB initialized from schema.sql
+  const hasIdx = async () =>
+    (
+      await srv.db.query(
+        "select indexdef from pg_indexes where schemaname = 'public' and tablename = 'jobs' and indexname = 'idx_jobs_running'",
+      )
+    ).rows[0]?.indexdef ?? null
+
+  assert.ok(await hasIdx(), 'Fresh DB must have idx_jobs_running')
+
+  // 2. Simulate upgrading an existing v1 DB (lumado_schema version=1 already present, idx_jobs_running missing)
+  await srv.db.query('drop index idx_jobs_running')
+  assert.equal(await hasIdx(), null)
+  assert.equal((await srv.db.query('select version from lumado_schema where version = 1')).rowCount, 1)
+
+  // Re-run migrate() via dist/core.js against the existing v1 DB and assert idx_jobs_running is created idempotently
+  execFileSync(
+    process.execPath,
+    ['--input-type=module', '-e', "import { migrate, db } from './dist/core.js'; await migrate(); await migrate(); await db.end()"],
+    { env: srv.env },
+  )
+  const recreated = await hasIdx()
+  assert.ok(recreated, 'migrate() must create idx_jobs_running on existing v1 databases')
+  assert.match(recreated, /updated_at/i)
+  assert.match(recreated, /state = 'running'/i)
+
+  // 3. Seed 20,000 historical 'done' jobs (plus realistic idle queued cleanup job & 1 active running job)
+  await srv.db.query(
+    `insert into jobs(kind, payload, state, attempts, run_after, created_at, updated_at)
+     select
+       'process_media',
+       jsonb_build_object('mediaId', md5(g::text)),
+       'done',
+       1,
+       now() - (g || ' seconds')::interval,
+       now() - (g || ' seconds')::interval,
+       now() - (g || ' seconds')::interval
+     from generate_series(1, 20000) as g`,
+  )
+  await srv.db.query(
+    "update jobs set run_after = now() + interval '15 minutes' where kind = 'cleanup_uploads'",
+  )
+  await srv.db.query(
+    `insert into jobs(kind, payload, state, attempts, updated_at)
+     values('process_media', '{"mediaId":"00000000-0000-0000-0000-000000000001"}'::jsonb, 'running', 1, now())`,
+  )
+  await srv.db.query('analyze jobs')
+
+  // Import exact production SQL queries from compiled worker.js
+  process.env.APP_ORIGIN ||= 'http://127.0.0.1:49999'
+  process.env.CONTENT_ORIGIN ||= 'http://localhost:49999'
+  process.env.APP_SECRET ||= '0'.repeat(64)
+  process.env.DATABASE_URL ||= 'postgres://postgres:unused@127.0.0.1:1/postgres'
+  const { CLAIM_FAST_SQL, CLAIM_HEAVY_SQL } = await import('../dist/worker.js')
+
+  function walkPlan(node, out = { seqScansOnJobs: [], indexNames: [] }) {
+    if (!node || typeof node !== 'object') return out
+    if (node['Node Type'] === 'Seq Scan' && node['Relation Name'] === 'jobs') {
+      out.seqScansOnJobs.push(node)
+    }
+    if (typeof node['Index Name'] === 'string') {
+      out.indexNames.push(node['Index Name'])
+    }
+    if (Array.isArray(node.Plans)) {
+      for (const child of node.Plans) walkPlan(child, out)
+    }
+    return out
+  }
+
+  for (const [name, sql] of [
+    ['CLAIM_FAST_SQL', CLAIM_FAST_SQL],
+    ['CLAIM_HEAVY_SQL', CLAIM_HEAVY_SQL],
+  ]) {
+    const res = await srv.db.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`, [900_000])
+    const rootPlan = res.rows[0]['QUERY PLAN'][0].Plan
+    const stats = walkPlan(rootPlan)
+    assert.equal(
+      stats.seqScansOnJobs.length,
+      0,
+      `${name} must NOT Seq Scan jobs with 20k done rows; plan: ${JSON.stringify(rootPlan)}`,
+    )
+    assert.ok(
+      stats.indexNames.includes('idx_jobs_poll'),
+      `${name} should use idx_jobs_poll; saw indexes: ${stats.indexNames.join(', ')}`,
+    )
+    assert.ok(
+      stats.indexNames.includes('idx_jobs_running'),
+      `${name} should use idx_jobs_running; saw indexes: ${stats.indexNames.join(', ')}`,
+    )
+  }
 })

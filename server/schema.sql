@@ -144,6 +144,7 @@ CREATE TABLE jobs (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_jobs_poll ON jobs(run_after) WHERE state = 'queued';
+CREATE INDEX IF NOT EXISTS idx_jobs_running ON jobs(updated_at) WHERE state = 'running';
 CREATE TABLE sessions (
   token_hash text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
