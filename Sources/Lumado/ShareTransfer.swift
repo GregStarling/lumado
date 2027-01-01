@@ -34,10 +34,14 @@ struct ShareHTTPFailure: LocalizedError {
 final class ShareTransfer {
   static let threshold = 5 * 1024 * 1024
   static let defaultPartConcurrency = 4
+  static let defaultInitialPartConcurrency = 2
+  static let defaultFastPartRampThreshold: TimeInterval = 8.0
   private(set) var job: ShareJob
   let file: URL
   let credentials: ShareCredentials
   let maxPartConcurrency: Int
+  let initialPartConcurrency: Int
+  let fastPartRampThreshold: TimeInterval
   private let session: URLSession
   private let onChange: @MainActor (ShareJob) throws -> Void
   var settings: ShareSettings { job.settings }
@@ -49,12 +53,16 @@ final class ShareTransfer {
     job: ShareJob, file: URL, credentials: ShareCredentials,
     configuration: URLSessionConfiguration = .ephemeral,
     maxPartConcurrency: Int = ShareTransfer.defaultPartConcurrency,
+    initialPartConcurrency: Int = ShareTransfer.defaultInitialPartConcurrency,
+    fastPartRampThreshold: TimeInterval = ShareTransfer.defaultFastPartRampThreshold,
     onChange: @escaping @MainActor (ShareJob) throws -> Void = { _ in }
   ) {
     self.job = job
     self.file = file
     self.credentials = credentials
     self.maxPartConcurrency = max(1, maxPartConcurrency)
+    self.initialPartConcurrency = max(1, min(self.maxPartConcurrency, initialPartConcurrency))
+    self.fastPartRampThreshold = fastPartRampThreshold
     self.onChange = onChange
     configuration.httpCookieStorage = nil
     configuration.urlCache = nil
@@ -174,6 +182,54 @@ final class ShareTransfer {
   func saveETag(_ response: HTTPURLResponse, number: Int) async throws {
     let tag = try extractETag(response, number: number)
     try await saveETagValue(tag, number: number)
+  }
+
+  /// Uploads multipart parts with gentle adaptive concurrency: starts at `initialPartConcurrency`
+  /// (default 2) and ramps to `maxPartConcurrency` (default 4) once a part completes faster than
+  /// `fastPartRampThreshold` (default 8.0 s, >= ~5 Mbps/stream), staying at 2 on slow cellular links.
+  @discardableResult
+  func uploadPartsConcurrently<Part: Sendable>(
+    _ parts: [Part],
+    startingConcurrency: Int? = nil,
+    partNumber: @escaping @Sendable (Part) -> Int,
+    upload: @escaping @Sendable (Part) async throws -> String
+  ) async throws -> Int {
+    guard !parts.isEmpty else { return startingConcurrency ?? initialPartConcurrency }
+    let maxLimit = max(1, min(maxPartConcurrency, parts.count))
+    let startLimit = startingConcurrency ?? initialPartConcurrency
+    var targetConcurrency = max(1, min(startLimit, maxLimit))
+    let rampThreshold = fastPartRampThreshold
+    try await withThrowingTaskGroup(of: (Int, String, TimeInterval).self) { group in
+      var nextIndex = 0
+      var inFlight = 0
+      func fill() {
+        while inFlight < targetConcurrency && nextIndex < parts.count {
+          let part = parts[nextIndex]
+          nextIndex += 1
+          inFlight += 1
+          group.addTask {
+            try Task.checkCancellation()
+            let started = ContinuousClock.now
+            let tag = try await upload(part)
+            let elapsed = started.duration(to: .now)
+            let seconds =
+              Double(elapsed.components.seconds)
+              + Double(elapsed.components.attoseconds) / 1e18
+            return (partNumber(part), tag, seconds)
+          }
+        }
+      }
+      fill()
+      while let (number, tag, elapsedSeconds) = try await group.next() {
+        inFlight -= 1
+        try await saveETagValue(tag, number: number)
+        if targetConcurrency < maxLimit && elapsedSeconds < rampThreshold {
+          targetConcurrency = maxLimit
+        }
+        fill()
+      }
+    }
+    return targetConcurrency
   }
 
   func finish(url: URL, item: String?) async throws {
@@ -352,6 +408,7 @@ extension ShareTransfer {
     guard let id = job.uploadID else { throw ShareProblem("Missing upload session.") }
     let count = (size - 1) / job.partSize + 1
     let base = try ShareSettings.validatedURL(settings.server)
+    var partConcurrency = initialPartConcurrency
     while true {
       if info["item"] != nil { return info }
       // Object storage may have finalized the file before the server committed.
@@ -396,28 +453,14 @@ extension ShareTransfer {
         pendingParts.append((number: num, request: req))
       }
       if !pendingParts.isEmpty {
-        let concurrency = max(1, min(maxPartConcurrency, pendingParts.count))
-        try await withThrowingTaskGroup(of: (Int, String).self) { group in
-          var nextIndex = 0
-          func enqueueNext() {
-            guard nextIndex < pendingParts.count else { return }
-            let part = pendingParts[nextIndex]
-            nextIndex += 1
-            group.addTask { [self] in
-              try Task.checkCancellation()
-              let body = try self.chunk(part.number, handle, size)
-              let (_, res) = try await self.send(part.request, body: body)
-              let tag = try self.extractETag(res, number: part.number)
-              return (part.number, tag)
-            }
-          }
-          for _ in 0..<concurrency {
-            enqueueNext()
-          }
-          while let (number, tag) = try await group.next() {
-            try await saveETagValue(tag, number: number)
-            enqueueNext()
-          }
+        partConcurrency = try await uploadPartsConcurrently(
+          pendingParts,
+          startingConcurrency: partConcurrency,
+          partNumber: { $0.number }
+        ) { [self] part in
+          let body = try self.chunk(part.number, handle, size)
+          let (_, res) = try await self.send(part.request, body: body)
+          return try self.extractETag(res, number: part.number)
         }
       }
       guard job.etags.count > before else {

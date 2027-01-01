@@ -957,4 +957,220 @@ final class ShareConcurrencyTests: XCTestCase {
       shared.contains("resumed-poll") && controller.activeIDs.isEmpty
     }
   }
+
+  // MARK: - 9. Adaptive multipart concurrency: fast link ramps 2 -> 4
+
+  func testAdaptiveMultipartConcurrencyRampsFastLinkFromTwoToFour() async throws {
+    let dir = try tempFolder()
+    let partSize = 512 * 1024
+    let partCount = 10
+    let file = dir.appendingPathComponent("fast-ramp.mp4")
+    let payload = try makePatternFile(at: file, size: partSize * partCount)
+
+    // Test both Direct S3 and Lumado Server paths with default adaptive config (2 -> 4, threshold 8.0s).
+    for mode in ["s3", "server"] {
+      struct RampState {
+        var active = 0
+        var maxBeforeFirstFinish = 0
+        var maxOverall = 0
+        var finished = 0
+        var parts: [Int: Data] = [:]
+      }
+      let state = LockedState(RampState())
+      let fixtureID = UUID().uuidString
+      defer { ConcurrentHTTPFixture.remove(id: fixtureID) }
+
+      let config = ConcurrentHTTPFixture.configuration(id: fixtureID) { [host] req, body in
+        if mode == "s3" {
+          let query = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+          let qMap = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+          if req.httpMethod == "POST" && qMap["uploads"] != nil {
+            return .success((
+              200, ["Content-Type": "application/xml"],
+              Data("<InitiateMultipartUploadResult><UploadId>up-fast</UploadId></InitiateMultipartUploadResult>".utf8)
+            ))
+          }
+          if req.httpMethod == "PUT", let num = Int(qMap["partNumber"] ?? "") {
+            state.withLock {
+              $0.active += 1
+              if $0.finished == 0 {
+                $0.maxBeforeFirstFinish = max($0.maxBeforeFirstFinish, $0.active)
+              }
+              $0.maxOverall = max($0.maxOverall, $0.active)
+              $0.parts[num] = body
+            }
+            // Part 1 finishes quickly (~20ms); remaining parts hold ~70ms so 4-way ramp overlaps cleanly.
+            Thread.sleep(forTimeInterval: num == 1 ? 0.02 : 0.07)
+            state.withLock {
+              $0.active -= 1
+              $0.finished += 1
+            }
+            return .success((200, ["ETag": "\"fast-\(num)\""], Data()))
+          }
+          if req.httpMethod == "POST" && qMap["uploadId"] == "up-fast" {
+            return .success((
+              200, ["Content-Type": "application/xml"],
+              Data("<CompleteMultipartUploadResult/>".utf8)
+            ))
+          }
+          if req.httpMethod == "HEAD" { return .success((200, [:], Data())) }
+          return .failure(URLError(.badURL))
+        } else {
+          let path = req.url?.path ?? ""
+          if req.httpMethod == "POST" && path == "/api/v1/uploads" {
+            let parts = (1...partCount).map {
+              #"{"part_number":\#($0),"url":"/api/v1/uploads/u-fast/parts/\#($0)"}"#
+            }.joined(separator: ",")
+            let body = #"{"upload_id":"u-fast","part_size":\#(partSize),"parts":[\#(parts)]}"#
+            return .success((201, ["Content-Type": "application/json"], Data(body.utf8)))
+          }
+          if req.httpMethod == "PUT", path.hasPrefix("/api/v1/uploads/u-fast/parts/"),
+            let num = Int(path.split(separator: "/").last ?? "")
+          {
+            state.withLock {
+              $0.active += 1
+              if $0.finished == 0 {
+                $0.maxBeforeFirstFinish = max($0.maxBeforeFirstFinish, $0.active)
+              }
+              $0.maxOverall = max($0.maxOverall, $0.active)
+              $0.parts[num] = body
+            }
+            Thread.sleep(forTimeInterval: num == 1 ? 0.02 : 0.07)
+            state.withLock {
+              $0.active -= 1
+              $0.finished += 1
+            }
+            return .success((200, ["ETag": "\"srv-fast-\(num)\""], Data()))
+          }
+          if req.httpMethod == "POST" && path == "/api/v1/uploads/u-fast/complete" {
+            let body = #"{"item":{"id":"fast-item","status":"ready","share_url":"\#(host)/fast-item"}}"#
+            return .success((201, ["Content-Type": "application/json"], Data(body.utf8)))
+          }
+          return .failure(URLError(.badURL))
+        }
+      }
+
+      var job = ShareJob(
+        captureID: "fast-\(mode)", file: file, title: "Fast Ramp \(mode)",
+        settings: mode == "s3" ? s3Settings() : serverSettings())
+      job.partSize = partSize
+      let transfer = ShareTransfer(
+        job: job, file: file, credentials: credentials, configuration: config)
+      XCTAssertEqual(transfer.initialPartConcurrency, 2)
+      XCTAssertEqual(transfer.maxPartConcurrency, 4)
+      XCTAssertEqual(transfer.fastPartRampThreshold, 8.0)
+
+      let done = try await transfer.run()
+      XCTAssertNotNil(done.link)
+
+      let snap = state.withLock { $0 }
+      XCTAssertEqual(
+        snap.maxBeforeFirstFinish, 2,
+        "[\(mode)] Must start gently at 2 concurrent parts before the first part finishes")
+      XCTAssertEqual(
+        snap.maxOverall, 4,
+        "[\(mode)] Fast link (< 8s per part) must ramp from 2 to 4 concurrent parts")
+      var reassembled = Data()
+      for n in 1...partCount { reassembled.append(try XCTUnwrap(snap.parts[n])) }
+      XCTAssertEqual(reassembled, payload)
+    }
+  }
+
+  // MARK: - 10. Adaptive multipart concurrency: slow link stays steady at 2 with zero timeouts
+
+  func testAdaptiveMultipartConcurrencyStaysAtTwoOnSlowLink() async throws {
+    let dir = try tempFolder()
+    let partSize = 1024 * 1024
+    let partCount = 6
+    let file = dir.appendingPathComponent("slow-link.mp4")
+    let payload = try makePatternFile(at: file, size: partSize * partCount)
+
+    // Simulates a congested <1 Mbps cellular hotspot where each part exceeds the ramp threshold.
+    for mode in ["s3", "server"] {
+      struct SlowState {
+        var active = 0
+        var maxActive = 0
+        var parts: [Int: Data] = [:]
+      }
+      let state = LockedState(SlowState())
+      let fixtureID = UUID().uuidString
+      defer { ConcurrentHTTPFixture.remove(id: fixtureID) }
+
+      let config = ConcurrentHTTPFixture.configuration(id: fixtureID) { [host] req, body in
+        if mode == "s3" {
+          let query = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+          let qMap = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+          if req.httpMethod == "POST" && qMap["uploads"] != nil {
+            return .success((
+              200, ["Content-Type": "application/xml"],
+              Data("<InitiateMultipartUploadResult><UploadId>up-slow</UploadId></InitiateMultipartUploadResult>".utf8)
+            ))
+          }
+          if req.httpMethod == "PUT", let num = Int(qMap["partNumber"] ?? "") {
+            state.withLock {
+              $0.active += 1
+              $0.maxActive = max($0.maxActive, $0.active)
+              $0.parts[num] = body
+            }
+            // Exceeds test rampThreshold (0.06s) -> models slow cellular stream (>= 8.0s in prod).
+            Thread.sleep(forTimeInterval: 0.11)
+            state.withLock { $0.active -= 1 }
+            return .success((200, ["ETag": "\"slow-\(num)\""], Data()))
+          }
+          if req.httpMethod == "POST" && qMap["uploadId"] == "up-slow" {
+            return .success((
+              200, ["Content-Type": "application/xml"],
+              Data("<CompleteMultipartUploadResult/>".utf8)
+            ))
+          }
+          if req.httpMethod == "HEAD" { return .success((200, [:], Data())) }
+          return .failure(URLError(.badURL))
+        } else {
+          let path = req.url?.path ?? ""
+          if req.httpMethod == "POST" && path == "/api/v1/uploads" {
+            let parts = (1...partCount).map {
+              #"{"part_number":\#($0),"url":"/api/v1/uploads/u-slow/parts/\#($0)"}"#
+            }.joined(separator: ",")
+            let body = #"{"upload_id":"u-slow","part_size":\#(partSize),"parts":[\#(parts)]}"#
+            return .success((201, ["Content-Type": "application/json"], Data(body.utf8)))
+          }
+          if req.httpMethod == "PUT", path.hasPrefix("/api/v1/uploads/u-slow/parts/"),
+            let num = Int(path.split(separator: "/").last ?? "")
+          {
+            state.withLock {
+              $0.active += 1
+              $0.maxActive = max($0.maxActive, $0.active)
+              $0.parts[num] = body
+            }
+            Thread.sleep(forTimeInterval: 0.11)
+            state.withLock { $0.active -= 1 }
+            return .success((200, ["ETag": "\"srv-slow-\(num)\""], Data()))
+          }
+          if req.httpMethod == "POST" && path == "/api/v1/uploads/u-slow/complete" {
+            let body = #"{"item":{"id":"slow-item","status":"ready","share_url":"\#(host)/slow-item"}}"#
+            return .success((201, ["Content-Type": "application/json"], Data(body.utf8)))
+          }
+          return .failure(URLError(.badURL))
+        }
+      }
+
+      var job = ShareJob(
+        captureID: "slow-\(mode)", file: file, title: "Slow Link \(mode)",
+        settings: mode == "s3" ? s3Settings() : serverSettings())
+      job.partSize = partSize
+      let transfer = ShareTransfer(
+        job: job, file: file, credentials: credentials, configuration: config,
+        fastPartRampThreshold: 0.06)
+      let done = try await transfer.run()
+      XCTAssertNotNil(done.link)
+
+      let snap = state.withLock { $0 }
+      XCTAssertEqual(
+        snap.maxActive, 2,
+        "[\(mode)] Slow link must stay capped at 2 concurrent parts without ramping to 4")
+      var reassembled = Data()
+      for n in 1...partCount { reassembled.append(try XCTUnwrap(snap.parts[n])) }
+      XCTAssertEqual(reassembled, payload)
+    }
+  }
 }

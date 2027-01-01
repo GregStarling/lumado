@@ -168,37 +168,19 @@ extension ShareTransfer {
         guard let id = job.uploadID else { throw ShareProblem("Missing upload session.") }
         let remaining = (1...count).filter { job.etags[$0] == nil }
         if !remaining.isEmpty {
-            let concurrency = max(1, min(maxPartConcurrency, remaining.count))
             let signer = ShareS3(settings: settings, credentials: credentials)
             let key = job.key
-            try await withThrowingTaskGroup(of: (Int, String).self) { group in
-                var nextIndex = 0
-                func enqueueNext() {
-                    guard nextIndex < remaining.count else { return }
-                    let number = remaining[nextIndex]
-                    nextIndex += 1
-                    group.addTask { [self] in
-                        try Task.checkCancellation()
-                        let body = try self.chunk(number, handle, size)
-                        let request = try signer.request(
-                            method: "PUT",
-                            key: key,
-                            query: ["partNumber": String(number), "uploadId": id],
-                            body: body,
-                            headers: ["content-type": "application/octet-stream"]
-                        )
-                        let (_, response) = try await self.send(request, body: body)
-                        let tag = try self.extractETag(response, number: number)
-                        return (number, tag)
-                    }
-                }
-                for _ in 0..<concurrency {
-                    enqueueNext()
-                }
-                while let (number, tag) = try await group.next() {
-                    try await saveETagValue(tag, number: number)
-                    enqueueNext()
-                }
+            try await uploadPartsConcurrently(remaining, partNumber: { $0 }) { [self] number in
+                let body = try self.chunk(number, handle, size)
+                let request = try signer.request(
+                    method: "PUT",
+                    key: key,
+                    query: ["partNumber": String(number), "uploadId": id],
+                    body: body,
+                    headers: ["content-type": "application/octet-stream"]
+                )
+                let (_, response) = try await self.send(request, body: body)
+                return try self.extractETag(response, number: number)
             }
         }
 
