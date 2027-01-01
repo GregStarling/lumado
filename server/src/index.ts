@@ -40,6 +40,9 @@ app.get('/health', async (req, res) => {
   res.json({ ready: true })
 })
 app.get('/app.js', (req, res) => res.sendFile(fileURLToPath(new URL('./web/app.js', import.meta.url))))
+app.get('/hash-worker.js', (req, res) =>
+  res.sendFile(fileURLToPath(new URL('./web/hash-worker.js', import.meta.url))),
+)
 app.use(express.static(fileURLToPath(assets), { index: false, redirect: false }))
 app.use(
   '/api/v1',

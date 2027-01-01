@@ -16,6 +16,7 @@ const indexHtml = await readFile(new URL('../public/index.html', import.meta.url
 const styleCss = await readFile(new URL('../public/style.css', import.meta.url))
 const markSvg = await readFile(new URL('../public/mark.svg', import.meta.url))
 const appJs = await readFile(new URL('../dist/web/app.js', import.meta.url))
+const hashWorkerJs = await readFile(new URL('../dist/web/hash-worker.js', import.meta.url))
 
 const state = {
   origin: '',
@@ -29,6 +30,10 @@ const state = {
   part2FailMode: 'transient', // 'transient' | 'permanent403' | 'hang'
   uploadReceived: new Map(),
   uploadSha256: null,
+  hashWorkerRequests: 0,
+  uploadStartedAt: 0,
+  uploadCompleteCalls: 0,
+  partDelayMs: 0,
 }
 
 const server = createServer(async (req, res) => {
@@ -51,6 +56,11 @@ const server = createServer(async (req, res) => {
   if (p === '/app.js') {
     res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' })
     return res.end(appJs)
+  }
+  if (p === '/hash-worker.js') {
+    state.hashWorkerRequests++
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' })
+    return res.end(hashWorkerJs)
   }
   if (p === '/media.png') {
     res.writeHead(200, { 'Content-Type': 'image/png' })
@@ -157,6 +167,7 @@ const server = createServer(async (req, res) => {
     state.uploadReceived.clear()
     state.part2Attempts = 0
     state.uploadSha256 = null
+    state.uploadStartedAt = Date.now()
     const next_parts = Array.from({ length: totalParts }, (_, idx) => ({
       part_number: idx + 1,
       url: state.origin + '/part/' + (idx + 1),
@@ -168,6 +179,9 @@ const server = createServer(async (req, res) => {
     const num = Number(p.split('/').pop())
     for await (const _ of req) {
       // drain
+    }
+    if (state.partDelayMs > 0) {
+      await new Promise((r) => setTimeout(r, state.partDelayMs))
     }
     if (num === 2) {
       state.part2Attempts++
@@ -196,6 +210,7 @@ const server = createServer(async (req, res) => {
     let raw = ''
     for await (const c of req) raw += c
     const b = JSON.parse(raw)
+    state.uploadCompleteCalls++
     state.uploadSha256 = b.sha256
     res.writeHead(200, { 'Content-Type': 'application/json' })
     return res.end(JSON.stringify({ item: { id: 'item-1', short_code: 'ABCDEF1234', share_url: state.origin + '/ABCDEF1234', version_no: 1 } }))
@@ -324,6 +339,70 @@ try {
   await page.locator('#upload .error', { hasText: 'Upload interrupted. Try again.' }).waitFor({ timeout: 10000 })
   assert.equal(state.part2Attempts, 1, 'Permanent 403 must not retry')
   console.log('PASS permanent 4xx upload error fails fast without spurious retries')
+
+  // 5. >32 MiB file hashes off-thread in /hash-worker.js in parallel with multipart upload, zero UI freeze, exact SHA-256
+  const largePath = join(dir, 'worker-40mib.bin')
+  const largeHash = createHash('sha256')
+  const lfh = await open(largePath, 'w')
+  for (let i = 0; i < 40; i++) {
+    chunk.writeUInt32BE(0x1000 + i, 0)
+    largeHash.update(chunk)
+    await lfh.write(chunk)
+  }
+  await lfh.close()
+  const largeExpectedSha256 = largeHash.digest('hex')
+
+  state.part2FailMode = 'none'
+  state.partDelayMs = 0
+  state.hashWorkerRequests = 0
+  await page.goto(state.origin + '/')
+  await page.getByRole('button', { name: 'Upload capture' }).click()
+  await page.locator('input[type=file]').setInputFiles(largePath)
+  const clickStart = Date.now()
+  await page.locator('#upload button[type=submit]').click()
+  await page.waitForURL('**/ABCDEF1234', { timeout: 20000 })
+  assert.ok(state.hashWorkerRequests >= 1, '>32 MiB upload must use /hash-worker.js Web Worker')
+  assert.equal(state.uploadSha256, largeExpectedSha256, '>32 MiB worker SHA-256 must match Node crypto bit-for-bit')
+  assert.ok(
+    state.uploadStartedAt - clickStart < 200,
+    `POST /uploads should start in parallel with worker hashing (started in ${state.uploadStartedAt - clickStart}ms)`,
+  )
+  console.log('PASS >32 MiB Web Worker SHA-256 + parallel multipart upload + exact checksum')
+
+  // 6. Instant Cancel mid-hash/mid-upload terminates worker cleanly with low main-thread lag & zero page errors
+  state.partDelayMs = 200
+  state.uploadCompleteCalls = 0
+  await page.goto(state.origin + '/')
+  await page.getByRole('button', { name: 'Upload capture' }).click()
+  await page.locator('input[type=file]').setInputFiles(largePath)
+  await page.evaluate(() => {
+    window.__lagMax = 0
+    window.__lagTicks = 0
+    let last = performance.now()
+    window.__lagTimer = setInterval(() => {
+      const now = performance.now()
+      const lag = Math.max(0, now - last - 16)
+      if (lag > window.__lagMax) window.__lagMax = lag
+      window.__lagTicks++
+      last = now
+    }, 16)
+  })
+  await page.locator('#upload button[type=submit]').click()
+  await page.waitForTimeout(180)
+  const cancelStart = Date.now()
+  await page.locator('#upload #cancel').click()
+  await page.locator('dialog').waitFor({ state: 'detached', timeout: 2000 })
+  const cancelElapsed = Date.now() - cancelStart
+  const { lagMax, lagTicks } = await page.evaluate(() => {
+    clearInterval(window.__lagTimer)
+    return { lagMax: window.__lagMax, lagTicks: window.__lagTicks }
+  })
+  assert.ok(lagTicks >= 5, `Main thread timer must stay alive during >32 MiB hashing (ticks=${lagTicks})`)
+  assert.ok(lagMax < 100, `Main thread event-loop lag must stay low during worker hashing (max=${lagMax.toFixed(1)}ms)`)
+  assert.ok(cancelElapsed < 250, `Cancel must respond instantaneously (took ${cancelElapsed}ms)`)
+  await page.waitForTimeout(300)
+  assert.equal(state.uploadCompleteCalls, 0, 'Cancelled upload must not call /complete')
+  console.log(`PASS instantaneous Cancel mid-hash/upload (${cancelElapsed}ms, maxLag=${lagMax.toFixed(1)}ms, zero page errors)`)
 
   assert.deepEqual(pageErrors, [])
 } finally {

@@ -6,7 +6,7 @@ import vm from 'node:vm'
 
 const appSource = await readFile(new URL('../dist/web/app.js', import.meta.url), 'utf8')
 
-function loadWebHelpers() {
+function loadWebHelpers(extra = {}) {
   const ctx = {
     document: { querySelector: () => null, addEventListener: () => {} },
     location: { search: '', pathname: '/', origin: 'http://127.0.0.1' },
@@ -16,6 +16,7 @@ function loadWebHelpers() {
     ReadableStream,
     AbortController,
     AbortSignal,
+    DOMException,
     Intl,
     Uint8Array,
     Int32Array,
@@ -28,6 +29,7 @@ function loadWebHelpers() {
     clearTimeout,
     fetch: () => new Promise(() => {}),
     addEventListener: () => {},
+    ...extra,
   }
   return vm.runInNewContext(appSource + '\n;({ Sha256, sha256Blob })', ctx)
 }
@@ -115,4 +117,54 @@ test('sha256Blob matches Node crypto for both BYOB stream and slice fallback pat
   const controller = new AbortController()
   controller.abort()
   await assert.rejects(sha256Blob(blob, controller.signal), { name: 'AbortError' })
+})
+
+test('sha256Blob uses crypto.subtle <= 32 MiB and falls back cleanly when Worker errors or is unavailable', async () => {
+  const payload = randomBytes(2 * 1024 * 1024 + 17)
+  const expected = nodeSha256(payload)
+  const blob = new Blob([payload])
+
+  // 1. Native crypto.subtle path for <= 32 MiB
+  let subtleCalled = 0
+  const wrappedCrypto = {
+    subtle: {
+      digest(algo, data) {
+        subtleCalled++
+        return globalThis.crypto.subtle.digest(algo, data)
+      },
+    },
+  }
+  const { sha256Blob: sha256WithSubtle } = loadWebHelpers({ crypto: wrappedCrypto })
+  const pcts = []
+  assert.equal(await sha256WithSubtle(blob, undefined, (pct) => pcts.push(pct)), expected)
+  assert.equal(subtleCalled, 1)
+  assert.equal(pcts.at(-1), 100)
+
+  // 2. Worker error triggers automatic fallback to yielding main-thread hasher without freezing timers
+  let workerConstructed = 0
+  let workerTerminated = 0
+  class FailingWorker {
+    constructor() {
+      workerConstructed++
+    }
+    postMessage() {
+      queueMicrotask(() => this.onerror?.(new Error('worker script blocked')))
+    }
+    terminate() {
+      workerTerminated++
+    }
+  }
+  const { sha256Blob: sha256WithFailingWorker } = loadWebHelpers({ Worker: FailingWorker })
+  let timerTicks = 0
+  const interval = setInterval(() => {
+    timerTicks++
+  }, 1)
+  try {
+    assert.equal(await sha256WithFailingWorker(blob), expected)
+  } finally {
+    clearInterval(interval)
+  }
+  assert.equal(workerConstructed, 1)
+  assert.equal(workerTerminated, 1)
+  assert.ok(timerTicks >= 1, 'Yielding fallback must let event-loop timers fire between chunks')
 })

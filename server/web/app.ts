@@ -329,9 +329,90 @@ class Sha256 {
     )
   }
 }
-const HASH_CHUNK_BYTES = 4 * 1024 * 1024
+const SUBTLE_HASH_LIMIT = 32 * 1024 * 1024
+const WORKER_HASH_MIN_BYTES = 1024 * 1024
+const HASH_CHUNK_BYTES = 2 * 1024 * 1024
 const HASH_STREAM_BUF_BYTES = 1024 * 1024
-async function sha256Blob(file: Blob, signal?: AbortSignal, onProgress?: (pct: number) => void) {
+function bytesToHex(bytes: Uint8Array) {
+  let hex = ''
+  for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0')
+  return hex
+}
+function hashInWorker(
+  file: Blob,
+  signal?: AbortSignal,
+  onProgress?: (pct: number) => void,
+): Promise<string | null> {
+  if (typeof Worker !== 'function') return Promise.resolve(null)
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+      return
+    }
+    let worker: Worker
+    try {
+      worker = new Worker('/hash-worker.js')
+    } catch {
+      resolve(null)
+      return
+    }
+    let settled = false
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort)
+      worker.onmessage = null
+      worker.onerror = null
+      worker.onmessageerror = null
+      worker.terminate()
+    }
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(signal!.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    worker.onmessage = (ev: MessageEvent) => {
+      if (settled) return
+      const msg = ev.data
+      if (msg?.type === 'progress') {
+        onProgress?.(msg.pct)
+      } else if (msg?.type === 'done') {
+        settled = true
+        cleanup()
+        resolve(msg.hex)
+      } else if (msg?.type === 'error') {
+        settled = true
+        cleanup()
+        reject(new Error(msg.message || 'Could not hash file.'))
+      }
+    }
+    worker.onerror = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(null)
+    }
+    worker.onmessageerror = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(null)
+    }
+    try {
+      worker.postMessage({ file })
+    } catch {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(null)
+    }
+  })
+}
+async function sha256StreamingYielding(
+  file: Blob,
+  signal?: AbortSignal,
+  onProgress?: (pct: number) => void,
+) {
   const hasher = new Sha256()
   const total = file.size
   if (typeof file.stream === 'function') {
@@ -358,6 +439,7 @@ async function sha256Blob(file: Blob, signal?: AbortSignal, onProgress?: (pct: n
           read += value.byteLength
           buf = value.buffer
           if (total > 0) onProgress?.(Math.min(100, Math.round((read / total) * 100)))
+          if (read < total) await delay(0, signal)
         }
         return hasher.digestHex()
       } catch (err) {
@@ -376,8 +458,32 @@ async function sha256Blob(file: Blob, signal?: AbortSignal, onProgress?: (pct: n
     signal?.throwIfAborted()
     hasher.update(new Uint8Array(buf))
     onProgress?.(Math.round((end / total) * 100))
+    if (end < total) await delay(0, signal)
   }
   return hasher.digestHex()
+}
+async function sha256Blob(file: Blob, signal?: AbortSignal, onProgress?: (pct: number) => void) {
+  signal?.throwIfAborted()
+  const total = file.size
+  if (
+    total <= SUBTLE_HASH_LIMIT &&
+    typeof crypto !== 'undefined' &&
+    crypto?.subtle &&
+    typeof file.arrayBuffer === 'function'
+  ) {
+    const buf = await file.arrayBuffer()
+    signal?.throwIfAborted()
+    const digest = await crypto.subtle.digest('SHA-256', buf)
+    signal?.throwIfAborted()
+    onProgress?.(100)
+    return bytesToHex(new Uint8Array(digest))
+  }
+  if (total >= WORKER_HASH_MIN_BYTES) {
+    const workerHex = await hashInWorker(file, signal, onProgress)
+    if (workerHex !== null) return workerHex
+    signal?.throwIfAborted()
+  }
+  return sha256StreamingYielding(file, signal, onProgress)
 }
 function delay(ms: number, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -444,15 +550,11 @@ async function upload(item?: { id: string }) {
         dialog.close()
       }
       try {
-        button.textContent = 'Preparing…'
-        const hash = await sha256Blob(
-          file,
-          task.signal,
-          file.size >= 5242880 ? (pct) => (button.textContent = 'Preparing… ' + pct + '%') : undefined,
-        )
-        task.signal.throwIfAborted()
         let result
         if (file.size < 5242880) {
+          button.textContent = 'Preparing…'
+          const hash = await sha256Blob(file, task.signal)
+          task.signal.throwIfAborted()
           const form = new FormData(f)
           form.set('sha256', hash)
           result = await api(
@@ -463,6 +565,14 @@ async function upload(item?: { id: string }) {
             task.signal,
           )
         } else {
+          let hashPct = 0
+          let waitingForHash = false
+          const hashPromise = sha256Blob(file, task.signal, (pct) => {
+            hashPct = pct
+            if (waitingForHash) button.textContent = 'Finalizing… ' + pct + '%'
+          })
+          hashPromise.catch(() => {})
+          button.textContent = 'Uploading…'
           const { file: _, ...meta } = data
           let batch = await api(
             '/uploads',
@@ -494,11 +604,16 @@ async function upload(item?: { id: string }) {
             batch = await api(path, undefined, 'GET', {}, task.signal)
           }
           task.signal.throwIfAborted()
+          waitingForHash = true
+          if (hashPct < 100) button.textContent = 'Finalizing… ' + hashPct + '%'
+          const hash = await hashPromise
+          task.signal.throwIfAborted()
           result = await api(path + '/complete', { parts, sha256: hash }, 'POST', headers, task.signal)
         }
         if (item) location.replace(result.item.share_url + '?version=' + result.item.version_no)
         else location.assign(result.item.share_url)
       } finally {
+        task.abort()
         button.textContent = 'Upload'
       }
     },
