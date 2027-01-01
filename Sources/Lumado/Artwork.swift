@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import CoreImage
 import ImageIO
@@ -189,6 +190,214 @@ struct Artwork: Codable, Equatable {
   static let ci = CIContext(options: [.cacheIntermediates: false])
   var marks: [Mark] = []
   var crop: CGRect = unitSquare
+
+  private static let spotlightLUTs: (dim: [Pixel_8], alpha: [Pixel_8]) = {
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let ctx = CGContext(
+      data: nil, width: 256, height: 2, bitsPerComponent: 8, bytesPerRow: 256 * 4,
+      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let ptr = ctx.data!.assumingMemoryBound(to: UInt8.self)
+    for v in 0..<256 {
+      let o0 = v * 4
+      ptr[o0 + 0] = UInt8(v)
+      ptr[o0 + 1] = UInt8(v)
+      ptr[o0 + 2] = UInt8(v)
+      ptr[o0 + 3] = 255
+      let o1 = 256 * 4 + v * 4
+      ptr[o1 + 0] = 0
+      ptr[o1 + 1] = 0
+      ptr[o1 + 2] = 0
+      ptr[o1 + 3] = UInt8(v)
+    }
+    ctx.setFillColor(CGColor(gray: 0, alpha: 0.33))
+    ctx.fill(CGRect(x: 0, y: 0, width: 256, height: 2))
+    var dim = [Pixel_8](repeating: 0, count: 256)
+    var alpha = [Pixel_8](repeating: 0, count: 256)
+    for v in 0..<256 {
+      dim[v] = ptr[v * 4]
+      alpha[v] = ptr[256 * 4 + v * 4 + 3]
+    }
+    return (dim, alpha)
+  }()
+
+  private struct PixelRect {
+    let x0: Int
+    let y0: Int
+    let x1: Int
+    let y1: Int
+  }
+
+  private static func pixelAlignedRect(_ r: CGRect) -> PixelRect? {
+    let minX = r.minX
+    let minY = r.minY
+    let maxX = r.maxX
+    let maxY = r.maxY
+    guard minX.isFinite, minY.isFinite, maxX.isFinite, maxY.isFinite else { return nil }
+    let rx0 = minX.rounded()
+    let ry0 = minY.rounded()
+    let rx1 = maxX.rounded()
+    let ry1 = maxY.rounded()
+    guard abs(minX - rx0) < 1e-6, abs(minY - ry0) < 1e-6,
+      abs(maxX - rx1) < 1e-6, abs(maxY - ry1) < 1e-6
+    else { return nil }
+    return PixelRect(x0: Int(rx0), y0: Int(ry0), x1: Int(rx1), y1: Int(ry1))
+  }
+
+  @discardableResult
+  static func dimSpotlightsVImage(
+    _ spots: [Mark], in frame: CGRect, visible: CGRect, ctx: CGContext
+  ) -> Bool {
+    guard let basePtr = ctx.data,
+      ctx.bitsPerComponent == 8,
+      ctx.bitsPerPixel == 32,
+      ctx.alphaInfo == .premultipliedLast,
+      ctx.colorSpace?.name == CGColorSpace.sRGB,
+      ctx.ctm.isIdentity
+    else { return false }
+    let byteOrder = ctx.bitmapInfo.intersection(.byteOrderMask)
+    guard byteOrder == [] || byteOrder == .byteOrder32Big else { return false }
+
+    let ctxW = ctx.width
+    let ctxH = ctx.height
+    let ctxBounds = CGRect(x: 0, y: 0, width: ctxW, height: ctxH)
+    let clipBox = ctx.boundingBoxOfClipPath
+    guard clipBox.isInfinite || clipBox.standardized == ctxBounds else { return false }
+
+    let clippedVisible = visible.standardized.intersection(ctxBounds)
+    guard !clippedVisible.isNull, !clippedVisible.isEmpty,
+      let vis = pixelAlignedRect(clippedVisible)
+    else { return false }
+
+    var holes = [PixelRect]()
+    holes.reserveCapacity(spots.count)
+    for spot in spots {
+      let hole = spot.bounds(frame).intersection(clippedVisible)
+      guard !hole.isNull, !hole.isEmpty else { continue }
+      guard let pr = pixelAlignedRect(hole) else { return false }
+      if pr.x1 > pr.x0 && pr.y1 > pr.y0 {
+        holes.append(pr)
+      }
+    }
+
+    var ys = [Int]()
+    ys.reserveCapacity(2 + holes.count * 2)
+    ys.append(vis.y0)
+    ys.append(vis.y1)
+    for h in holes {
+      ys.append(h.y0)
+      ys.append(h.y1)
+    }
+    ys.sort()
+    var uniqueCount = 0
+    for y in ys {
+      if uniqueCount == 0 || ys[uniqueCount - 1] != y {
+        ys[uniqueCount] = y
+        uniqueCount += 1
+      }
+    }
+
+    let bpr = ctx.bytesPerRow
+    let luts = spotlightLUTs
+    var activeIntervals = [(Int, Int)]()
+    activeIntervals.reserveCapacity(holes.count)
+    var rects = [(x: Int, memY: Int, w: Int, h: Int)]()
+    rects.reserveCapacity(uniqueCount * 2)
+    var totalPixels = 0
+
+    for i in 0..<(uniqueCount - 1) {
+      let y0 = ys[i]
+      let y1 = ys[i + 1]
+      guard y1 > y0 else { continue }
+
+      activeIntervals.removeAll(keepingCapacity: true)
+      for h in holes where h.y0 <= y0 && h.y1 >= y1 {
+        activeIntervals.append((h.x0, h.x1))
+      }
+      activeIntervals.sort { $0.0 < $1.0 }
+
+      let memY = ctxH - y1
+      let bandHeight = y1 - y0
+      var cursor = vis.x0
+      for (hx0, hx1) in activeIntervals {
+        if hx0 > cursor {
+          let spanW = hx0 - cursor
+          rects.append((cursor, memY, spanW, bandHeight))
+          totalPixels += spanW * bandHeight
+        }
+        if hx1 > cursor { cursor = hx1 }
+      }
+      if cursor < vis.x1 {
+        let spanW = vis.x1 - cursor
+        rects.append((cursor, memY, spanW, bandHeight))
+        totalPixels += spanW * bandHeight
+      }
+    }
+
+    guard !rects.isEmpty else { return true }
+
+    return luts.dim.withUnsafeBufferPointer { dimBuf -> Bool in
+      luts.alpha.withUnsafeBufferPointer { alphaBuf -> Bool in
+        guard let dimPtr = dimBuf.baseAddress, let alphaPtr = alphaBuf.baseAddress else {
+          return false
+        }
+        if totalPixels < 262_144 {
+          for r in rects {
+            let ptr = basePtr.advanced(by: r.memY * bpr + r.x * 4)
+            var buf = vImage_Buffer(
+              data: ptr,
+              height: vImagePixelCount(r.h),
+              width: vImagePixelCount(r.w),
+              rowBytes: bpr
+            )
+            if vImageTableLookUp_ARGB8888(
+              &buf, &buf, dimPtr, dimPtr, dimPtr, alphaPtr, vImage_Flags(kvImageDoNotTile)
+            ) != kvImageNoError {
+              return false
+            }
+          }
+          return true
+        }
+
+        // Partition disjoint exterior rectangles into ~512K-pixel tiles and run
+        // a single parallel pass with kvImageDoNotTile to avoid per-strip barriers.
+        var tasks = [(x: Int, memY: Int, w: Int, h: Int)]()
+        tasks.reserveCapacity(rects.count * 2)
+        let targetTilePixels = 524_288
+        for r in rects {
+          let rowsPerTile = max(1, targetTilePixels / max(1, r.w))
+          var curY = r.memY
+          let endY = r.memY + r.h
+          while curY < endY {
+            let tileH = min(rowsPerTile, endY - curY)
+            tasks.append((r.x, curY, r.w, tileH))
+            curY += tileH
+          }
+        }
+        var errors = [vImage_Error](repeating: kvImageNoError, count: tasks.count)
+        errors.withUnsafeMutableBufferPointer { errBuf in
+          guard let errPtr = errBuf.baseAddress else { return }
+          tasks.withUnsafeBufferPointer { taskBuf in
+            guard let taskPtr = taskBuf.baseAddress else { return }
+            DispatchQueue.concurrentPerform(iterations: tasks.count) { idx in
+              let t = taskPtr[idx]
+              let ptr = basePtr.advanced(by: t.memY * bpr + t.x * 4)
+              var buf = vImage_Buffer(
+                data: ptr,
+                height: vImagePixelCount(t.h),
+                width: vImagePixelCount(t.w),
+                rowBytes: bpr
+              )
+              errPtr[idx] = vImageTableLookUp_ARGB8888(
+                &buf, &buf, dimPtr, dimPtr, dimPtr, alphaPtr, vImage_Flags(kvImageDoNotTile)
+              )
+            }
+          }
+        }
+        return errors.allSatisfy { $0 == kvImageNoError }
+      }
+    }
+  }
+
   // Each clip removes one bright window from the dimmed area. Overlapping
   // windows stay bright, and the surrounding image is darkened exactly once.
   static func drawSpotlights(
@@ -198,15 +407,17 @@ struct Artwork: Codable, Equatable {
       $0.kind == .spotlight && !$0.box.isEmpty && $0.bounds(frame).intersects(visible)
     }
     guard !spots.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
-    ctx.saveGState()
-    for spot in spots {
-      ctx.addRect(visible)
-      ctx.addRect(spot.bounds(frame).intersection(visible))
-      ctx.clip(using: .evenOdd)
+    if !dimSpotlightsVImage(spots, in: frame, visible: visible, ctx: ctx) {
+      ctx.saveGState()
+      for spot in spots {
+        ctx.addRect(visible)
+        ctx.addRect(spot.bounds(frame).intersection(visible))
+        ctx.clip(using: .evenOdd)
+      }
+      ctx.setFillColor(CGColor(gray: 0, alpha: 0.33))
+      ctx.fill(visible)
+      ctx.restoreGState()
     }
-    ctx.setFillColor(CGColor(gray: 0, alpha: 0.33))
-    ctx.fill(visible)
-    ctx.restoreGState()
     for spot in spots { spot.draw(frame, factor: factor) }
   }
   func render(_ base: CGImage, ignoringCrop: Bool = false) throws -> CGImage {

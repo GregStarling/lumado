@@ -34,32 +34,279 @@ enum ScrollDiagnostics {
 
 /// Match at native vertical resolution. Ignore the scrollbar and fixed headers.
 /// Equal matches at distinct offsets are unsafe (tables of identical rows).
-private struct Stripes {
+final class Stripes {
+  private enum PixelBacking {
+    case cfData(CFData)
+    case context(CGContext)
+  }
+
+  private struct SoftData {
+    // 5 SIMD8<Int16> vectors per row covering the 35 columns (4, 6, ..., 72); lanes 35..39 are 0.
+    let vals: [SIMD8<Int16>]
+    let dxs: [SIMD8<Int16>]
+    let rowDetail: [Int]
+  }
+
   let rows: [UInt8]
-  let native: CGContext
-  let stride = 80
+  private let rowDetail: [Int]
+  private let backing: PixelBacking
+  private let pixelBase: UnsafeRawPointer
+  let width: Int
   let height: Int
+  let bytesPerRow: Int
+  let isBGRA: Bool
+  let usedZeroCopy: Bool
+  let stride = 80
+  private var cachedSoftData: SoftData?
+
   init(_ image: CGImage) throws {
-    height = image.height
+    let w = image.width
+    let h = image.height
+    guard w > 0, h > 0 else { throw Problem("Could not verify the overlap.") }
+    width = w
+    height = h
+
+    let bpr = image.bytesPerRow
+    let byteOrder = image.bitmapInfo.intersection(.byteOrderMask)
+    let alpha = image.alphaInfo
+    let isStandardRGBA =
+      (byteOrder == [] || byteOrder == .byteOrder32Big)
+      && (alpha == .premultipliedLast || alpha == .noneSkipLast)
+    let isStandardBGRA =
+      byteOrder == .byteOrder32Little
+      && (alpha == .premultipliedFirst || alpha == .noneSkipFirst)
+    let minRequiredBytes = (h - 1) * bpr + w * 4
+
+    if image.bitsPerComponent == 8,
+      image.bitsPerPixel == 32,
+      !image.isMask,
+      image.decode == nil,
+      image.colorSpace?.model == .rgb,
+      (isStandardRGBA || isStandardBGRA),
+      bpr >= w * 4,
+      bpr % 4 == 0,
+      let cfData = image.dataProvider?.data,
+      CFDataGetLength(cfData) >= minRequiredBytes,
+      let rawPtr = CFDataGetBytePtr(cfData),
+      (UInt(bitPattern: rawPtr) & 3) == 0
+    {
+      backing = .cfData(cfData)
+      pixelBase = UnsafeRawPointer(rawPtr)
+      bytesPerRow = bpr
+      isBGRA = isStandardBGRA
+      usedZeroCopy = true
+    } else {
+      guard
+        let rgba = CGContext(
+          data: nil, width: w, height: h, bitsPerComponent: 8,
+          bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+        let ctxData = rgba.data
+      else { throw Problem("Could not verify the overlap.") }
+      rgba.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+      backing = .context(rgba)
+      pixelBase = UnsafeRawPointer(ctxData)
+      bytesPerRow = rgba.bytesPerRow
+      isBGRA = false
+      usedZeroCopy = false
+    }
+
+    // Build 80-column integer Rec.601 luma strip directly from native pixels (4 taps per bin).
+    let stripWidth = 80
+    var lumaRows = [UInt8](repeating: 0, count: stripWidth * h)
+    var tapOffsets = [Int](repeating: 0, count: stripWidth * 4)
+    for bin in 0..<stripWidth {
+      let base = bin * 4
+      for t in 0..<4 {
+        let x = ((bin * 8 + t * 2 + 1) * w) / (stripWidth * 8)
+        tapOffsets[base + t] = min(x, w - 1) * 4
+      }
+    }
+    let srcBPR = bytesPerRow
+    let bgra = isBGRA
+    let basePtr = pixelBase
+    withExtendedLifetime(backing) {
+      lumaRows.withUnsafeMutableBufferPointer { dstBuf in
+        tapOffsets.withUnsafeBufferPointer { tapBuf in
+          guard let dst = dstBuf.baseAddress, let taps = tapBuf.baseAddress else { return }
+          let src = basePtr.assumingMemoryBound(to: UInt8.self)
+          if bgra {
+            for y in 0..<h {
+              let srcRow = src + y * srcBPR
+              let dstRow = dst + y * stripWidth
+              for bin in 0..<stripWidth {
+                let ti = bin * 4
+                let o0 = taps[ti]
+                let o1 = taps[ti + 1]
+                let o2 = taps[ti + 2]
+                let o3 = taps[ti + 3]
+                let sumB = Int(srcRow[o0]) + Int(srcRow[o1]) + Int(srcRow[o2]) + Int(srcRow[o3])
+                let sumG =
+                  Int(srcRow[o0 + 1]) + Int(srcRow[o1 + 1]) + Int(srcRow[o2 + 1])
+                  + Int(srcRow[o3 + 1])
+                let sumR =
+                  Int(srcRow[o0 + 2]) + Int(srcRow[o1 + 2]) + Int(srcRow[o2 + 2])
+                  + Int(srcRow[o3 + 2])
+                dstRow[bin] = UInt8((77 * sumR + 150 * sumG + 29 * sumB + 512) >> 10)
+              }
+            }
+          } else {
+            for y in 0..<h {
+              let srcRow = src + y * srcBPR
+              let dstRow = dst + y * stripWidth
+              for bin in 0..<stripWidth {
+                let ti = bin * 4
+                let o0 = taps[ti]
+                let o1 = taps[ti + 1]
+                let o2 = taps[ti + 2]
+                let o3 = taps[ti + 3]
+                let sumR = Int(srcRow[o0]) + Int(srcRow[o1]) + Int(srcRow[o2]) + Int(srcRow[o3])
+                let sumG =
+                  Int(srcRow[o0 + 1]) + Int(srcRow[o1 + 1]) + Int(srcRow[o2 + 1])
+                  + Int(srcRow[o3 + 1])
+                let sumB =
+                  Int(srcRow[o0 + 2]) + Int(srcRow[o1 + 2]) + Int(srcRow[o2 + 2])
+                  + Int(srcRow[o3 + 2])
+                dstRow[bin] = UInt8((77 * sumR + 150 * sumG + 29 * sumB + 512) >> 10)
+              }
+            }
+          }
+        }
+      }
+    }
+    rows = lumaRows
+
+    // Precompute vertical edge detail per luma row for exact alignment.
+    var details = [Int](repeating: 0, count: h)
+    rows.withUnsafeBufferPointer { buf in
+      guard let base = buf.baseAddress else { return }
+      for y in 1..<h {
+        let cur = base + y * stripWidth
+        let prev = base + (y - 1) * stripWidth
+        var edges = 0
+        for col in 3..<(stripWidth - 5) {
+          edges += abs(Int(cur[col]) - Int(prev[col]))
+        }
+        details[y] = edges
+      }
+    }
+    rowDetail = details
+  }
+
+  private init(
+    rows: [UInt8], rowDetail: [Int], backing: PixelBacking, pixelBase: UnsafeRawPointer,
+    width: Int, height: Int, bytesPerRow: Int, isBGRA: Bool, usedZeroCopy: Bool
+  ) {
+    self.rows = rows
+    self.rowDetail = rowDetail
+    self.backing = backing
+    self.pixelBase = pixelBase
+    self.width = width
+    self.height = height
+    self.bytesPerRow = bytesPerRow
+    self.isBGRA = isBGRA
+    self.usedZeroCopy = usedZeroCopy
+  }
+
+  /// Convert a BGRA stripe to RGBA only when mixed RGBA/BGRA frames are compared directly.
+  private func normalizedRGBA() -> Stripes? {
+    guard isBGRA else { return self }
     guard
       let rgba = CGContext(
-        data: nil, width: image.width, height: height, bitsPerComponent: 8,
-        bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else { throw Problem("Could not verify the overlap.") }
-    rgba.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: height))
-    native = rgba
-    guard
-      let c = CGContext(
-        data: nil, width: stride, height: height, bitsPerComponent: 8,
-        bytesPerRow: stride, space: CGColorSpaceCreateDeviceGray(),
-        bitmapInfo: CGImageAlphaInfo.none.rawValue),
-      let data = c.data
-    else { throw Problem("Could not read the scrolling area.") }
-    c.interpolationQuality = .medium
-    c.draw(image, in: CGRect(x: 0, y: 0, width: stride, height: height))
-    rows = Array(
-      UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: stride * height))
+        data: nil, width: width, height: height, bitsPerComponent: 8,
+        bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+      let dstRaw = rgba.data
+    else { return nil }
+    let dst = dstRaw.assumingMemoryBound(to: UInt8.self)
+    let src = pixelBase.assumingMemoryBound(to: UInt8.self)
+    let srcBPR = bytesPerRow
+    let dstBPR = rgba.bytesPerRow
+    withExtendedLifetime(backing) {
+      for y in 0..<height {
+        let sRow = src + y * srcBPR
+        let dRow = dst + y * dstBPR
+        for x in 0..<width {
+          let i = x * 4
+          dRow[i + 0] = sRow[i + 2]
+          dRow[i + 1] = sRow[i + 1]
+          dRow[i + 2] = sRow[i + 0]
+          dRow[i + 3] = sRow[i + 3]
+        }
+      }
+    }
+    return Stripes(
+      rows: rows, rowDetail: rowDetail, backing: .context(rgba),
+      pixelBase: UnsafeRawPointer(dstRaw), width: width, height: height,
+      bytesPerRow: dstBPR, isBGRA: false, usedZeroCopy: false)
+  }
+
+  /// Copy RGBA pixels out for unit-testing pixel parity against CGContext rendering.
+  func rgbaPixelsCopy() -> Data {
+    var out = Data(count: width * height * 4)
+    out.withUnsafeMutableBytes { dstBuf in
+      guard let dst = dstBuf.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+      let src = pixelBase.assumingMemoryBound(to: UInt8.self)
+      withExtendedLifetime(backing) {
+        if isBGRA {
+          for y in 0..<height {
+            let sRow = src + y * bytesPerRow
+            let dRow = dst + y * width * 4
+            for x in 0..<width {
+              let i = x * 4
+              dRow[i + 0] = sRow[i + 2]
+              dRow[i + 1] = sRow[i + 1]
+              dRow[i + 2] = sRow[i + 0]
+              dRow[i + 3] = sRow[i + 3]
+            }
+          }
+        } else {
+          for y in 0..<height {
+            memcpy(dst + y * width * 4, src + y * bytesPerRow, width * 4)
+          }
+        }
+      }
+    }
+    return out
+  }
+
+  private func softData() -> SoftData {
+    if let cached = cachedSoftData { return cached }
+    let chunksPerRow = 5
+    var vals = [SIMD8<Int16>](repeating: .zero, count: height * chunksPerRow)
+    var dxs = [SIMD8<Int16>](repeating: .zero, count: height * chunksPerRow)
+    var details = [Int](repeating: 0, count: height)
+    rows.withUnsafeBufferPointer { buf in
+      guard let base = buf.baseAddress else { return }
+      for y in 0..<height {
+        let rowPtr = base + y * stride
+        let prevPtr = y > 0 ? base + (y - 1) * stride : rowPtr
+        let outBase = y * chunksPerRow
+        var det = 0
+        for chunk in 0..<chunksPerRow {
+          var v = SIMD8<Int16>.zero
+          var d = SIMD8<Int16>.zero
+          for lane in 0..<8 {
+            let col = 4 + (chunk * 8 + lane) * 2
+            if col < stride - 6 {
+              let cur = Int16(rowPtr[col])
+              let left = Int16(rowPtr[col - 1])
+              v[lane] = cur
+              d[lane] = cur &- left
+              if y > 0 {
+                det += abs(Int(cur) - Int(prevPtr[col]))
+              }
+            }
+          }
+          vals[outBase + chunk] = v
+          dxs[outBase + chunk] = d
+        }
+        details[y] = det
+      }
+    }
+    let data = SoftData(vals: vals, dxs: dxs, rowDetail: details)
+    cachedSoftData = data
+    return data
   }
 
   // ScreenCaptureKit hides the system cursor, but a pointer drawn by an app
@@ -83,11 +330,176 @@ private struct Stripes {
     }
   }
 
+  @inline(__always)
+  private static func absU16(_ v: SIMD8<Int16>) -> SIMD8<UInt16> {
+    let mask = v &>> 15
+    return unsafeBitCast((v ^ mask) &- mask, to: SIMD8<UInt16>.self)
+  }
+
+  @inline(never)
+  private static func computeSoftScores(
+    aVals: UnsafePointer<SIMD8<Int16>>,
+    aDxs: UnsafePointer<SIMD8<Int16>>,
+    aDet: UnsafePointer<Int>,
+    bVals: UnsafePointer<SIMD8<Int16>>,
+    bDxs: UnsafePointer<SIMD8<Int16>>,
+    height: Int,
+    trim: Int,
+    limit: Int,
+    columns: Int
+  ) -> [(delta: Int, score: Double)] {
+    var scores = [(delta: Int, score: Double)]()
+    scores.reserveCapacity(limit + 1)
+    for delta in 0...limit {
+      let end = height - trim - delta
+      guard end > trim + 16 else { continue }
+      let step = max(1, (end - trim) / 40)
+      var samples = 0
+      var detail = 0
+      // Max samples <= 79, max |dv| = 255 -> 20,145 <= 65,535; max |de| = 510 -> 40,290 <= 65,535.
+      var r0 = SIMD8<UInt16>.zero
+      var r1 = SIMD8<UInt16>.zero
+      var r2 = SIMD8<UInt16>.zero
+      var r3 = SIMD8<UInt16>.zero
+      var r4 = SIMD8<UInt16>.zero
+      var e0 = SIMD8<UInt16>.zero
+      var e1 = SIMD8<UInt16>.zero
+      var e2 = SIMD8<UInt16>.zero
+      var e3 = SIMD8<UInt16>.zero
+      var e4 = SIMD8<UInt16>.zero
+      var row = trim
+      while row < end {
+        let a = (row + delta) * 5
+        let b = row * 5
+        r0 &+= absU16(aVals[a + 0] &- bVals[b + 0])
+        e0 &+= absU16(aDxs[a + 0] &- bDxs[b + 0])
+        r1 &+= absU16(aVals[a + 1] &- bVals[b + 1])
+        e1 &+= absU16(aDxs[a + 1] &- bDxs[b + 1])
+        r2 &+= absU16(aVals[a + 2] &- bVals[b + 2])
+        e2 &+= absU16(aDxs[a + 2] &- bDxs[b + 2])
+        r3 &+= absU16(aVals[a + 3] &- bVals[b + 3])
+        e3 &+= absU16(aDxs[a + 3] &- bDxs[b + 3])
+        r4 &+= absU16(aVals[a + 4] &- bVals[b + 4])
+        e4 &+= absU16(aDxs[a + 4] &- bDxs[b + 4])
+        detail += aDet[row + delta]
+        samples += 1
+        row += step
+      }
+      guard samples > 0, detail > samples * columns / 10 else { continue }
+      var sumRaw = 0
+      var sumEdge = 0
+      for lane in 0..<8 {
+        sumRaw += Int(r0[lane]) + Int(r1[lane]) + Int(r2[lane]) + Int(r3[lane]) + Int(r4[lane])
+        sumEdge += Int(e0[lane]) + Int(e1[lane]) + Int(e2[lane]) + Int(e3[lane]) + Int(e4[lane])
+      }
+      let denom = Double(samples * columns)
+      let score = (Double(sumEdge) + 0.35 * Double(sumRaw)) / denom
+      scores.append((delta, score))
+    }
+    return scores
+  }
+
+  @inline(never)
+  private static func scanSoftRowSIMD(
+    _ lhsBytes: UnsafePointer<UInt8>,
+    _ rhsBytes: UnsafePointer<UInt8>,
+    width: Int
+  ) -> (channelDiff: Int64, edgeDiff: Int64, hasHard: Bool) {
+    let rgbMask = SIMD16<UInt8>(
+      0xFF, 0xFF, 0xFF, 0,
+      0xFF, 0xFF, 0xFF, 0,
+      0xFF, 0xFF, 0xFF, 0,
+      0xFF, 0xFF, 0xFF, 0
+    )
+    let maskFF = SIMD4<UInt32>(repeating: 0xFF)
+    var maxDiffVec = SIMD16<UInt8>.zero
+    var chanAcc = SIMD4<Int32>.zero
+    var edgeAcc = SIMD4<Int32>.zero
+
+    var lastL1: Int32 = (Int32(lhsBytes[0]) + Int32(lhsBytes[1]) + Int32(lhsBytes[2])) / 3
+    var lastL2: Int32 = (Int32(rhsBytes[0]) + Int32(rhsBytes[1]) + Int32(rhsBytes[2])) / 3
+
+    let vecEnd = width & ~3
+    var x = 0
+    while x < vecEnd {
+      let off = x * 4
+      let b1 = UnsafeRawPointer(lhsBytes + off).loadUnaligned(as: SIMD16<UInt8>.self)
+      let b2 = UnsafeRawPointer(rhsBytes + off).loadUnaligned(as: SIMD16<UInt8>.self)
+      let hi = pointwiseMax(b1, b2)
+      let lo = pointwiseMin(b1, b2)
+      let rgbDiff = (hi &- lo) & rgbMask
+      maxDiffVec = pointwiseMax(maxDiffVec, rgbDiff)
+
+      let diff32 = unsafeBitCast(rgbDiff, to: SIMD4<UInt32>.self)
+      chanAcc &+=
+        unsafeBitCast(diff32 & maskFF, to: SIMD4<Int32>.self)
+        &+ unsafeBitCast((diff32 &>> 8) & maskFF, to: SIMD4<Int32>.self)
+        &+ unsafeBitCast((diff32 &>> 16) & maskFF, to: SIMD4<Int32>.self)
+
+      let p1 = unsafeBitCast(b1, to: SIMD4<UInt32>.self)
+      let p2 = unsafeBitCast(b2, to: SIMD4<UInt32>.self)
+      let s1 =
+        unsafeBitCast(p1 & maskFF, to: SIMD4<Int32>.self)
+        &+ unsafeBitCast((p1 &>> 8) & maskFF, to: SIMD4<Int32>.self)
+        &+ unsafeBitCast((p1 &>> 16) & maskFF, to: SIMD4<Int32>.self)
+      let s2 =
+        unsafeBitCast(p2 & maskFF, to: SIMD4<Int32>.self)
+        &+ unsafeBitCast((p2 &>> 8) & maskFF, to: SIMD4<Int32>.self)
+        &+ unsafeBitCast((p2 &>> 16) & maskFF, to: SIMD4<Int32>.self)
+
+      // Exact integer division by 3 for 0...765: (s * 21846) >> 16 == s / 3.
+      let l1 = (s1 &* 21846) &>> 16
+      let l2 = (s2 &* 21846) &>> 16
+      let prev1 = SIMD4<Int32>(lastL1, l1[0], l1[1], l1[2])
+      let prev2 = SIMD4<Int32>(lastL2, l2[0], l2[1], l2[2])
+      let d = (l1 &- prev1) &- (l2 &- prev2)
+      let dm = d &>> 31
+      edgeAcc &+= (d ^ dm) &- dm
+      lastL1 = l1[3]
+      lastL2 = l2[3]
+
+      x += 4
+    }
+
+    var channelDiff =
+      Int64(chanAcc[0]) + Int64(chanAcc[1]) + Int64(chanAcc[2]) + Int64(chanAcc[3])
+    var edgeDiff =
+      Int64(edgeAcc[0]) + Int64(edgeAcc[1]) + Int64(edgeAcc[2]) + Int64(edgeAcc[3])
+    var hasHard = maxDiffVec.max() > 72
+
+    while x < width {
+      let off = x * 4
+      let r1 = Int32(lhsBytes[off])
+      let g1 = Int32(lhsBytes[off + 1])
+      let b1 = Int32(lhsBytes[off + 2])
+      let r2 = Int32(rhsBytes[off])
+      let g2 = Int32(rhsBytes[off + 1])
+      let b2 = Int32(rhsBytes[off + 2])
+      let l1 = (r1 + g1 + b1) / 3
+      let l2 = (r2 + g2 + b2) / 3
+      if x > 0 {
+        edgeDiff += Int64(abs((l1 - lastL1) - (l2 - lastL2)))
+      }
+      lastL1 = l1
+      lastL2 = l2
+      let dr = abs(r1 - r2)
+      let dg = abs(g1 - g2)
+      let db = abs(b1 - b2)
+      channelDiff += Int64(dr + dg + db)
+      if max(dr, max(dg, db)) > 72 { hasHard = true }
+      x += 1
+    }
+
+    return (channelDiff, edgeDiff, hasHard)
+  }
+
   private func seam(_ next: Stripes, shift: Int, trim: Int) -> Int? {
-    guard let a = native.data, let b = next.native.data else { return nil }
+    let a = pixelBase
+    let b = next.pixelBase
     // Exclude macOS Retina overlay scrollbars (up to ~24-28pt = 48-56px on 2x displays).
-    let width = native.width - min(56, native.width / 16)
-    let bytes = native.bytesPerRow
+    let width = self.width - min(56, self.width / 16)
+    let aBytes = self.bytesPerRow
+    let bBytes = next.bytesPerRow
     let band = height - 2 * trim - shift
     let side = min(64, width / 10, height / 10)
     var patches = [Patch]()
@@ -95,198 +507,267 @@ private struct Stripes {
     var newEdges = 0
     var remainingPixels = width * band / 50
     var remainingRows = band / 4
-    for y in trim..<(trim + band) {
-      let old = a.advanced(by: (y + shift) * bytes)
-      let new = b.advanced(by: y * bytes)
-      if memcmp(old, new, width * 4) == 0 { continue }
-      remainingRows -= 1
-      guard remainingRows >= 0 else { return nil }
-      let lhs = old.assumingMemoryBound(to: UInt32.self)
-      let rhs = new.assumingMemoryBound(to: UInt32.self)
-      let oldAtNewRow = a.advanced(by: y * bytes).assumingMemoryBound(to: UInt32.self)
-      let newAtOldRow = b.advanced(by: (y + shift) * bytes).assumingMemoryBound(to: UInt32.self)
-      for x in 0..<width where lhs[x] != rhs[x] {
-        // Edges that stay at the same screen position across both samples
-        // suggest a fixed overlay. Prefer the other frame at those rows.
-        if x > 0 && shift != 0 {
-          if lhs[x] != lhs[x - 1], lhs[x] == newAtOldRow[x] { oldEdges += 1 }
-          if rhs[x] != rhs[x - 1], rhs[x] == oldAtNewRow[x] { newEdges += 1 }
-        }
-        remainingPixels -= 1
-        guard remainingPixels >= 0 else { return nil }
-        if !patches.isEmpty, patches[0].include(x: x, y: y, side: side) { continue }
-        if patches.count == 2 {
-          guard patches[1].include(x: x, y: y, side: side) else { return nil }
-        } else {
-          patches.append(Patch(left: x, right: x, top: y, bottom: y))
+    return withExtendedLifetime((backing, next.backing)) {
+      for y in trim..<(trim + band) {
+        let old = a.advanced(by: (y + shift) * aBytes)
+        let new = b.advanced(by: y * bBytes)
+        if memcmp(old, new, width * 4) == 0 { continue }
+        remainingRows -= 1
+        guard remainingRows >= 0 else { return nil }
+        let lhs = old.assumingMemoryBound(to: UInt32.self)
+        let rhs = new.assumingMemoryBound(to: UInt32.self)
+        let oldAtNewRow = a.advanced(by: y * aBytes).assumingMemoryBound(to: UInt32.self)
+        let newAtOldRow = b.advanced(by: (y + shift) * bBytes).assumingMemoryBound(to: UInt32.self)
+        for x in 0..<width where lhs[x] != rhs[x] {
+          // Edges that stay at the same screen position across both samples
+          // suggest a fixed overlay. Prefer the other frame at those rows.
+          if x > 0 && shift != 0 {
+            if lhs[x] != lhs[x - 1], lhs[x] == newAtOldRow[x] { oldEdges += 1 }
+            if rhs[x] != rhs[x - 1], rhs[x] == oldAtNewRow[x] { newEdges += 1 }
+          }
+          remainingPixels -= 1
+          guard remainingPixels >= 0 else { return nil }
+          if !patches.isEmpty, patches[0].include(x: x, y: y, side: side) { continue }
+          if patches.count == 2 {
+            guard patches[1].include(x: x, y: y, side: side) else { return nil }
+          } else {
+            patches.append(Patch(left: x, right: x, top: y, bottom: y))
+          }
         }
       }
+      // Cut wholly before or after the changes. Keep the middle seam when
+      // the overlap is exact. Both choices stay inside the verified band.
+      let middle = (height - shift + 1) / 2
+      guard let first = patches.first else { return middle }
+      let before = first.top
+      let after = (patches.map { $0.bottom }.max() ?? first.bottom) + 1
+      if oldEdges == newEdges { return middle - before < after - middle ? before : after }
+      return oldEdges > newEdges ? before : after
     }
-    // Cut wholly before or after the changes. Keep the middle seam when
-    // the overlap is exact. Both choices stay inside the verified band.
-    let middle = (height - shift + 1) / 2
-    guard let first = patches.first else { return middle }
-    let before = first.top
-    let after = (patches.map { $0.bottom }.max() ?? first.bottom) + 1
-    if oldEdges == newEdges { return middle - before < after - middle ? before : after }
-    return oldEdges > newEdges ? before : after
+  }
+
+  private func quickEdgeProbe(
+    _ next: Stripes, shift: Int, trim: Int
+  ) -> (meanDiff: Double, meanEdgeDiff: Double, hardRows: Int, sampled: Int)? {
+    let width = self.width - min(56, self.width / 16)
+    let band = height - 2 * trim - shift
+    guard width > 4, band > 16 else { return nil }
+    let a = pixelBase
+    let b = next.pixelBase
+    let aBytes = self.bytesPerRow
+    let bBytes = next.bytesPerRow
+    let sampleCount = min(24, band)
+    var totalChan: Int64 = 0
+    var totalEdge: Int64 = 0
+    var hardRows = 0
+    withExtendedLifetime((backing, next.backing)) {
+      for i in 0..<sampleCount {
+        let y = trim + (i * band) / sampleCount
+        let old = a.advanced(by: (y + shift) * aBytes)
+        let new = b.advanced(by: y * bBytes)
+        if memcmp(old, new, width * 4) == 0 { continue }
+        let res = Self.scanSoftRowSIMD(
+          old.assumingMemoryBound(to: UInt8.self),
+          new.assumingMemoryBound(to: UInt8.self),
+          width: width
+        )
+        totalChan += res.channelDiff
+        totalEdge += res.edgeDiff
+        if res.hasHard { hardRows += 1 }
+      }
+    }
+    let meanDiff = Double(totalChan) / Double(width * sampleCount * 3)
+    let meanEdgeDiff = Double(totalEdge) / Double((width - 1) * sampleCount)
+    return (meanDiff, meanEdgeDiff, hardRows, sampleCount)
   }
 
   private func softSeam(_ next: Stripes, shift: Int, trim: Int) -> (seam: Int, meanDiff: Double)? {
-    guard let a = native.data, let b = next.native.data else { return nil }
+    let a = pixelBase
+    let b = next.pixelBase
     // Exclude macOS Retina overlay scrollbars (standard & hover-expanded up to ~28pt).
-    let width = native.width - min(56, native.width / 16)
-    let bytes = native.bytesPerRow
+    let width = self.width - min(56, self.width / 16)
+    let aBytes = self.bytesPerRow
+    let bBytes = next.bytesPerRow
     let band = height - 2 * trim - shift
     guard width > 4, band > 16 else { return nil }
     let side = min(64, width / 10, height / 10)
-    var patches = [Patch]()
-    var oldEdges = 0
-    var newEdges = 0
-    var remainingHardPixels = width * band / 80
-    var remainingHardRows = max(8, band / 6)
     var totalChannelDiff: Int64 = 0
     var totalEdgeDiff: Int64 = 0
-    @inline(__always) func maxRGBDiff(_ p1: UInt32, _ p2: UInt32) -> Int {
-      let dr = abs(Int(p1 & 0xFF) - Int(p2 & 0xFF))
-      let dg = abs(Int((p1 >> 8) & 0xFF) - Int((p2 >> 8) & 0xFF))
-      let db = abs(Int((p1 >> 16) & 0xFF) - Int((p2 >> 16) & 0xFF))
-      return max(dr, max(dg, db))
-    }
-    for y in trim..<(trim + band) {
-      let old = a.advanced(by: (y + shift) * bytes)
-      let new = b.advanced(by: y * bytes)
-      if memcmp(old, new, width * 4) == 0 { continue }
-      let lhs = old.assumingMemoryBound(to: UInt32.self)
-      let rhs = new.assumingMemoryBound(to: UInt32.self)
-      let rhsUp = y > 0 ? b.advanced(by: (y - 1) * bytes).assumingMemoryBound(to: UInt32.self) : rhs
-      let rhsDown =
-        y + 1 < height ? b.advanced(by: (y + 1) * bytes).assumingMemoryBound(to: UInt32.self) : rhs
-      let oldAtNewRow = a.advanced(by: y * bytes).assumingMemoryBound(to: UInt32.self)
-      let newAtOldRow = b.advanced(by: (y + shift) * bytes).assumingMemoryBound(to: UInt32.self)
-      var rowHasHard = false
-      var prevLuma1 = 0
-      var prevLuma2 = 0
-      for x in 0..<width {
-        let p1 = lhs[x]
-        let p2 = rhs[x]
-        let r1 = Int(p1 & 0xFF)
-        let g1 = Int((p1 >> 8) & 0xFF)
-        let b1 = Int((p1 >> 16) & 0xFF)
-        let r2 = Int(p2 & 0xFF)
-        let g2 = Int((p2 >> 8) & 0xFF)
-        let b2 = Int((p2 >> 16) & 0xFF)
-        let luma1 = (r1 + g1 + b1) / 3
-        let luma2 = (r2 + g2 + b2) / 3
-        if x > 0 {
-          totalEdgeDiff += Int64(abs((luma1 - prevLuma1) - (luma2 - prevLuma2)))
-        }
-        prevLuma1 = luma1
-        prevLuma2 = luma2
-        guard p1 != p2 else { continue }
-        let dr = abs(r1 - r2)
-        let dg = abs(g1 - g2)
-        let db = abs(b1 - b2)
-        totalChannelDiff += Int64(dr + dg + db)
-        let maxDiff = max(dr, max(dg, db))
-        // Tolerate smooth viewport gradients (e.g. Apple Messages blue bubbles),
-        // macOS vibrancy, and subpixel anti-aliasing on shifted tints, while
-        // still catching sharp text/digit or content mismatches.
-        guard maxDiff > 72 else { continue }
-        // Tolerate 1px subpixel text anti-aliasing jitter on fractional Retina scrolls,
-        // while solid mismatched characters/bars/overlays remain > 72 across all neighbors.
-        var neighborMin = maxDiff
-        if x > 0 { neighborMin = min(neighborMin, maxRGBDiff(p1, rhs[x - 1])) }
-        if x + 1 < width { neighborMin = min(neighborMin, maxRGBDiff(p1, rhs[x + 1])) }
-        neighborMin = min(neighborMin, maxRGBDiff(p1, rhsUp[x]))
-        neighborMin = min(neighborMin, maxRGBDiff(p1, rhsDown[x]))
-        guard neighborMin > 72 else { continue }
-        if !rowHasHard {
-          rowHasHard = true
-          remainingHardRows -= 1
-          guard remainingHardRows >= 0 else {
-            ScrollDiagnostics.log("softSeam shift=\(shift) reject=hardRows y=\(y)")
-            return nil
+    var hardRows = [Int]()
+
+    return withExtendedLifetime((backing, next.backing)) {
+      if band >= 128 && width >= 256 {
+        let chunkCount = min(ProcessInfo.processInfo.activeProcessorCount, max(1, band / 64))
+        var chunkChan = [Int64](repeating: 0, count: chunkCount)
+        var chunkEdge = [Int64](repeating: 0, count: chunkCount)
+        var chunkHard = [[Int]](repeating: [], count: chunkCount)
+        chunkChan.withUnsafeMutableBufferPointer { chanBuf in
+          chunkEdge.withUnsafeMutableBufferPointer { edgeBuf in
+            chunkHard.withUnsafeMutableBufferPointer { hardBuf in
+              guard let chanPtr = chanBuf.baseAddress,
+                let edgePtr = edgeBuf.baseAddress,
+                let hardPtr = hardBuf.baseAddress
+              else { return }
+              DispatchQueue.concurrentPerform(iterations: chunkCount) { c in
+                let rowStart = trim + (band * c) / chunkCount
+                let rowEnd = trim + (band * (c + 1)) / chunkCount
+                var localChan: Int64 = 0
+                var localEdge: Int64 = 0
+                var localHard = [Int]()
+                for y in rowStart..<rowEnd {
+                  let old = a.advanced(by: (y + shift) * aBytes)
+                  let new = b.advanced(by: y * bBytes)
+                  if memcmp(old, new, width * 4) == 0 { continue }
+                  let res = Self.scanSoftRowSIMD(
+                    old.assumingMemoryBound(to: UInt8.self),
+                    new.assumingMemoryBound(to: UInt8.self),
+                    width: width
+                  )
+                  localChan += res.channelDiff
+                  localEdge += res.edgeDiff
+                  if res.hasHard { localHard.append(y) }
+                }
+                chanPtr[c] = localChan
+                edgePtr[c] = localEdge
+                hardPtr[c] = localHard
+              }
+            }
           }
         }
-        if x > 0 && shift != 0 {
-          if lhs[x] != lhs[x - 1], lhs[x] == newAtOldRow[x] { oldEdges += 1 }
-          if rhs[x] != rhs[x - 1], rhs[x] == oldAtNewRow[x] { newEdges += 1 }
-        }
-        remainingHardPixels -= 1
-        guard remainingHardPixels >= 0 else {
-          ScrollDiagnostics.log("softSeam shift=\(shift) reject=hardPixels y=\(y)")
-          return nil
-        }
-        if !patches.isEmpty, patches[0].include(x: x, y: y, side: side) { continue }
-        if patches.count == 2 {
-          guard patches[1].include(x: x, y: y, side: side) else {
-            ScrollDiagnostics.log("softSeam shift=\(shift) reject=patches>2 x=\(x) y=\(y)")
-            return nil
+        for c in 0..<chunkCount {
+          totalChannelDiff += chunkChan[c]
+          totalEdgeDiff += chunkEdge[c]
+          if !chunkHard[c].isEmpty {
+            hardRows.append(contentsOf: chunkHard[c])
           }
-        } else {
-          patches.append(Patch(left: x, right: x, top: y, bottom: y))
+        }
+      } else {
+        for y in trim..<(trim + band) {
+          let old = a.advanced(by: (y + shift) * aBytes)
+          let new = b.advanced(by: y * bBytes)
+          if memcmp(old, new, width * 4) == 0 { continue }
+          let res = Self.scanSoftRowSIMD(
+            old.assumingMemoryBound(to: UInt8.self),
+            new.assumingMemoryBound(to: UInt8.self),
+            width: width
+          )
+          totalChannelDiff += res.channelDiff
+          totalEdgeDiff += res.edgeDiff
+          if res.hasHard { hardRows.append(y) }
         }
       }
+
+      let meanDiff = Double(totalChannelDiff) / Double(width * band * 3)
+      let meanEdgeDiff = Double(totalEdgeDiff) / Double((width - 1) * band)
+      guard meanDiff <= 14.0, meanEdgeDiff <= 4.0 else {
+        ScrollDiagnostics.log(
+          String(
+            format: "softSeam shift=%d reject=mean meanDiff=%.2f edgeDiff=%.2f", shift, meanDiff,
+            meanEdgeDiff))
+        return nil
+      }
+
+      var patches = [Patch]()
+      var oldEdges = 0
+      var newEdges = 0
+      var remainingHardPixels = width * band / 80
+      var remainingHardRows = max(8, band / 6)
+
+      @inline(__always) func maxRGBDiff(_ p1: UInt32, _ p2: UInt32) -> Int {
+        let dr = abs(Int(p1 & 0xFF) - Int(p2 & 0xFF))
+        let dg = abs(Int((p1 >> 8) & 0xFF) - Int((p2 >> 8) & 0xFF))
+        let db = abs(Int((p1 >> 16) & 0xFF) - Int((p2 >> 16) & 0xFF))
+        return max(dr, max(dg, db))
+      }
+
+      // Run exact scalar neighbor/patch verification ONLY on rows flagged with maxDiff > 72.
+      for y in hardRows {
+        let lhs = a.advanced(by: (y + shift) * aBytes).assumingMemoryBound(to: UInt32.self)
+        let rhs = b.advanced(by: y * bBytes).assumingMemoryBound(to: UInt32.self)
+        let rhsUp = y > 0 ? b.advanced(by: (y - 1) * bBytes).assumingMemoryBound(to: UInt32.self) : rhs
+        let rhsDown =
+          y + 1 < height
+          ? b.advanced(by: (y + 1) * bBytes).assumingMemoryBound(to: UInt32.self) : rhs
+        let oldAtNewRow = a.advanced(by: y * aBytes).assumingMemoryBound(to: UInt32.self)
+        let newAtOldRow = b.advanced(by: (y + shift) * bBytes).assumingMemoryBound(to: UInt32.self)
+        var rowHasHard = false
+        for x in 0..<width {
+          let p1 = lhs[x]
+          let p2 = rhs[x]
+          guard p1 != p2 else { continue }
+          let maxDiff = maxRGBDiff(p1, p2)
+          guard maxDiff > 72 else { continue }
+          // Tolerate 1px subpixel text anti-aliasing jitter on fractional Retina scrolls,
+          // while solid mismatched characters/bars/overlays remain > 72 across all neighbors.
+          var neighborMin = maxDiff
+          if x > 0 { neighborMin = min(neighborMin, maxRGBDiff(p1, rhs[x - 1])) }
+          if x + 1 < width { neighborMin = min(neighborMin, maxRGBDiff(p1, rhs[x + 1])) }
+          neighborMin = min(neighborMin, maxRGBDiff(p1, rhsUp[x]))
+          neighborMin = min(neighborMin, maxRGBDiff(p1, rhsDown[x]))
+          guard neighborMin > 72 else { continue }
+          if !rowHasHard {
+            rowHasHard = true
+            remainingHardRows -= 1
+            guard remainingHardRows >= 0 else {
+              ScrollDiagnostics.log("softSeam shift=\(shift) reject=hardRows y=\(y)")
+              return nil
+            }
+          }
+          if x > 0 && shift != 0 {
+            if lhs[x] != lhs[x - 1], lhs[x] == newAtOldRow[x] { oldEdges += 1 }
+            if rhs[x] != rhs[x - 1], rhs[x] == oldAtNewRow[x] { newEdges += 1 }
+          }
+          remainingHardPixels -= 1
+          guard remainingHardPixels >= 0 else {
+            ScrollDiagnostics.log("softSeam shift=\(shift) reject=hardPixels y=\(y)")
+            return nil
+          }
+          if !patches.isEmpty, patches[0].include(x: x, y: y, side: side) { continue }
+          if patches.count == 2 {
+            guard patches[1].include(x: x, y: y, side: side) else {
+              ScrollDiagnostics.log("softSeam shift=\(shift) reject=patches>2 x=\(x) y=\(y)")
+              return nil
+            }
+          } else {
+            patches.append(Patch(left: x, right: x, top: y, bottom: y))
+          }
+        }
+      }
+
+      let middle = (height - shift + 1) / 2
+      guard let first = patches.first else { return (middle, meanEdgeDiff) }
+      let before = first.top
+      let after = (patches.map { $0.bottom }.max() ?? first.bottom) + 1
+      let cut: Int
+      if oldEdges == newEdges {
+        cut = middle - before < after - middle ? before : after
+      } else {
+        cut = oldEdges > newEdges ? before : after
+      }
+      return (cut, meanEdgeDiff)
     }
-    let meanDiff = Double(totalChannelDiff) / Double(width * band * 3)
-    let meanEdgeDiff = Double(totalEdgeDiff) / Double((width - 1) * band)
-    guard meanDiff <= 14.0, meanEdgeDiff <= 4.0 else {
-      ScrollDiagnostics.log(
-        String(format: "softSeam shift=%d reject=mean meanDiff=%.2f edgeDiff=%.2f", shift, meanDiff, meanEdgeDiff))
-      return nil
-    }
-    let middle = (height - shift + 1) / 2
-    guard let first = patches.first else { return (middle, meanEdgeDiff) }
-    let before = first.top
-    let after = (patches.map { $0.bottom }.max() ?? first.bottom) + 1
-    let cut: Int
-    if oldEdges == newEdges {
-      cut = middle - before < after - middle ? before : after
-    } else {
-      cut = oldEdges > newEdges ? before : after
-    }
-    return (cut, meanEdgeDiff)
   }
 
   private func softAlignment(to next: Stripes, trim: Int, limit: Int) -> (shift: Int, seam: Int)? {
     let columns = (stride - 10) / 2
-    var scores = [(delta: Int, score: Double)]()
-    scores.reserveCapacity(limit + 1)
-    rows.withUnsafeBufferPointer { lhs in
-      next.rows.withUnsafeBufferPointer { rhs in
-        guard let aBase = lhs.baseAddress, let bBase = rhs.baseAddress else { return }
-        for delta in 0...limit {
-          let end = height - trim - delta
-          guard end > trim + 16 else { continue }
-          let step = max(1, (end - trim) / 40)
-          var samples = 0
-          var sumRaw = 0
-          var sumEdge = 0
-          var detail = 0
-          var row = trim
-          while row < end {
-            let a = (row + delta) * stride
-            let b = row * stride
-            var col = 4
-            while col < stride - 6 {
-              let v1 = Int(aBase[a + col])
-              let v2 = Int(bBase[b + col])
-              sumRaw += abs(v1 - v2)
-              // Horizontal gradient cancels smooth vertical viewport shading (e.g. Messages).
-              let dx1 = v1 - Int(aBase[a + col - 1])
-              let dx2 = v2 - Int(bBase[b + col - 1])
-              sumEdge += abs(dx1 - dx2)
-              detail += abs(v1 - Int(aBase[a + col - stride]))
-              col += 2
+    let aSoft = softData()
+    let bSoft = next.softData()
+    var scores = aSoft.vals.withUnsafeBufferPointer { aValsBuf in
+      aSoft.dxs.withUnsafeBufferPointer { aDxsBuf in
+        aSoft.rowDetail.withUnsafeBufferPointer { aDetBuf in
+          bSoft.vals.withUnsafeBufferPointer { bValsBuf in
+            bSoft.dxs.withUnsafeBufferPointer { bDxsBuf -> [(delta: Int, score: Double)] in
+              guard let aVals = aValsBuf.baseAddress,
+                let aDxs = aDxsBuf.baseAddress,
+                let aDet = aDetBuf.baseAddress,
+                let bVals = bValsBuf.baseAddress,
+                let bDxs = bDxsBuf.baseAddress
+              else { return [] }
+              return Self.computeSoftScores(
+                aVals: aVals, aDxs: aDxs, aDet: aDet, bVals: bVals, bDxs: bDxs,
+                height: height, trim: trim, limit: limit, columns: columns)
             }
-            samples += 1
-            row += step
           }
-          guard samples > 0, detail > samples * columns / 10 else { continue }
-          let denom = Double(samples * columns)
-          let score = (Double(sumEdge) + 0.35 * Double(sumRaw)) / denom
-          scores.append((delta, score))
         }
       }
     }
@@ -303,7 +784,9 @@ private struct Stripes {
     let bestScore = scores[0].score
     guard bestScore <= 8.0 else {
       ScrollDiagnostics.log(
-        String(format: "softAlign reject=bestScore bestDelta=%d bestScore=%.2f", scores[0].delta, bestScore))
+        String(
+          format: "softAlign reject=bestScore bestDelta=%d bestScore=%.2f", scores[0].delta,
+          bestScore))
       return nil
     }
     let cutoff = min(10.0, max(bestScore * 2.8, bestScore + 4.0))
@@ -319,10 +802,41 @@ private struct Stripes {
       var bestForPeak: (shift: Int, seam: Int, meanDiff: Double)?
       let lo = peak.delta == 0 ? 0 : max(1, peak.delta - 1)
       let hi = peak.delta == 0 ? 0 : min(limit, peak.delta + 1)
-      for candidate in lo...hi {
-        if let result = softSeam(next, shift: candidate, trim: trim) {
-          if bestForPeak == nil || result.meanDiff < bestForPeak!.meanDiff {
-            bestForPeak = (candidate, result.seam, result.meanDiff)
+      if lo == hi {
+        if let result = softSeam(next, shift: lo, trim: trim) {
+          bestForPeak = (lo, result.seam, result.meanDiff)
+        }
+      } else {
+        var probed = [(candidate: Int, edge: Double, mean: Double, hardRows: Int, sampled: Int)]()
+        probed.reserveCapacity(hi - lo + 1)
+        for candidate in lo...hi {
+          if let p = quickEdgeProbe(next, shift: candidate, trim: trim) {
+            probed.append((candidate, p.meanEdgeDiff, p.meanDiff, p.hardRows, p.sampled))
+          }
+        }
+        probed.sort { $0.edge < $1.edge }
+        for (idx, item) in probed.enumerated() {
+          if let best = bestForPeak {
+            let topEdge = probed[0].edge
+            if item.edge > topEdge * 2.0 + 0.4
+              || (best.meanDiff < 0.05 && item.edge > 0.35)
+            {
+              continue
+            }
+          } else if idx > 0 {
+            if item.sampled >= 16 && (item.hardRows * 3 >= item.sampled * 2 || item.edge > 12.0) {
+              continue
+            }
+          }
+          if bestForPeak == nil && idx == 0 && peak.delta != peaks[0].delta
+            && item.sampled >= 16 && item.hardRows * 3 >= item.sampled * 2 && item.edge > 10.0
+          {
+            break
+          }
+          if let result = softSeam(next, shift: item.candidate, trim: trim) {
+            if bestForPeak == nil || result.meanDiff < bestForPeak!.meanDiff {
+              bestForPeak = (item.candidate, result.seam, result.meanDiff)
+            }
           }
         }
       }
@@ -338,13 +852,21 @@ private struct Stripes {
     }
     guard let verified = uniqueMatch else {
       ScrollDiagnostics.log(
-        String(format: "softAlign reject=noSeam bestDelta=%d bestScore=%.2f peaks=%d", scores[0].delta, bestScore, peaks.count))
+        String(
+          format: "softAlign reject=noSeam bestDelta=%d bestScore=%.2f peaks=%d", scores[0].delta,
+          bestScore, peaks.count))
       return nil
     }
     return (verified.shift, verified.shift == 0 ? 0 : verified.seam)
   }
 
   func alignment(to next: Stripes) -> (shift: Int, seam: Int)? {
+    if isBGRA != next.isBGRA {
+      guard let a = isBGRA ? normalizedRGBA() : self,
+        let b = next.isBGRA ? next.normalizedRGBA() : next
+      else { return nil }
+      return a.alignment(to: b)
+    }
     let trim = height / 10
     let limit = height * 3 / 5
     let columns = stride - 8
@@ -352,35 +874,44 @@ private struct Stripes {
     if seam(next, shift: 0, trim: 0) != nil { return (0, 0) }
     // A pointer can spoil several samples. Require matching detail in
     // unaffected rows, then verify every native row in the common band.
-    for delta in 1...limit {
-      let end = height - trim - delta
-      let step = max(1, (end - trim) / 88)
-      let samples = (end - trim + step - 1) / step
-      var remaining = (samples + 3) / 4
-      var detail = 0
-      var row = trim
-      while row < end && remaining >= 0 {
-        let a = (row + delta) * stride
-        let b = row * stride
-        var edges = 0
-        for col in 3..<(stride - 5) {
-          let value = Int(rows[a + col])
-          if value != Int(next.rows[b + col]) {
-            remaining -= 1
-            edges = 0
-            break
+    var ambiguous = false
+    rows.withUnsafeBufferPointer { lhsBuf in
+      next.rows.withUnsafeBufferPointer { rhsBuf in
+        rowDetail.withUnsafeBufferPointer { detBuf in
+          guard let aBase = lhsBuf.baseAddress,
+            let bBase = rhsBuf.baseAddress,
+            let detailBase = detBuf.baseAddress
+          else { return }
+          for delta in 1...limit {
+            let end = height - trim - delta
+            let step = max(1, (end - trim) / 88)
+            let samples = (end - trim + step - 1) / step
+            var remaining = (samples + 3) / 4
+            var detail = 0
+            var row = trim
+            while row < end && remaining >= 0 {
+              let a = (row + delta) * stride
+              let b = row * stride
+              if memcmp(aBase + a + 3, bBase + b + 3, columns) != 0 {
+                remaining -= 1
+              } else {
+                detail += detailBase[row + delta]
+              }
+              row += step
+            }
+            guard remaining >= 0, detail > samples * columns / 10,
+              let cut = seam(next, shift: delta, trim: trim)
+            else { continue }
+            if match != nil {
+              ambiguous = true
+              return
+            }
+            match = (delta, cut)
           }
-          edges += abs(value - Int(rows[a + col - stride]))
         }
-        detail += edges
-        row += step
       }
-      guard remaining >= 0, detail > samples * columns / 10,
-        let cut = seam(next, shift: delta, trim: trim)
-      else { continue }
-      if match != nil { return nil }
-      match = (delta, cut)
     }
+    if ambiguous { return nil }
     if let match { return match }
     return softAlignment(to: next, trim: trim, limit: limit)
   }
