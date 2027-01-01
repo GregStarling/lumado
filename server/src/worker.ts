@@ -12,7 +12,9 @@ const threads = String(
   Number.isInteger(parsedThreads) && parsedThreads >= 1 && parsedThreads <= 8 ? parsedThreads : 2,
 )
 const remuxProfiles = new Set(['Constrained Baseline', 'Baseline', 'Main', 'High'])
+const remuxAudioProfiles = new Set(['LC', 'HE-AAC', 'HE-AACv2'])
 const progressiveFieldOrders = new Set(['progressive', 'unknown'])
+const maxRemuxLevel = 52
 function validFrameRate(rate: unknown) {
   if (typeof rate !== 'string' || !rate) return true
   const [num, den = '1'] = rate.split('/')
@@ -24,11 +26,18 @@ export function canRemuxVideo(video: any, audio?: any): boolean {
   if (!video) return false
   if (video.codec_name !== 'h264' || video.pix_fmt !== 'yuv420p') return false
   if (!remuxProfiles.has(video.profile)) return false
+  if (video.level !== undefined && video.level !== null) {
+    const level = Number(video.level)
+    if (!Number.isFinite(level) || level > maxRemuxLevel) return false
+  }
   if (!Number.isInteger(video.width) || !Number.isInteger(video.height)) return false
   if (video.width <= 0 || video.height <= 0 || video.width % 2 !== 0 || video.height % 2 !== 0) return false
   if (video.field_order && !progressiveFieldOrders.has(video.field_order)) return false
   if (!validFrameRate(video.r_frame_rate)) return false
-  if (audio && audio.codec_name !== 'aac') return false
+  if (audio) {
+    if (audio.codec_name !== 'aac') return false
+    if (audio.profile && !remuxAudioProfiles.has(audio.profile)) return false
+  }
   return true
 }
 const input = (path: string) => [
@@ -134,7 +143,7 @@ async function processFile(v: any, cwd: string) {
       [
         ...input(file),
         '-show_entries',
-        'stream=codec_type,codec_name,pix_fmt,profile,width,height,field_order,r_frame_rate:format=duration',
+        'stream=codec_type,codec_name,pix_fmt,profile,level,width,height,field_order,r_frame_rate:format=duration',
         '-of',
         'json',
       ],

@@ -1,8 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
 
 const tmpRoot = await mkdtemp(join(tmpdir(), 'lumado-unit-'))
 process.env.APP_ORIGIN = 'http://127.0.0.1:4100'
@@ -31,23 +37,44 @@ test('canRemuxVideo accepts browser-safe progressive H.264/yuv420p/AAC streams',
           codec_name: 'h264',
           pix_fmt: 'yuv420p',
           profile,
+          level: 51,
           width: 1920,
           height: 1080,
           field_order: 'progressive',
           r_frame_rate: '30/1',
         },
-        { codec_name: 'aac' },
+        { codec_name: 'aac', profile: 'LC' },
       ),
       true,
       `should accept ${profile}`,
     )
   }
-  // Audio-less progressive H.264 and unknown field_order are valid
+  for (const audioProfile of ['LC', 'HE-AAC', 'HE-AACv2', undefined]) {
+    assert.equal(
+      canRemuxVideo(
+        {
+          codec_name: 'h264',
+          pix_fmt: 'yuv420p',
+          profile: 'High',
+          level: 52,
+          width: 3840,
+          height: 2160,
+          field_order: 'progressive',
+          r_frame_rate: '60/1',
+        },
+        { codec_name: 'aac', profile: audioProfile },
+      ),
+      true,
+      `should accept audio profile ${audioProfile}`,
+    )
+  }
+  // Audio-less progressive H.264, unknown field_order, and unset/0 level are valid
   assert.equal(
     canRemuxVideo({
       codec_name: 'h264',
       pix_fmt: 'yuv420p',
       profile: 'High',
+      level: 0,
       width: 3840,
       height: 2160,
       field_order: 'unknown',
@@ -57,11 +84,12 @@ test('canRemuxVideo accepts browser-safe progressive H.264/yuv420p/AAC streams',
   )
 })
 
-test('canRemuxVideo rejects incompatible codecs, 10-bit, odd dims, interlaced, unusual profiles, non-AAC', () => {
+test('canRemuxVideo rejects incompatible codecs, 10-bit, high H.264 level, odd dims, interlaced, unusual profiles, non-AAC/exotic AAC', () => {
   const base = {
     codec_name: 'h264',
     pix_fmt: 'yuv420p',
     profile: 'High',
+    level: 51,
     width: 1280,
     height: 720,
     field_order: 'progressive',
@@ -74,6 +102,9 @@ test('canRemuxVideo rejects incompatible codecs, 10-bit, odd dims, interlaced, u
   assert.equal(canRemuxVideo({ ...base, pix_fmt: 'yuv444p' }), false)
   assert.equal(canRemuxVideo({ ...base, profile: 'High 10' }), false)
   assert.equal(canRemuxVideo({ ...base, profile: 'High 4:4:4 Predictive' }), false)
+  assert.equal(canRemuxVideo({ ...base, level: 53 }), false)
+  assert.equal(canRemuxVideo({ ...base, level: 60 }), false)
+  assert.equal(canRemuxVideo({ ...base, level: 'invalid' }), false)
   assert.equal(canRemuxVideo({ ...base, width: 1281 }), false)
   assert.equal(canRemuxVideo({ ...base, height: 721 }), false)
   assert.equal(canRemuxVideo({ ...base, width: 0 }), false)
@@ -83,6 +114,13 @@ test('canRemuxVideo rejects incompatible codecs, 10-bit, odd dims, interlaced, u
   assert.equal(canRemuxVideo({ ...base, r_frame_rate: '0/0' }), false)
   assert.equal(canRemuxVideo(base, { codec_name: 'mp3' }), false)
   assert.equal(canRemuxVideo(base, { codec_name: 'opus' }), false)
+  for (const exoticAudioProfile of ['Main', 'SSR', 'LTP']) {
+    assert.equal(
+      canRemuxVideo(base, { codec_name: 'aac', profile: exoticAudioProfile }),
+      false,
+      `should reject exotic AAC profile ${exoticAudioProfile}`,
+    )
+  }
 })
 
 test('storage.localPath resolves safe local keys and rejects traversal', () => {
@@ -117,4 +155,58 @@ test('previewURL uses thumb for new videos and falls back to poster for legacy v
   )
   assert.match(previewURL({ ...item, type: 'video', thumb_key: null }), /\/media\/item-1\/1\/poster\?/)
   assert.match(previewURL({ ...item, type: 'video' }), /\/media\/item-1\/1\/poster\?/)
+})
+
+test('S3 storage driver returns null from localPath and preserves source file on put(..., { move: true })', async () => {
+  const received = []
+  const server = createServer((req, res) => {
+    const chunks = []
+    req.on('data', (c) => chunks.push(c))
+    req.on('end', () => {
+      received.push({ method: req.method, url: req.url, body: Buffer.concat(chunks).toString('utf8') })
+      res.writeHead(200, { ETag: '"s3-unit-etag"' })
+      res.end()
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const srcFile = join(tmpRoot, 's3-move-src.bin')
+  await writeFile(srcFile, 's3-payload-bytes')
+
+  const distDir = fileURLToPath(new URL('../dist', import.meta.url))
+  const storageUrl = pathToFileURL(join(distDir, 'storage.js')).href
+  const coreUrl = pathToFileURL(join(distDir, 'core.js')).href
+  const script = `
+    import assert from 'node:assert/strict'
+    const { db } = await import(${JSON.stringify(coreUrl)})
+    const { localPath, put } = await import(${JSON.stringify(storageUrl)})
+    try {
+      assert.equal(localPath('u1/2027/01/item/v1/original.mp4'), null)
+      assert.equal(localPath('../escape.mp4'), null)
+      await put('unit/s3-move.bin', ${JSON.stringify(srcFile)}, { move: true })
+    } finally {
+      await db.end()
+    }
+  `
+  try {
+    await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {
+      env: {
+        ...process.env,
+        STORAGE_DRIVER: 's3',
+        S3_ENDPOINT: `http://127.0.0.1:${port}`,
+        S3_REGION: 'us-east-1',
+        S3_BUCKET: 'lumado-unit-bucket',
+        S3_ACCESS_KEY_ID: 'test-key',
+        S3_SECRET_ACCESS_KEY: 'test-secret',
+      },
+    })
+    assert.equal(received.length, 1)
+    assert.equal(received[0].method, 'PUT')
+    assert.equal(new URL(received[0].url, 'http://127.0.0.1').pathname, '/lumado-unit-bucket/unit/s3-move.bin')
+    assert.equal(received[0].body, 's3-payload-bytes')
+    // Source file must remain intact on S3 even when { move: true } is passed
+    assert.equal(await readFile(srcFile, 'utf8'), 's3-payload-bytes')
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
 })
