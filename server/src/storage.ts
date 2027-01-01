@@ -15,7 +15,7 @@ import { mkdir, copyFile, rm, stat, rename } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { createHash, randomUUID } from 'node:crypto'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { appURL, check, driver, need } from './core.js'
 export const stage = resolve(process.env.LUMADO_TMP || join(tmpdir(), 'lumado-processing'))
@@ -32,7 +32,13 @@ const s3 =
     : null
 const Bucket = s3 ? need('S3_BUCKET') : ''
 export const pathFor = (key: string) => join(root, key)
-export async function put(key: string, path: string) {
+export function localPath(key: string): string | null {
+  if (s3) return null
+  const full = resolve(root, key)
+  if (full !== root && !full.startsWith(root + sep)) return null
+  return full
+}
+export async function put(key: string, path: string, opts?: { move?: boolean }) {
   if (s3) {
     await s3.send(
       new PutObjectCommand({
@@ -44,15 +50,24 @@ export async function put(key: string, path: string) {
     )
     return
   }
-  const dest = pathFor(key),
-    tmp = dest + '.tmp-' + randomUUID()
+  const dest = pathFor(key)
   await mkdir(dirname(dest), { recursive: true })
+  if (opts?.move) {
+    try {
+      await rename(path, dest)
+      return
+    } catch (e: any) {
+      if (e?.code !== 'EXDEV') throw e
+    }
+  }
+  const tmp = dest + '.tmp-' + randomUUID()
   try {
     await copyFile(path, tmp)
     await rename(tmp, dest)
   } finally {
     await rm(tmp, { force: true })
   }
+  if (opts?.move) await rm(path, { force: true })
 }
 export async function stream(key: string, range?: { start: number; end: number }) {
   if (!s3) return createReadStream(pathFor(key), range)

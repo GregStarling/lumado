@@ -7,6 +7,30 @@ import sharp from 'sharp'
 import { tx, Issue, check, type Client } from './core.js'
 import * as store from './storage.js'
 const exec = promisify(execFile)
+const parsedThreads = Number(process.env.FFMPEG_THREADS)
+const threads = String(
+  Number.isInteger(parsedThreads) && parsedThreads >= 1 && parsedThreads <= 8 ? parsedThreads : 2,
+)
+const remuxProfiles = new Set(['Constrained Baseline', 'Baseline', 'Main', 'High'])
+const progressiveFieldOrders = new Set(['progressive', 'unknown'])
+function validFrameRate(rate: unknown) {
+  if (typeof rate !== 'string' || !rate) return true
+  const [num, den = '1'] = rate.split('/')
+  const n = Number(num),
+    d = Number(den)
+  return Number.isFinite(n) && Number.isFinite(d) && n > 0 && d > 0
+}
+export function canRemuxVideo(video: any, audio?: any): boolean {
+  if (!video) return false
+  if (video.codec_name !== 'h264' || video.pix_fmt !== 'yuv420p') return false
+  if (!remuxProfiles.has(video.profile)) return false
+  if (!Number.isInteger(video.width) || !Number.isInteger(video.height)) return false
+  if (video.width <= 0 || video.height <= 0 || video.width % 2 !== 0 || video.height % 2 !== 0) return false
+  if (video.field_order && !progressiveFieldOrders.has(video.field_order)) return false
+  if (!validFrameRate(video.r_frame_rate)) return false
+  if (audio && audio.codec_name !== 'aac') return false
+  return true
+}
 const input = (path: string) => [
   '-v',
   'error',
@@ -17,12 +41,12 @@ const input = (path: string) => [
   '-format_whitelist',
   'mov,matroska,webm',
   '-threads',
-  '2',
+  threads,
   '-i',
   path,
 ]
 const ffmpeg = (path: string, ...out: string[]) =>
-  exec('ffmpeg', ['-nostdin', ...input(path), '-threads', '2', ...out], {
+  exec('ffmpeg', ['-nostdin', ...input(path), '-threads', threads, ...out], {
     timeout: 600000,
     killSignal: 'SIGKILL',
   })
@@ -30,9 +54,10 @@ const maxPixels = 100000000
 sharp.cache(false)
 sharp.concurrency(2)
 async function processFile(v: any, cwd: string) {
-  const file = join(cwd, 'source'),
+  const direct = store.localPath(v.storage_key)
+  const file = direct ?? join(cwd, 'source'),
     base = dirname(v.storage_key)
-  await store.load(v.storage_key, file)
+  if (!direct) await store.load(v.storage_key, file)
   const detected = (await fileTypeFromFile(file))?.mime
   let type = 'file',
     width,
@@ -45,8 +70,9 @@ async function processFile(v: any, cwd: string) {
   async function save(role: string, name: string, mime: string) {
     const path = join(cwd, name),
       key = base + '/' + name
-    await store.put(key, path)
-    renditions[role] = { key, mime, bytes: (await stat(path)).size }
+    const bytes = (await stat(path)).size
+    await store.put(key, path, { move: true })
+    renditions[role] = { key, mime, bytes }
     return key
   }
   const ext = extname(v.storage_key)
@@ -71,12 +97,6 @@ async function processFile(v: any, cwd: string) {
     height = m.pageHeight || m.height
     if ([5, 6, 7, 8].includes(m.orientation || 0)) [width, height] = [height, width]
     if (animated) duration = m.delay?.reduce((a, b) => a + b, 0)
-    await sharp(file, { limitInputPixels: maxPixels })
-      .rotate()
-      .resize({ width: 400, withoutEnlargement: true })
-      .webp()
-      .toFile(join(cwd, 'thumb.webp'))
-    thumb = await save('thumb', 'thumb.webp', 'image/webp')
     const output = animated
       ? 'view.gif'
       : mime === 'image/jpeg'
@@ -84,48 +104,105 @@ async function processFile(v: any, cwd: string) {
         : mime === 'image/webp'
           ? 'view.webp'
           : 'view.png'
-    await (animated ? image.gif({ keepDuplicateFrames: true }) : image.rotate()).toFile(join(cwd, output))
+    if (animated) {
+      await first
+        .clone()
+        .rotate()
+        .resize({ width: 400, withoutEnlargement: true })
+        .webp()
+        .toFile(join(cwd, 'thumb.webp'))
+      await image.gif({ keepDuplicateFrames: true }).toFile(join(cwd, output))
+    } else {
+      const baseImage = first.rotate()
+      const results = await Promise.allSettled([
+        baseImage
+          .clone()
+          .resize({ width: 400, withoutEnlargement: true })
+          .webp()
+          .toFile(join(cwd, 'thumb.webp')),
+        baseImage.clone().toFile(join(cwd, output)),
+      ])
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+      if (failed) throw failed.reason
+    }
+    thumb = await save('thumb', 'thumb.webp', 'image/webp')
     await save('view', output, mime)
   } else if (mime && ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'].includes(mime)) {
     type = 'video'
     const { stdout } = await exec(
       'ffprobe',
-      [...input(file), '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json'],
+      [
+        ...input(file),
+        '-show_entries',
+        'stream=codec_type,codec_name,pix_fmt,profile,width,height,field_order,r_frame_rate:format=duration',
+        '-of',
+        'json',
+      ],
       { timeout: 30000, killSignal: 'SIGKILL' },
     )
     const probe = JSON.parse(stdout),
-      v = probe.streams.find((s: any) => s.codec_type === 'video')
-    check(v && v.width * v.height <= maxPixels, 422, 'INVALID_VIDEO')
-    width = v.width
-    height = v.height
+      vs = probe.streams.find((s: any) => s.codec_type === 'video'),
+      as = probe.streams.find((s: any) => s.codec_type === 'audio')
+    check(vs && vs.width * vs.height <= maxPixels, 422, 'INVALID_VIDEO')
+    width = vs.width
+    height = vs.height
     duration = Math.round(Number(probe.format.duration) * 1000)
     check(Number.isSafeInteger(duration) && duration > 0 && duration < 2147483648, 422, 'INVALID_DURATION')
-    await ffmpeg(
-      file,
-      '-map',
-      '0:v:0',
-      '-map',
-      '0:a:0?',
-      '-map_metadata',
-      '-1',
-      '-map_chapters',
-      '-1',
-      '-vf',
-      'pad=ceil(iw/2)*2:ceil(ih/2)*2',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'veryfast',
-      '-crf',
-      '19',
-      '-c:a',
-      'aac',
-      '-movflags',
-      '+faststart',
-      join(cwd, 'playback.mp4'),
-    )
+    const playbackPath = join(cwd, 'playback.mp4')
+    let remuxed = false
+    if (canRemuxVideo(vs, as)) {
+      try {
+        await ffmpeg(
+          file,
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:0?',
+          '-map_metadata',
+          '-1',
+          '-map_chapters',
+          '-1',
+          '-c',
+          'copy',
+          '-movflags',
+          '+faststart',
+          playbackPath,
+        )
+        remuxed = (await stat(playbackPath)).size > 0
+      } catch {
+        remuxed = false
+      }
+      if (!remuxed) await rm(playbackPath, { force: true })
+    }
+    if (!remuxed) {
+      await ffmpeg(
+        file,
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0?',
+        '-map_metadata',
+        '-1',
+        '-map_chapters',
+        '-1',
+        '-vf',
+        'pad=ceil(iw/2)*2:ceil(ih/2)*2',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '19',
+        '-c:a',
+        'aac',
+        '-movflags',
+        '+faststart',
+        playbackPath,
+      )
+    }
+    const posterPath = join(cwd, 'poster.jpg')
     await ffmpeg(
       file,
       '-ss',
@@ -134,9 +211,14 @@ async function processFile(v: any, cwd: string) {
       '1',
       '-vf',
       'scale=min(iw\\,1280):-2',
-      join(cwd, 'poster.jpg'),
+      posterPath,
     )
+    await sharp(posterPath, { limitInputPixels: maxPixels })
+      .resize({ width: 400, withoutEnlargement: true })
+      .webp()
+      .toFile(join(cwd, 'thumb.webp'))
     poster = await save('poster', 'poster.jpg', 'image/jpeg')
+    thumb = await save('thumb', 'thumb.webp', 'image/webp')
     playback = await save('view', 'playback.mp4', 'video/mp4')
   } else {
     check(generic || !/^(image|video)\//.test(v.mime_type), 422, 'UNSUPPORTED_MEDIA')

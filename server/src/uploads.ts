@@ -169,7 +169,7 @@ async function finish(c: Client, u: any, path: string, digest: string) {
       'v' + version,
       'original.' + safe,
     ].join('/')
-  await store.put(storage, path)
+  await store.put(storage, path, { move: true })
   await c.query(
     "insert into media_versions(id,item_id,version_no,storage_key,mime_type,size_bytes,sha256,processing_state) values($1,$2,$3,$4,$5,$6,$7,'pending')",
     [mediaId, item.id, version, storage, u.declared_mime, u.size_bytes, hash],

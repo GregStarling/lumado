@@ -53,15 +53,32 @@ function url(i: any, role: string, own = false, version = i.current_version) {
   )
 }
 export function previewURL(i: any, own = false) {
-  return i.type === 'file' ? null : url(i, i.type === 'video' ? 'poster' : 'thumb', own)
+  if (i.type === 'file') return null
+  const role = i.type === 'video' ? (i.thumb_key ? 'thumb' : 'poster') : 'thumb'
+  return url(i, role, own)
 }
 files.get('/media/:id/:version/:role', async (req, res) => {
   const { id, role } = req.params,
     version = Number(req.params.version),
     exp = Number(req.query.expires),
     scope = req.query.scope
-  check(['view', 'thumb', 'poster', 'download'].includes(role) && exp > Date.now(), 403, 'INVALID_LINK')
-  const i = (await db.query('select * from items where id=$1 and deleted_at is null', [id])).rows[0]
+  check(
+    ['view', 'thumb', 'poster', 'download'].includes(role) &&
+      Number.isInteger(version) &&
+      version > 0 &&
+      exp > Date.now(),
+    403,
+    'INVALID_LINK',
+  )
+  const i = (
+    await db.query(
+      `select i.id,i.short_code,i.version_lock,i.current_version,i.expires_at,i.download_enabled,mv.renditions
+       from items i
+       left join media_versions mv on mv.item_id=i.id and mv.version_no=$2 and mv.processing_state='ready'
+       where i.id=$1 and i.deleted_at is null`,
+      [id, version],
+    )
+  ).rows[0]
   check(i, 404, 'NOT_FOUND')
   check(sign('media', i.id, version, role, exp, scope, i.version_lock) === req.query.sig, 403, 'STALE_LINK')
   check(
@@ -70,13 +87,7 @@ files.get('/media/:id/:version/:role', async (req, res) => {
     'LINK_EXPIRED',
   )
   check(role !== 'download' || scope === 'owner' || i.download_enabled, 403, 'DOWNLOAD_DISABLED')
-  const v = (
-    await db.query(
-      "select * from media_versions where item_id=$1 and version_no=$2 and processing_state='ready'",
-      [id, version],
-    )
-  ).rows[0]
-  const asset = v?.renditions[role === 'download' ? 'view' : role]
+  const asset = i.renditions?.[role === 'download' ? 'view' : role]
   check(asset, 404, 'NOT_FOUND')
   const attachment = role === 'download' || asset.mime === 'application/octet-stream'
   check(!attachment || i.download_enabled || scope === 'owner', 403, 'DOWNLOAD_DISABLED')
@@ -181,17 +192,20 @@ items.get('/items', async (req, res) => {
     uid = owner(req)
   const result = (
     await db.query(
-      `select * from items where owner_id=$1 and deleted_at is null
-  and ($2::text is null or type=$2) and title ilike '%' || $3 || '%'
-  and ($4::uuid is null or (created_at,id)<(select created_at,id from items where id=$4 and owner_id=$1))
-  order by created_at desc,id desc limit $5`,
+      `select i.*, mv.thumb_key from items i
+  left join media_versions mv on mv.item_id=i.id and mv.version_no=i.current_version
+  where i.owner_id=$1 and i.deleted_at is null
+  and ($2::text is null or i.type=$2) and i.title ilike '%' || $3 || '%'
+  and ($4::uuid is null or (i.created_at,i.id)<(select created_at,id from items where id=$4 and owner_id=$1))
+  order by i.created_at desc,i.id desc limit $5`,
       [uid, req.query.type, String(req.query.q || '').slice(0, 512), req.query.cursor, count + 1],
     )
   ).rows
   res.json({
-    items: result
-      .slice(0, count)
-      .map((i) => ({ ...summary(i), thumbnail: i.status === 'ready' ? previewURL(i, true) : null })),
+    items: result.slice(0, count).map(({ thumb_key, ...i }) => ({
+      ...summary(i),
+      thumbnail: i.status === 'ready' ? previewURL({ ...i, thumb_key }, true) : null,
+    })),
     next_cursor: result.length > count ? result[count - 1].id : null,
   })
 })

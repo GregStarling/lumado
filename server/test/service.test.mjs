@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fixture } from './fixture.mjs'
 import { randomUUID, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import sharp from 'sharp'
@@ -292,6 +292,11 @@ for (const s3 of process.env.LUMADO_TEST_S3 ? [false, true] : [false]) {
         const v = await ready(item.id)
         assert.equal(v.width, 160)
         assert.equal((await fetch(v.poster_url)).headers.get('content-type'), 'image/jpeg')
+        assert.equal((await fetch(v.thumb_url)).headers.get('content-type'), 'image/webp')
+        const videoCard = (await request('/items')).items.find((x) => x.id === item.id)
+        assert.equal(videoCard.thumb_key, undefined)
+        assert.match(videoCard.thumbnail, /\/thumb\?/)
+        assert.equal((await fetch(videoCard.thumbnail)).headers.get('content-type'), 'image/webp')
         const range = await fetch(v.media_url, { headers: { Range: 'bytes=4-7' } })
         assert.equal(range.status, 206)
         assert.equal(await range.text(), 'ftyp')
@@ -311,6 +316,136 @@ for (const s3 of process.env.LUMADO_TEST_S3 ? [false, true] : [false]) {
         assert.equal(metrics.total_views, 2)
         assert.equal(metrics.unique_views, 1)
         assert.equal(metrics.recent_views[0].watch_ms, 2000)
+      },
+    )
+    await t.test(
+      'video remux strips metadata and subtitles, fallback handles odd dims/non-AAC, corrupt video cleans temp',
+      async () => {
+        // 1. Metadata + subtitle-laden H.264/AAC MP4 (remux fast-path)
+        const srt = join(root, 'sub.srt')
+        await writeFile(srt, '1\n00:00:00,000 --> 00:00:01,000\nHidden subtitle\n')
+        const metaMp4 = join(root, 'meta-sub.mp4')
+        execFileSync('ffmpeg', [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=d=2:s=320x180:r=24',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=duration=2',
+          '-i',
+          srt,
+          '-map',
+          '0:v:0',
+          '-map',
+          '1:a:0',
+          '-map',
+          '2:s:0',
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-c:s',
+          'mov_text',
+          '-metadata',
+          'title=SecretTitle',
+          '-metadata',
+          'comment=GPS37.77',
+          metaMp4,
+        ])
+        const remuxUpload = await upload(await readFile(metaMp4), 'video/mp4', 'meta-sub.mp4')
+        const remuxReady = await ready(remuxUpload.id)
+        const remuxOut = join(root, 'remux-out.mp4')
+        await writeFile(remuxOut, Buffer.from(await (await fetch(remuxReady.media_url)).arrayBuffer()))
+        const remuxProbe = JSON.parse(
+          execFileSync('ffprobe', [
+            '-v',
+            'error',
+            '-show_entries',
+            'stream=codec_type,codec_name,pix_fmt:format_tags',
+            '-of',
+            'json',
+            remuxOut,
+          ]).toString(),
+        )
+        assert.equal(
+          remuxProbe.streams.some((s) => s.codec_type === 'subtitle'),
+          false,
+        )
+        assert.equal(remuxProbe.format?.tags?.title, undefined)
+        assert.equal(remuxProbe.format?.tags?.comment, undefined)
+        const thumbMeta = await sharp(
+          Buffer.from(await (await fetch(remuxReady.thumb_url)).arrayBuffer()),
+        ).metadata()
+        assert.equal(thumbMeta.format, 'webp')
+        assert.ok((thumbMeta.width || 0) <= 400)
+
+        // 2. Incompatible stream (odd 161x91 yuv444p + MP3 audio + metadata) falls back to libx264/aac
+        const oddMp4 = join(root, 'odd-mp3.mp4')
+        execFileSync('ffmpeg', [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=d=1:s=162x92:r=20',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=duration=1',
+          '-vf',
+          'format=yuv444p,crop=161:91:0:0',
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv444p',
+          '-c:a',
+          'libmp3lame',
+          '-metadata',
+          'title=OddSecret',
+          oddMp4,
+        ])
+        const oddUpload = await upload(await readFile(oddMp4), 'video/mp4', 'odd-mp3.mp4')
+        const oddReady = await ready(oddUpload.id)
+        const oddOut = join(root, 'odd-out.mp4')
+        await writeFile(oddOut, Buffer.from(await (await fetch(oddReady.media_url)).arrayBuffer()))
+        const oddProbe = JSON.parse(
+          execFileSync('ffprobe', [
+            '-v',
+            'error',
+            '-show_entries',
+            'stream=codec_type,codec_name,pix_fmt,width,height:format_tags',
+            '-of',
+            'json',
+            oddOut,
+          ]).toString(),
+        )
+        const oddVideo = oddProbe.streams.find((s) => s.codec_type === 'video')
+        const oddAudio = oddProbe.streams.find((s) => s.codec_type === 'audio')
+        assert.equal(oddVideo.codec_name, 'h264')
+        assert.equal(oddVideo.pix_fmt, 'yuv420p')
+        assert.equal(oddVideo.width % 2, 0)
+        assert.equal(oddVideo.height % 2, 0)
+        assert.equal(oddAudio.codec_name, 'aac')
+        assert.equal(oddProbe.format?.tags?.title, undefined)
+
+        // 3. Corrupt / truncated video fails cleanly and leaves zero job-* temp directories
+        const truncated = (await readFile(metaMp4)).subarray(0, 2048)
+        const badUpload = await upload(truncated, 'video/mp4', 'corrupt.mp4')
+        let failedRow
+        for (let n = 0; n < 80; n++) {
+          failedRow = await request('/items/' + badUpload.id)
+          if (failedRow.status === 'failed') break
+          await wait(150)
+        }
+        assert.equal(failedRow.status, 'failed')
+        const leftover = (await readdir(join(root, 'tmp'))).filter((f) => f.startsWith('job-'))
+        assert.deepEqual(leftover, [])
       },
     )
     await request('/auth/tokens/' + pat.id, {
