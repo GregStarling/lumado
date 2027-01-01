@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
@@ -29,50 +30,196 @@ struct ShareHTTPFailure: LocalizedError {
   var errorDescription: String? { problem.message }
 }
 
+private final class ShareFileSliceStream: InputStream {
+  private var fd: Int32
+  private let startOffset: Int64
+  private let length: Int64
+  private var pos: Int64 = 0
+  private var _status: Stream.Status = .notOpen
+  private var _error: Error?
+  private weak var _delegate: StreamDelegate?
+
+  init(fd sourceFD: Int32, offset: Int64, length: Int64) throws {
+    let dupFD = dup(sourceFD)
+    guard dupFD >= 0 else { throw ShareProblem("Could not read the entire capture.") }
+    self.fd = dupFD
+    self.startOffset = offset
+    self.length = length
+    super.init(data: Data())
+  }
+
+  deinit {
+    if fd >= 0 {
+      Darwin.close(fd)
+      fd = -1
+    }
+  }
+
+  override var streamStatus: Stream.Status { _status }
+  override var streamError: Error? { _error }
+  override var delegate: StreamDelegate? {
+    get { _delegate }
+    set { _delegate = newValue }
+  }
+  override var hasBytesAvailable: Bool { _status == .open }
+
+  override func open() {
+    guard _status == .notOpen else { return }
+    _status = .open
+  }
+
+  override func close() {
+    _status = .closed
+    if fd >= 0 {
+      Darwin.close(fd)
+      fd = -1
+    }
+  }
+
+  override func schedule(in aRunLoop: RunLoop, forMode mode: RunLoop.Mode) {}
+  override func remove(from aRunLoop: RunLoop, forMode mode: RunLoop.Mode) {}
+  override func property(forKey key: Stream.PropertyKey) -> Any? { nil }
+  override func setProperty(_ property: Any?, forKey key: Stream.PropertyKey) -> Bool { false }
+
+  override func read(_ buffer: UnsafeMutablePointer<UInt8>, maxLength len: Int) -> Int {
+    guard _status == .open, fd >= 0 else { return 0 }
+    let remaining = length - pos
+    if remaining <= 0 {
+      _status = .atEnd
+      return 0
+    }
+    let want = Int(min(Int64(len), remaining))
+    while true {
+      let n = pread(fd, buffer, want, off_t(startOffset + pos))
+      if n > 0 {
+        pos += Int64(n)
+        return n
+      }
+      if n == -1 && errno == EINTR { continue }
+      _error = ShareProblem("Could not read the entire capture.")
+      _status = .error
+      return -1
+    }
+  }
+
+  override func getBuffer(
+    _ buffer: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>,
+    length len: UnsafeMutablePointer<Int>
+  ) -> Bool { false }
+}
+
+private final class ShareTaskHolder: @unchecked Sendable {
+  private let lock = NSLock()
+  private var task: URLSessionTask?
+  private var cancelled = false
+
+  func set(_ newTask: URLSessionTask) {
+    let shouldCancel = lock.withLock { () -> Bool in
+      task = newTask
+      return cancelled
+    }
+    if shouldCancel { newTask.cancel() }
+  }
+
+  func cancel() {
+    let active = lock.withLock { () -> URLSessionTask? in
+      cancelled = true
+      return task
+    }
+    active?.cancel()
+  }
+}
+
 /// One instance per attempt. Disk and network work run off the main actor.
 final class ShareTransfer {
   static let threshold = 5 * 1024 * 1024
+  static let sharedSession: URLSession = makeSession(configuration: .ephemeral)
   private(set) var job: ShareJob
   let file: URL
   let credentials: ShareCredentials
   private let session: URLSession
+  private let ownsSession: Bool
   private let onChange: @MainActor (ShareJob) throws -> Void
   var settings: ShareSettings { job.settings }
   var mime: String {
     UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
   }
 
+  static func makeSession(configuration: URLSessionConfiguration) -> URLSession {
+    let config = (configuration.copy() as? URLSessionConfiguration) ?? configuration
+    config.httpCookieStorage = nil
+    config.urlCache = nil
+    config.urlCredentialStorage = nil
+    return URLSession(
+      configuration: config, delegate: ShareNoRedirect(), delegateQueue: nil)
+  }
+
   init(
     job: ShareJob, file: URL, credentials: ShareCredentials,
-    configuration: URLSessionConfiguration = .ephemeral,
+    configuration: URLSessionConfiguration? = nil,
+    session: URLSession? = nil,
     onChange: @escaping @MainActor (ShareJob) throws -> Void = { _ in }
   ) {
     self.job = job
     self.file = file
     self.credentials = credentials
     self.onChange = onChange
-    configuration.httpCookieStorage = nil
-    configuration.urlCache = nil
-    configuration.urlCredentialStorage = nil
-    self.session = URLSession(
-      configuration: configuration, delegate: ShareNoRedirect(), delegateQueue: nil)
+    if let session {
+      self.session = session
+      self.ownsSession = false
+    } else if let configuration {
+      self.session = Self.makeSession(configuration: configuration)
+      self.ownsSession = true
+    } else {
+      self.session = Self.sharedSession
+      self.ownsSession = false
+    }
   }
 
-  deinit { session.invalidateAndCancel() }
+  deinit {
+    if ownsSession { session.invalidateAndCancel() }
+  }
 
   func send(_ request: URLRequest, body: Data?) async throws -> (Data, HTTPURLResponse) {
     try Task.checkCancellation()
-    let result: (Data, URLResponse)
-    if let body {
-      result = try await session.upload(for: request, from: body)
-    } else {
-      result = try await session.data(for: request)
+    let holder = ShareTaskHolder()
+    let (data, urlResponse): (Data, URLResponse) = try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        autoreleasepool {
+          let task: URLSessionTask
+          if let body {
+            task = session.uploadTask(with: request, from: body) { data, response, error in
+              if let error {
+                continuation.resume(throwing: error)
+              } else if let response {
+                continuation.resume(returning: (data ?? Data(), response))
+              } else {
+                continuation.resume(throwing: URLError(.badServerResponse))
+              }
+            }
+          } else {
+            task = session.dataTask(with: request) { data, response, error in
+              if let error {
+                continuation.resume(throwing: error)
+              } else if let response {
+                continuation.resume(returning: (data ?? Data(), response))
+              } else {
+                continuation.resume(throwing: URLError(.badServerResponse))
+              }
+            }
+          }
+          holder.set(task)
+          task.resume()
+        }
+      }
+    } onCancel: {
+      holder.cancel()
     }
-    guard let response = result.1 as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    guard let response = urlResponse as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     guard (200..<300).contains(response.statusCode) else {
       throw ShareHTTPFailure(code: response.statusCode)
     }
-    return (result.0, response)
+    return (data, response)
   }
 
   func update(_ mutate: (inout ShareJob) -> Void) async throws {
@@ -98,15 +245,58 @@ final class ShareTransfer {
     } catch let e as ShareHTTPFailure { throw e.problem }
   }
 
+  private func readExact(
+    fd: Int32, into dst: UnsafeMutableRawPointer, count: Int, offset: Int64
+  ) throws {
+    var total = 0
+    while total < count {
+      let n = pread(fd, dst.advanced(by: total), count - total, off_t(offset + Int64(total)))
+      if n > 0 {
+        total += n
+      } else if n == -1 && errno == EINTR {
+        continue
+      } else {
+        throw ShareProblem("Could not read the entire capture.")
+      }
+    }
+  }
+
+  func hashFile(_ handle: FileHandle, size: Int) throws -> String {
+    let fd = handle.fileDescriptor
+    let bufferSize = 1024 * 1024
+    let buffer = UnsafeMutableRawPointer.allocate(byteCount: bufferSize, alignment: 4096)
+    defer { buffer.deallocate() }
+    var hasher = SHA256()
+    var offset: Int64 = 0
+    let total = Int64(size)
+    while offset < total {
+      try Task.checkCancellation()
+      let want = Int(min(Int64(bufferSize), total - offset))
+      let n = pread(fd, buffer, want, off_t(offset))
+      if n > 0 {
+        hasher.update(bufferPointer: UnsafeRawBufferPointer(start: buffer, count: n))
+        offset += Int64(n)
+      } else if n == -1 && errno == EINTR {
+        continue
+      } else {
+        throw ShareProblem("Could not read the entire capture.")
+      }
+    }
+    return hasher.finalize().shareHex
+  }
+
   func chunk(_ number: Int, _ handle: FileHandle, _ size: Int) throws -> Data {
     guard number > 0, number <= 1 + (size - 1) / job.partSize else {
       throw ShareProblem("The server requested an invalid part.")
     }
-    let offset = (number - 1) * job.partSize
-    let length = min(size - offset, job.partSize)
-    try handle.seek(toOffset: UInt64(offset))
-    guard let data = try handle.read(upToCount: length), data.count == length else {
-      throw ShareProblem("Could not read the entire capture.")
+    let offset = Int64(number - 1) * Int64(job.partSize)
+    let length = min(size - Int(offset), job.partSize)
+    var data = Data(count: length)
+    try data.withUnsafeMutableBytes { raw in
+      guard let base = raw.baseAddress else {
+        throw ShareProblem("Could not read the entire capture.")
+      }
+      try readExact(fd: handle.fileDescriptor, into: base, count: length, offset: offset)
     }
     return data
   }
@@ -127,6 +317,7 @@ final class ShareTransfer {
       $0.nextAttempt = nil
       $0.lastError = nil
       $0.uploadID = nil
+      $0.sha256 = nil
       $0.etags.removeAll()
     }
   }
@@ -171,12 +362,13 @@ extension ShareTransfer {
       try await awaitReady(id, version: version, url: address)
       return
     }
-    var hasher = SHA256()
-    while let packet = try handle.read(upToCount: 1024 * 1024), !packet.isEmpty {
-      try Task.checkCancellation()
-      hasher.update(data: packet)
+    let digest: String
+    if let cached = job.sha256, cached.count == 64 {
+      digest = cached
+    } else {
+      digest = try hashFile(handle, size: size)
+      try await update { $0.sha256 = digest }
     }
-    let digest = hasher.finalize().shareHex
     let visibility = settings.isPrivate ? "private" : "public"
     let response: JSON
     if size < Self.threshold {
@@ -311,15 +503,23 @@ extension ShareTransfer {
           throw ShareProblem("Invalid part destination.")
         }
         if job.etags[num] != nil { continue }
+        guard num > 0, num <= count else {
+          throw ShareProblem("The server requested an invalid part.")
+        }
+        let offset = Int64(num - 1) * Int64(job.partSize)
+        let length = Int64(min(size - Int(offset), job.partSize))
         let url = try ShareSettings.validatedURL(absolute.absoluteString, allowQuery: true)
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.setValue(String(length), forHTTPHeaderField: "Content-Length")
+        req.httpBodyStream = try ShareFileSliceStream(
+          fd: handle.fileDescriptor, offset: offset, length: length)
         let localPart = base.appendingPathComponent("api/v1/uploads/\(id)/parts/\(num)")
         if url == localPart {
           req.setValue("Bearer " + credentials.secret, forHTTPHeaderField: "Authorization")
         }
-        let (_, res) = try await send(req, body: chunk(num, handle, size))
+        let (_, res) = try await send(req, body: nil)
         try await saveETag(res, number: num)
       }
       guard job.etags.count > before else {

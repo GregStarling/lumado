@@ -2,32 +2,52 @@ import ScreenCaptureKit
 import SwiftUI
 
 /// Lightweight numeric-only diagnostic log for scrolling alignment (no images or text).
+/// Disabled by default (zero syscalls in production). Set `LUMADO_SCROLL_DEBUG=1` to enable
+/// asynchronous buffered logging off the main actor.
 enum ScrollDiagnostics {
+  private static let enabled = ProcessInfo.processInfo.environment["LUMADO_SCROLL_DEBUG"] == "1"
   private static let logURL: URL = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Logs/Lumado-scroll.log")
+  private static let queue = DispatchQueue(label: "app.lumado.scroll.diagnostics", qos: .utility)
+  private static var handle: FileHandle?
 
-  static func reset(_ line: String) {
-    #if DEBUG
-    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
-    #endif
-    let text = "\(Date().ISO8601Format()) \(line)\n"
-    try? FileManager.default.createDirectory(
-      at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? text.write(to: logURL, atomically: true, encoding: .utf8)
+  static func reset(_ line: @autoclosure () -> String) {
+    guard enabled else { return }
+    let text = "\(Date().ISO8601Format()) \(line())\n"
+    queue.async {
+      try? handle?.close()
+      handle = nil
+      try? FileManager.default.createDirectory(
+        at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try? text.write(to: logURL, atomically: true, encoding: .utf8)
+      if let opened = try? FileHandle(forWritingTo: logURL) {
+        _ = try? opened.seekToEnd()
+        handle = opened
+      }
+    }
   }
 
-  static func log(_ line: String) {
-    #if DEBUG
-    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
-    #endif
-    let entry = "\(Date().ISO8601Format()) \(line)\n"
-    guard let data = entry.data(using: .utf8) else { return }
-    if let handle = try? FileHandle(forWritingTo: logURL) {
-      defer { try? handle.close() }
-      _ = try? handle.seekToEnd()
-      try? handle.write(contentsOf: data)
-    } else {
-      try? data.write(to: logURL)
+  static func log(_ line: @autoclosure () -> String) {
+    guard enabled else { return }
+    let entry = "\(Date().ISO8601Format()) \(line())\n"
+    queue.async {
+      guard let data = entry.data(using: .utf8) else { return }
+      if handle == nil {
+        try? FileManager.default.createDirectory(
+          at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: logURL.path) {
+          FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        }
+        if let opened = try? FileHandle(forWritingTo: logURL) {
+          _ = try? opened.seekToEnd()
+          handle = opened
+        }
+      }
+      if let activeHandle = handle {
+        try? activeHandle.write(contentsOf: data)
+      } else {
+        try? data.write(to: logURL)
+      }
     }
   }
 }
@@ -47,6 +67,7 @@ private struct Stripes {
         bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     else { throw Problem("Could not verify the overlap.") }
+    rgba.interpolationQuality = .none
     rgba.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: height))
     native = rgba
     guard
@@ -391,49 +412,278 @@ struct ScrollJoin {
     case appended(Int)
     case unchanged, unmatched, full
   }
+
+  private struct Segment {
+    let top: Int
+    var rowCount: Int
+    var pixels: Data
+  }
+
+  private let firstFrame: CGImage
   private var last: Stripes
-  private var image: CGImage
+  private var lastOffset = 0
+  private var pendingTop = 0
+  private var segments: [Segment] = []
+  let width: Int
+  let frameHeight: Int
+  private(set) var height: Int
   let limit: Int
   private(set) var count = 1
-  var output: CGImage { image }
+
+  private static func makeOwnedCGImage(
+    width: Int, height: Int, rowBytes: Int, fill: (UnsafeMutableRawPointer) -> Void
+  ) -> CGImage? {
+    let totalBytes = height * rowBytes
+    let dst = UnsafeMutableRawPointer.allocate(byteCount: totalBytes, alignment: 4096)
+    fill(dst)
+    guard
+      let provider = CGDataProvider(
+        dataInfo: nil, data: dst, size: totalBytes,
+        releaseData: { _, ptr, _ in ptr.deallocate() })
+    else {
+      dst.deallocate()
+      return nil
+    }
+    return CGImage(
+      width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+      bytesPerRow: rowBytes, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+  }
+
+  var output: CGImage {
+    guard count > 1 else { return firstFrame }
+    let rowBytes = width * 4
+    return Self.makeOwnedCGImage(width: width, height: height, rowBytes: rowBytes) { dst in
+      for seg in segments {
+        let byteCount = seg.rowCount * rowBytes
+        seg.pixels.withUnsafeBytes { srcRaw in
+          guard let src = srcRaw.baseAddress else { return }
+          memcpy(dst.advanced(by: seg.top * rowBytes), src, byteCount)
+        }
+      }
+      if let lastBase = last.native.data {
+        let localStart = pendingTop - lastOffset
+        let trailingRows = (lastOffset + frameHeight) - pendingTop
+        if trailingRows > 0 {
+          memcpy(
+            dst.advanced(by: pendingTop * rowBytes),
+            lastBase.advanced(by: localStart * rowBytes),
+            trailingRows * rowBytes)
+        }
+      }
+    } ?? firstFrame
+  }
+
+  /// Consumes and frees segment buffers incrementally while assembling the final CGImage,
+  /// avoiding a 2× peak memory spike on large captures (e.g. 24,000px).
+  mutating func takeOutput() -> CGImage {
+    guard count > 1 else { return firstFrame }
+    let rowBytes = width * 4
+    let currentHeight = height
+    let currentLast = last
+    let currentPendingTop = pendingTop
+    let currentLastOffset = lastOffset
+    let currentFrameHeight = frameHeight
+    return Self.makeOwnedCGImage(width: width, height: currentHeight, rowBytes: rowBytes) { dst in
+      for i in segments.indices {
+        let byteCount = segments[i].rowCount * rowBytes
+        let top = segments[i].top
+        segments[i].pixels.withUnsafeBytes { srcRaw in
+          guard let src = srcRaw.baseAddress else { return }
+          memcpy(dst.advanced(by: top * rowBytes), src, byteCount)
+        }
+        // Release each segment's backing store as soon as its rows are copied so
+        // demand-paged writes into `dst` replace freed segment pages 1:1.
+        segments[i].pixels = Data()
+      }
+      segments.removeAll(keepingCapacity: false)
+      if let lastBase = currentLast.native.data {
+        let localStart = currentPendingTop - currentLastOffset
+        let trailingRows = (currentLastOffset + currentFrameHeight) - currentPendingTop
+        if trailingRows > 0 {
+          memcpy(
+            dst.advanced(by: currentPendingTop * rowBytes),
+            lastBase.advanced(by: localStart * rowBytes),
+            trailingRows * rowBytes)
+        }
+      }
+    } ?? firstFrame
+  }
+
   init(_ frame: CGImage, pixelBudget: Int = 36_000_000) throws {
     limit = min(24000, pixelBudget / frame.width)
     guard frame.width >= 96, frame.height >= 120, frame.height < limit else {
       throw Problem("Select a scrolling area at least 96 × 120 pixels and under 36 megapixels.")
     }
-    image = frame
+    firstFrame = frame
+    width = frame.width
+    frameHeight = frame.height
+    height = frame.height
     last = try Stripes(frame)
   }
+
   mutating func append(_ frame: CGImage) throws -> Change {
-    guard image.width == frame.width, last.height == frame.height else { return .unmatched }
+    guard width == frame.width, frameHeight == frame.height else { return .unmatched }
     let next = try Stripes(frame)
     guard let (shift, cut) = last.alignment(to: next) else { return .unmatched }
     guard shift > 0 else { return .unchanged }
-    let h = image.height + shift
-    let w = image.width
-    guard h <= limit else { return .full }
-    guard
-      let c = CGContext(
-        data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpace(name: CGColorSpace.sRGB)!,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else {
-      throw Problem("Lumado ran out of room for another section.")
+    let newHeight = height + shift
+    guard newHeight <= limit else { return .full }
+
+    let newOffset = lastOffset + shift
+    let newTop = newOffset + cut
+    let rowBytes = width * 4
+
+    // Finalize surviving rows from `last` into an O(1) disjoint strip before advancing.
+    let survivingEnd = min(lastOffset + frameHeight, newTop)
+    if survivingEnd > pendingTop {
+      guard let base = last.native.data else { throw Problem("Couldn’t join this section.") }
+      let localStart = pendingTop - lastOffset
+      let rows = survivingEnd - pendingTop
+      let ptr = base.advanced(by: localStart * rowBytes)
+      segments.append(
+        Segment(top: pendingTop, rowCount: rows, pixels: Data(bytes: ptr, count: rows * rowBytes)))
+    } else if newTop < pendingTop {
+      while let tail = segments.last {
+        if tail.top >= newTop {
+          segments.removeLast()
+        } else if tail.top + tail.rowCount > newTop {
+          let keep = newTop - tail.top
+          segments[segments.count - 1].rowCount = keep
+          segments[segments.count - 1].pixels = Data(tail.pixels.prefix(keep * rowBytes))
+          break
+        } else {
+          break
+        }
+      }
     }
-    c.interpolationQuality = .none
-    c.draw(image, in: CGRect(x: 0, y: shift, width: w, height: image.height))
-    c.clip(to: CGRect(x: 0, y: 0, width: w, height: frame.height - cut))
-    c.draw(frame, in: CGRect(x: 0, y: 0, width: w, height: frame.height))
-    guard let result = c.makeImage() else { throw Problem("Couldn’t join this section.") }
-    image = result
+
     last = next
+    lastOffset = newOffset
+    pendingTop = newTop
+    height = newHeight
     count += 1
     return .appended(shift)
+  }
+
+  /// Renders only the bottom ~1.14×-width window into a compact copied thumbnail (<= maxWidth),
+  /// avoiding full-canvas assembly and preventing any reference pin to a large backing image.
+  func bottomStrip(aspectRatio: CGFloat = 84.0 / 96.0, maxWidth: Int = 240) -> CGImage {
+    if count == 1 {
+      return ScrollSession.previewStrip(from: firstFrame, aspectRatio: aspectRatio, maxWidth: maxWidth)
+    }
+    let stripHeight = min(height, max(1, Int((CGFloat(width) / aspectRatio).rounded())))
+    let startRow = height - stripHeight
+    let rowBytes = width * 4
+    guard
+      let strip = Self.makeOwnedCGImage(width: width, height: stripHeight, rowBytes: rowBytes, fill: { dst in
+        for seg in segments {
+          let segEnd = seg.top + seg.rowCount
+          guard segEnd > startRow else { continue }
+          let copyStart = max(seg.top, startRow)
+          let copyEnd = min(segEnd, height)
+          let rows = copyEnd - copyStart
+          guard rows > 0 else { continue }
+          let srcRow = copyStart - seg.top
+          let dstRow = copyStart - startRow
+          seg.pixels.withUnsafeBytes { srcRaw in
+            guard let src = srcRaw.baseAddress else { return }
+            memcpy(dst.advanced(by: dstRow * rowBytes), src.advanced(by: srcRow * rowBytes), rows * rowBytes)
+          }
+        }
+        if let lastBase = last.native.data {
+          let lastEnd = lastOffset + frameHeight
+          let copyStart = max(pendingTop, startRow)
+          let rows = lastEnd - copyStart
+          if rows > 0 {
+            let srcRow = copyStart - lastOffset
+            let dstRow = copyStart - startRow
+            memcpy(
+              dst.advanced(by: dstRow * rowBytes),
+              lastBase.advanced(by: srcRow * rowBytes),
+              rows * rowBytes)
+          }
+        }
+      })
+    else {
+      return firstFrame
+    }
+    return ScrollSession.scalePreviewThumbnail(strip, maxWidth: maxWidth)
+  }
+}
+
+private final class ScrollJoinWorker: @unchecked Sendable {
+  struct Outcome: @unchecked Sendable {
+    let change: ScrollJoin.Change
+    let height: Int
+    let count: Int
+    let rebaselined: Bool
+    let liveStrip: CGImage?
+  }
+
+  private let lock = NSLock()
+  private var join: ScrollJoin
+  private let queue = DispatchQueue(label: "app.lumado.scroll.join", qos: .userInitiated)
+
+  init(join: ScrollJoin) {
+    self.join = join
+  }
+
+  func step(_ frame: CGImage, allowRebaseline: Bool) throws -> Outcome {
+    try lock.withLock {
+      var change = try join.append(frame)
+      var rebaselined = false
+      if change == .unmatched, allowRebaseline, join.count == 1,
+        let refreshed = try? ScrollJoin(frame)
+      {
+        ScrollDiagnostics.log("rebaseline first live active frame \(frame.width)x\(frame.height)")
+        join = refreshed
+        change = .unchanged
+        rebaselined = true
+      }
+      let strip: CGImage?
+      if rebaselined {
+        strip = join.bottomStrip()
+      } else if case .appended = change {
+        strip = join.bottomStrip()
+      } else {
+        strip = nil
+      }
+      return Outcome(
+        change: change, height: join.height, count: join.count,
+        rebaselined: rebaselined, liveStrip: strip)
+    }
+  }
+
+  func stepAsync(_ frame: CGImage, allowRebaseline: Bool) async throws -> Outcome {
+    try await withCheckedThrowingContinuation { continuation in
+      queue.async {
+        do {
+          let outcome = try self.step(frame, allowRebaseline: allowRebaseline)
+          continuation.resume(returning: outcome)
+        } catch {
+          continuation.resume(throwing: error)
+        }
+      }
+    }
+  }
+
+  func renderOutput() -> CGImage {
+    lock.withLock { join.output }
+  }
+
+  func takeOutput() -> CGImage {
+    lock.withLock { join.takeOutput() }
+  }
+
+  func initialLiveStrip() -> CGImage {
+    lock.withLock { join.bottomStrip() }
   }
 }
 
 @MainActor final class ScrollSession: ObservableObject {
-  private var join: ScrollJoin
+  private let worker: ScrollJoinWorker
   private var task: Task<Void, Never>?
   private var panel: NSPanel?
   private var regionOverlay: NSPanel?
@@ -450,19 +700,41 @@ struct ScrollJoin {
   @Published private(set) var finishing = false
   @Published var status = "Scroll down slowly, half a page at a time."
   @Published var height: Int
-  @Published var preview: CGImage
+  var preview: CGImage { worker.renderOutput() }
   @Published private(set) var liveStrip: CGImage
   @Published private(set) var sectionCount = 1
   @Published private(set) var scrollPulse = 0
   @Published var warning = false
   private let complete: (CGImage?) -> Void
 
-  static func previewStrip(from image: CGImage, aspectRatio: CGFloat = 84.0 / 96.0) -> CGImage {
+  nonisolated static func scalePreviewThumbnail(_ strip: CGImage, maxWidth: Int = 240) -> CGImage {
+    let targetWidth = min(strip.width, max(1, maxWidth))
+    let targetHeight = max(
+      1, Int((CGFloat(strip.height) * CGFloat(targetWidth) / CGFloat(strip.width)).rounded()))
+    guard
+      let ctx = CGContext(
+        data: nil, width: targetWidth, height: targetHeight, bitsPerComponent: 8,
+        bytesPerRow: targetWidth * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return strip }
+    ctx.interpolationQuality = .medium
+    ctx.draw(strip, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+    return ctx.makeImage() ?? strip
+  }
+
+  nonisolated static func previewStrip(
+    from image: CGImage, aspectRatio: CGFloat = 84.0 / 96.0, maxWidth: Int = 240
+  ) -> CGImage {
     let targetHeight = max(1, Int((CGFloat(image.width) / aspectRatio).rounded()))
-    guard image.height > targetHeight else { return image }
-    let crop = CGRect(
-      x: 0, y: image.height - targetHeight, width: image.width, height: targetHeight)
-    return image.cropping(to: crop) ?? image
+    let cropped: CGImage
+    if image.height > targetHeight {
+      let crop = CGRect(
+        x: 0, y: image.height - targetHeight, width: image.width, height: targetHeight)
+      cropped = image.cropping(to: crop) ?? image
+    } else {
+      cropped = image
+    }
+    return scalePreviewThumbnail(cropped, maxWidth: maxWidth)
   }
 
   static func overlayFrame(selection: CGRect, screen: CGRect, outset: CGFloat = 6) -> CGRect {
@@ -475,10 +747,10 @@ struct ScrollJoin {
   }
 
   init(first: CGImage, complete: @escaping (CGImage?) -> Void) throws {
-    join = try ScrollJoin(first)
+    let join = try ScrollJoin(first)
+    worker = ScrollJoinWorker(join: join)
     height = first.height
-    preview = first
-    liveStrip = Self.previewStrip(from: first)
+    liveStrip = worker.initialLiveStrip()
     self.complete = complete
     ScrollDiagnostics.reset("session start first=\(first.width)x\(first.height)")
   }
@@ -634,7 +906,9 @@ struct ScrollJoin {
             // Give the activated target app one beat to come forward before checking onTarget().
             continue
           }
-          let more = accept(frame)
+          let more = await acceptOffMain(frame)
+          try Task.checkCancellation()
+          guard active else { return }
           if finishing && (finalRead || warning) {
             finishing = false
             if !warning {
@@ -657,62 +931,32 @@ struct ScrollJoin {
       }
     }
   }
+
+  private func acceptOffMain(_ frame: CGImage) async -> Bool {
+    guard active else { return false }
+    let allowRebaseline = !syncedInitialFrame && automatic && sectionCount == 1 && !waitingForMotion
+    syncedInitialFrame = true
+    do {
+      let outcome = try await worker.stepAsync(frame, allowRebaseline: allowRebaseline)
+      guard active else { return false }
+      return apply(outcome, frame: frame)
+    } catch {
+      guard active else { return false }
+      automatic = false
+      driver?.cancel()
+      status = error.localizedDescription
+      warning = true
+      return false
+    }
+  }
+
   @discardableResult func accept(_ frame: CGImage) -> Bool {
     guard active else { return false }
+    let allowRebaseline = !syncedInitialFrame && automatic && sectionCount == 1 && !waitingForMotion
+    syncedInitialFrame = true
     do {
-      var change = try join.append(frame)
-      // The pre-selection `first` snapshot is captured while Lumado is active and
-      // the target window is still inactive. If the very first live frame after
-      // activating the target window changed appearance before any scroll began,
-      // adopt it as the clean active-window baseline instead of aborting auto-scroll.
-      if !syncedInitialFrame {
-        syncedInitialFrame = true
-        if change == .unmatched, automatic, join.count == 1, !waitingForMotion,
-          let refreshed = try? ScrollJoin(frame)
-        {
-          ScrollDiagnostics.log(
-            "rebaseline first live active frame \(frame.width)x\(frame.height)")
-          join = refreshed
-          height = join.output.height
-          preview = join.output
-          liveStrip = Self.previewStrip(from: join.output)
-          change = .unchanged
-        }
-      }
-      ScrollDiagnostics.log(
-        "accept frame=\(frame.width)x\(frame.height) change=\(change) count=\(join.count) auto=\(automatic) wait=\(waitingForMotion)"
-      )
-      switch change {
-      case .appended:
-        height = join.output.height
-        preview = join.output
-        liveStrip = Self.previewStrip(from: join.output)
-        sectionCount = join.count
-        scrollPulse += 1
-        status =
-          automatic
-          ? "Auto-scrolling… \(join.count) sections joined."
-          : "\(join.count) sections joined. Scroll or choose Done."
-        warning = false
-      case .unchanged:
-        if warning {
-          status = "Back in place. Scroll down a little."
-          warning = false
-        }
-      case .unmatched:
-        automatic = false
-        driver?.cancel()
-        status = "Scroll back up to match. Done keeps the last match."
-        warning = true
-      case .full:
-        automatic = false
-        driver?.cancel()
-        status = "Size limit reached. Done keeps the last match."
-        warning = true
-        return false
-      }
-      advance(after: change)
-      return active
+      let outcome = try worker.step(frame, allowRebaseline: allowRebaseline)
+      return apply(outcome, frame: frame)
     } catch {
       automatic = false
       driver?.cancel()
@@ -720,6 +964,46 @@ struct ScrollJoin {
       warning = true
       return false
     }
+  }
+
+  private func apply(_ outcome: ScrollJoinWorker.Outcome, frame: CGImage) -> Bool {
+    if outcome.rebaselined {
+      height = outcome.height
+      if let strip = outcome.liveStrip { liveStrip = strip }
+    }
+    ScrollDiagnostics.log(
+      "accept frame=\(frame.width)x\(frame.height) change=\(outcome.change) count=\(outcome.count) auto=\(automatic) wait=\(waitingForMotion)"
+    )
+    switch outcome.change {
+    case .appended:
+      height = outcome.height
+      if let strip = outcome.liveStrip { liveStrip = strip }
+      sectionCount = outcome.count
+      scrollPulse += 1
+      status =
+        automatic
+        ? "Auto-scrolling… \(outcome.count) sections joined."
+        : "\(outcome.count) sections joined. Scroll or choose Done."
+      warning = false
+    case .unchanged:
+      if warning {
+        status = "Back in place. Scroll down a little."
+        warning = false
+      }
+    case .unmatched:
+      automatic = false
+      driver?.cancel()
+      status = "Scroll back up to match. Done keeps the last match."
+      warning = true
+    case .full:
+      automatic = false
+      driver?.cancel()
+      status = "Size limit reached. Done keeps the last match."
+      warning = true
+      return false
+    }
+    advance(after: outcome.change)
+    return active
   }
   func finish(_ save: Bool) {
     guard active else { return }
@@ -735,7 +1019,7 @@ struct ScrollJoin {
     panel?.orderOut(nil)
     panel?.contentView = nil
     panel = nil
-    complete(save ? join.output : nil)
+    complete(save ? worker.takeOutput() : nil)
   }
 }
 

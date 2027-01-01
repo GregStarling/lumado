@@ -26,11 +26,11 @@ struct ShareClipboardIntent {
     private let settingsFile: URL
     private let onShared: (String, URL) -> Void
     private let credentialReader: (String) throws -> ShareCredentials
-    private let sessionConfiguration: () -> URLSessionConfiguration
+    private let sessionConfiguration: (() -> URLSessionConfiguration)?
 
     init(directory: URL,
          credentialReader: @escaping (String) throws -> ShareCredentials = ShareCredentials.read,
-         sessionConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral },
+         sessionConfiguration: (() -> URLSessionConfiguration)? = nil,
          onShared: @escaping (String, URL) -> Void) {
         self.credentialReader = credentialReader
         self.sessionConfiguration = sessionConfiguration
@@ -45,8 +45,13 @@ struct ShareClipboardIntent {
                 try settings.validate()
             }
             // Completed records and staged files may coexist if the app quit just after server success.
-            for job in jobs where job.link != nil {
-                try? FileManager.default.removeItem(at: store.file(job))
+            // Scan the outbox once instead of running N unlink syscalls for historical completed jobs.
+            if let stagedFiles = try? FileManager.default.contentsOfDirectory(atPath: store.directory.path),
+               !stagedFiles.isEmpty {
+                let completedNames = Set(jobs.lazy.filter { $0.link != nil }.map(\.stagedName))
+                for name in stagedFiles where completedNames.contains(name) {
+                    try? FileManager.default.removeItem(at: store.directory.appendingPathComponent(name))
+                }
             }
             schedule()
         } catch {
@@ -180,7 +185,9 @@ struct ShareClipboardIntent {
             if job.uploadID != nil, job.settings.destination == .s3, canRun(job) {
                 Task {
                     if let credentials = try? credentialReader(job.settings.account) {
-                        let transfer = ShareTransfer(job: job, file: queue.file(job), credentials: credentials, configuration: self.sessionConfiguration())
+                        let transfer = ShareTransfer(
+                            job: job, file: queue.file(job), credentials: credentials,
+                            configuration: self.sessionConfiguration?())
                         try? await transfer.abortObject()
                     }
                 }
@@ -236,7 +243,10 @@ struct ShareClipboardIntent {
             do {
                 try Task.checkCancellation()
                 let credentials = try self.credentialReader(job.settings.account)
-                let transfer = ShareTransfer(job: job, file: queue.file(job), credentials: credentials, configuration: self.sessionConfiguration()) { [weak self] current in
+                let transfer = ShareTransfer(
+                    job: job, file: queue.file(job), credentials: credentials,
+                    configuration: self.sessionConfiguration?()
+                ) { [weak self] current in
                     try Task.checkCancellation()
                     guard let self, self.activeID == current.id else { throw CancellationError() }
                     try self.saveJob(current)

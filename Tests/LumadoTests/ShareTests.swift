@@ -456,4 +456,127 @@ extension ShareTests {
     XCTAssertEqual(done.link?.absoluteString, host + "/resumed")
     ShareHTTPFixture.verify()
   }
+
+  func testShareJobBackwardsCompatibleCodableWithoutSha256() throws {
+    let file = try folder().appendingPathComponent("legacy.png")
+    let job = ShareJob(captureID: "cap-1", file: file, title: "Legacy", settings: settings(.server))
+    let raw = try JSONEncoder().encode(job)
+    var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: raw) as? [String: Any])
+    json.removeValue(forKey: "sha256")
+    let legacyData = try JSONSerialization.data(withJSONObject: json)
+    let decoded = try JSONDecoder().decode(ShareJob.self, from: legacyData)
+    XCTAssertEqual(decoded.id, job.id)
+    XCTAssertNil(decoded.sha256)
+
+    var withHash = decoded
+    withHash.sha256 = String(repeating: "a", count: 64)
+    let roundTrip = try JSONDecoder().decode(ShareJob.self, from: try JSONEncoder().encode(withHash))
+    XCTAssertEqual(roundTrip.sha256, String(repeating: "a", count: 64))
+  }
+
+  @MainActor func testServerRetryReusesPersistedSha256WithoutRehashing() async throws {
+    let root = try folder()
+    let file = root.appendingPathComponent("big.mp4")
+    let originalData = Data(repeating: 23, count: ShareTransfer.threshold + 16)
+    try originalData.write(to: file)
+    let job = ShareJob(captureID: "video", file: file, title: "RetryHash", settings: settings(.server))
+    let url = host + "/api/v1/uploads"
+    let session = url + "/u-hash"
+    let initial = """
+      {"upload_id":"u-hash","part_size":5242880,"parts":[
+      {"part_number":1,"url":"\(session)/parts/1"},{"part_number":2,"url":"\(session)/parts/2"}]}
+      """
+    let resumed = """
+      {"upload_id":"u-hash","completed_part_etags":[{"part_number":1,"etag":"e1"}],
+      "next_parts":[{"part_number":2,"url":"\(session)/parts/2"}]}
+      """
+    let complete = """
+      {"item":{"status":"ready","id":"remote-hash","share_url":"\(host)/hashed"}}
+      """
+    let config = ShareHTTPFixture.configuration([
+      .init("POST", url, auth, 201, initial),
+      .init("PUT", session + "/parts/1", auth, headers: ["ETag": "e1"]),
+      .init("PUT", session + "/parts/2", auth, 0),
+      .init("GET", session, auth, 200, resumed),
+      .init("PUT", session + "/parts/2", auth, headers: ["ETag": "e2"]),
+      .init("POST", session + "/complete", auth, 201, complete),
+    ])
+    let queue = try ShareQueue(directory: root)
+    try queue.stage(job, source: file)
+    let staged = queue.file(job)
+    let first = ShareTransfer(job: job, file: staged, credentials: credentials, configuration: config) {
+      try queue.save($0)
+    }
+    do {
+      _ = try await first.run()
+      XCTFail("Expected part 2 drop")
+    } catch let e as URLError { XCTAssertEqual(e.code, .notConnectedToInternet) }
+
+    let saved = try XCTUnwrap(try queue.all().first)
+    let cachedHash = try XCTUnwrap(saved.sha256)
+    XCTAssertEqual(cachedHash.count, 64)
+
+    // Mutate byte 0 (part 1, already uploaded). Because retry uses persisted sha256
+    // without re-hashing the file, the saved hash stays identical to attempt 1.
+    let fh = try FileHandle(forUpdating: staged)
+    try fh.seek(toOffset: 0)
+    try fh.write(contentsOf: Data([99]))
+    try fh.close()
+
+    var observedBeforeFinish: String?
+    let retry = ShareTransfer(job: saved, file: staged, credentials: credentials, configuration: config) {
+      if $0.link == nil { observedBeforeFinish = $0.sha256 }
+      try queue.save($0)
+    }
+    let done = try await retry.run()
+    XCTAssertEqual(observedBeforeFinish, cachedHash)
+    XCTAssertEqual(done.link?.absoluteString, host + "/hashed")
+    XCTAssertNil(done.sha256)
+    ShareHTTPFixture.verify()
+  }
+
+  @MainActor func testSharingControllerSingleScanOutboxCleanupPreservesPending() throws {
+    let root = try folder()
+    let store = try ShareQueue(directory: root)
+    let src = root.appendingPathComponent("sample.png")
+    try Data([1, 2, 3, 4]).write(to: src)
+
+    // 50 completed jobs with no staged files + 2 completed jobs with leftover staged files + 1 pending job.
+    for i in 0..<50 {
+      var done = ShareJob(captureID: "done-\(i)", file: src, title: "Done \(i)", settings: settings(.server))
+      done.link = URL(string: "\(host)/done/\(i)")
+      done.nextAttempt = nil
+      try store.save(done)
+    }
+    var leftoverA = ShareJob(captureID: "left-a", file: src, title: "Left A", settings: settings(.server))
+    leftoverA.link = URL(string: "\(host)/left-a")
+    leftoverA.nextAttempt = nil
+    try store.stage(leftoverA, source: src)
+
+    var leftoverB = ShareJob(captureID: "left-b", file: src, title: "Left B", settings: settings(.server))
+    leftoverB.link = URL(string: "\(host)/left-b")
+    leftoverB.nextAttempt = nil
+    try store.stage(leftoverB, source: src)
+
+    let pending = ShareJob(captureID: "pending", file: src, title: "Pending", settings: settings(.server))
+    try store.stage(pending, source: src)
+
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.file(leftoverA).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.file(leftoverB).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.file(pending).path))
+
+    let controller = SharingController(directory: root) { _, _ in }
+    XCTAssertEqual(controller.jobs.count, 53)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.file(leftoverA).path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.file(leftoverB).path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.file(pending).path))
+  }
+
+  func testShareTransferSharedSessionGuarantees() {
+    let shared = ShareTransfer.sharedSession
+    XCTAssertTrue(shared === ShareTransfer.sharedSession)
+    XCTAssertNil(shared.configuration.httpCookieStorage)
+    XCTAssertNil(shared.configuration.urlCache)
+    XCTAssertNil(shared.configuration.urlCredentialStorage)
+  }
 }

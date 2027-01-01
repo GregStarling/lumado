@@ -28,6 +28,24 @@ struct RecordOptions: Codable {
                          sqrt(4096 * 2304 / max(1, area.width * area.height)))
         return (max(2, Int(area.width * factor) / 2 * 2), max(2, Int(area.height * factor) / 2 * 2))
     }
+
+    /// Capture dimensions for ScreenCaptureKit. GIF captures downscale in GPU hardware
+    /// directly to the target width (when > 0) instead of recording full resolution and
+    /// discarding pixels later in software FFmpeg.
+    func capturePixels(area: CGRect, scale: CGFloat) -> (width: Int, height: Int) {
+        let native = Self.pixels(area: area, scale: scale)
+        guard gif, width > 0, native.width > width else { return native }
+        let targetWidth = max(2, width / 2 * 2)
+        let scaledHeight = Int((Double(native.height) * Double(targetWidth) / Double(native.width)).rounded())
+        let targetHeight = max(2, scaledHeight / 2 * 2)
+        return (targetWidth, targetHeight)
+    }
+
+    /// Capture frame interval for ScreenCaptureKit. GIF captures directly at target FPS.
+    var captureFrameInterval: CMTime {
+        let rate = gif ? max(1, fps) : 30
+        return CMTime(value: 1, timescale: CMTimeScale(rate))
+    }
 }
 
 struct RecordProblem: LocalizedError {
@@ -141,12 +159,18 @@ final class RecordEncoder: @unchecked Sendable {
         }
     }
 
+    static var exportThreads: Int {
+        min(8, max(2, ProcessInfo.processInfo.activeProcessorCount))
+    }
+
     private func run(_ arguments: [String], in directory: URL) throws {
         let task = Process()
         task.executableURL = executable
         task.currentDirectoryURL = directory
+        let threads = String(Self.exportThreads)
         task.arguments = ["-nostdin", "-hide_banner", "-loglevel", "error", "-n",
-                          "-filter_threads", "2", "-filter_complex_threads", "2", "-threads", "3"] + arguments
+                          "-filter_threads", threads, "-filter_complex_threads", threads,
+                          "-threads", threads] + arguments
         task.standardOutput = FileHandle.nullDevice
         let diagnostic = Pipe()
         task.standardError = diagnostic

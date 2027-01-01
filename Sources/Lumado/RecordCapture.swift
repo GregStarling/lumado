@@ -34,10 +34,10 @@ final class RecordSegment: NSObject, SCStreamDelegate, SCRecordingOutputDelegate
     func start(filter: SCContentFilter, area: CGRect, options: RecordOptions, file: URL) async throws {
         let config = SCStreamConfiguration()
         config.sourceRect = area
-        let size = RecordOptions.pixels(area: area, scale: CGFloat(filter.pointPixelScale))
+        let size = options.capturePixels(area: area, scale: CGFloat(filter.pointPixelScale))
         config.width = size.width
         config.height = size.height
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        config.minimumFrameInterval = options.captureFrameInterval
         config.showsCursor = options.cursor
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showMouseClicks = options.clicks
