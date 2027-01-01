@@ -28,7 +28,9 @@ private actor TextIndexer {
   func linkReady() -> Bool { destination().destination != .local }
   var onLinkSettings: () -> Void = {}
   @Published var comparing = false
-  @Published var tool = Tool.arrow
+  @Published var tool = Tool.arrow {
+    willSet { if newValue != tool { flushPendingEdit() } }
+  }
   @Published var color = Color(red: 1, green: 0.31, blue: 0.20)
   @Published var spotlightColor = Color(red: 1, green: 0.35, blue: 0.55)
   @Published var stroke: CGFloat = 4
@@ -36,9 +38,19 @@ private actor TextIndexer {
   @Published var redoList = [Artwork]()
   @Published var notice = ""
   @Published var failure: String?
-  @Published var activeMark: Int?
+  @Published var activeMark: Int? {
+    willSet { if newValue != activeMark { flushPendingEdit() } }
+  }
   @Published var zoom: CGFloat = 1
   @Published var indexing = false
+  // Un-published live preview override for debounced arrow-key nudging so rapid
+  // repeats stay <0.5 ms while `current` and any mutating/exporting action always
+  // observe exact, flushed coordinates.
+  var pendingMarkOverride: (captureID: String, index: Int, mark: Mark)?
+  var onFlushPendingEdit: (() -> Void)?
+  func flushPendingEdit() {
+    onFlushPendingEdit?()
+  }
   var onCapture: (Region?, Capture?) -> Void = { _, _ in }
   var onScroll: () -> Void = {}
   var onWindow: () -> Void = {}
@@ -54,7 +66,15 @@ private actor TextIndexer {
   var onPin: (CGImage) -> Void = { _ in }
   var onImport: () -> Void = {}
   var indexingJobs = [String: Task<Void, Never>]()
-  var current: Capture? { items.first { $0.id == selected } }
+  var current: Capture? {
+    guard var item = items.first(where: { $0.id == selected }) else { return nil }
+    if let pending = pendingMarkOverride, pending.captureID == item.id,
+      item.art.marks.indices.contains(pending.index)
+    {
+      item.art.marks[pending.index] = pending.mark
+    }
+    return item
+  }
   var earlierVersions: [Capture] {
     guard let item = current, item.image else { return [] }
     return items.filter { $0.image && $0.group == item.group && $0.version < item.version }
@@ -76,6 +96,7 @@ private actor TextIndexer {
     return marks[i]
   }
   private func restyle(_ change: (inout Mark) -> Void) {
+    flushPendingEdit()
     guard let i = activeMark, var art = current?.art, art.marks.indices.contains(i) else { return }
     change(&art.marks[i])
     edit(art)
@@ -119,6 +140,7 @@ private actor TextIndexer {
     }
   }
   func select(_ snapshot: Capture, source: CGImage? = nil) {
+    flushPendingEdit()
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
     dismissPreview()
     outgoing = nil
@@ -244,6 +266,7 @@ private actor TextIndexer {
     }
   }
   func edit(_ art: Artwork, record: Bool = true) {
+    flushPendingEdit()
     guard let i = items.firstIndex(where: { $0.id == selected }), let base, art != items[i].art
     else { return }
     do {
@@ -267,18 +290,21 @@ private actor TextIndexer {
     } catch { failure = error.localizedDescription }
   }
   func undo() {
+    flushPendingEdit()
     if let art = current?.art, let state = undoList.popLast() {
       redoList.append(art)
       edit(state, record: false)
     }
   }
   func redo() {
+    flushPendingEdit()
     if let art = current?.art, let state = redoList.popLast() {
       undoList.append(art)
       edit(state, record: false)
     }
   }
   func deleteMark() {
+    flushPendingEdit()
     guard var art = current?.art, let activeMark, art.marks.indices.contains(activeMark) else {
       return
     }
@@ -312,6 +338,7 @@ private actor TextIndexer {
       scans[item.id] = nil
       items.removeAll { $0.id == item.id }
       if wasSelected {
+        pendingMarkOverride = nil
         outgoing = nil
         reviewing = false
         selected = nil
@@ -331,6 +358,7 @@ private actor TextIndexer {
     if let id = outgoing?.item.id { protected.insert(id) }
     if let id = outgoing?.earlier?.id { protected.insert(id) }
     if let id = captioning?.id { protected.insert(id) }
+    if let id = pendingMarkOverride?.captureID { protected.insert(id) }
     if let selected,
       protectSelected || reviewing || !undoList.isEmpty || !redoList.isEmpty
     {
@@ -433,6 +461,7 @@ private actor TextIndexer {
     return provider
   }
   func rendered(_ snapshot: Capture) throws -> CGImage? {
+    if snapshot.id == selected { flushPendingEdit() }
     guard let item = items.first(where: { $0.id == snapshot.id }) else {
       throw Problem("This version was deleted.")
     }
