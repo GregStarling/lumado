@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
@@ -32,9 +33,11 @@ struct ShareHTTPFailure: LocalizedError {
 /// One instance per attempt. Disk and network work run off the main actor.
 final class ShareTransfer {
   static let threshold = 5 * 1024 * 1024
+  static let defaultPartConcurrency = 4
   private(set) var job: ShareJob
   let file: URL
   let credentials: ShareCredentials
+  let maxPartConcurrency: Int
   private let session: URLSession
   private let onChange: @MainActor (ShareJob) throws -> Void
   var settings: ShareSettings { job.settings }
@@ -45,15 +48,19 @@ final class ShareTransfer {
   init(
     job: ShareJob, file: URL, credentials: ShareCredentials,
     configuration: URLSessionConfiguration = .ephemeral,
+    maxPartConcurrency: Int = ShareTransfer.defaultPartConcurrency,
     onChange: @escaping @MainActor (ShareJob) throws -> Void = { _ in }
   ) {
     self.job = job
     self.file = file
     self.credentials = credentials
+    self.maxPartConcurrency = max(1, maxPartConcurrency)
     self.onChange = onChange
     configuration.httpCookieStorage = nil
     configuration.urlCache = nil
     configuration.urlCredentialStorage = nil
+    configuration.httpMaximumConnectionsPerHost = max(
+      configuration.httpMaximumConnectionsPerHost, self.maxPartConcurrency)
     self.session = URLSession(
       configuration: configuration, delegate: ShareNoRedirect(), delegateQueue: nil)
   }
@@ -82,7 +89,23 @@ final class ShareTransfer {
   }
 
   func run() async throws -> ShareJob {
+    let uploaded = try await upload()
+    if uploaded.link == nil, uploaded.processingVersion != nil {
+      return try await pollReady()
+    }
+    return uploaded
+  }
+
+  /// Uploads bytes to the destination. For Lumado server uploads that enter asynchronous
+  /// media processing, returns immediately after persisting `itemID`, `processingVersion`,
+  /// and `processingURL` so callers can release upload capacity before calling `pollReady()`.
+  func upload() async throws -> ShareJob {
     try settings.validate()
+    if settings.destination == .server,
+      job.itemID != nil, job.processingVersion != nil, job.processingURL != nil
+    {
+      return job
+    }
     let handle = try FileHandle(forReadingFrom: file)
     defer { try? handle.close() }
     let size = Int(try handle.seekToEnd())
@@ -92,8 +115,22 @@ final class ShareTransfer {
       switch settings.destination {
       case .local: throw ShareProblem("Select a sharing destination first.")
       case .s3: try await uploadObject(handle, size)
-      case .server: try await uploadServer(handle, size)
+      case .server: try await uploadServerBody(handle, size)
       }
+      return job
+    } catch let e as ShareHTTPFailure { throw e.problem }
+  }
+
+  /// Polls Lumado server readiness until the submitted version is live or fails.
+  func pollReady() async throws -> ShareJob {
+    try settings.validate()
+    guard settings.destination == .server,
+      let id = job.itemID, let version = job.processingVersion, let address = job.processingURL
+    else {
+      return job
+    }
+    do {
+      try await awaitReady(id, version: version, url: address)
       return job
     } catch let e as ShareHTTPFailure { throw e.problem }
   }
@@ -104,18 +141,39 @@ final class ShareTransfer {
     }
     let offset = (number - 1) * job.partSize
     let length = min(size - offset, job.partSize)
-    try handle.seek(toOffset: UInt64(offset))
-    guard let data = try handle.read(upToCount: length), data.count == length else {
-      throw ShareProblem("Could not read the entire capture.")
+    var data = Data(count: length)
+    let fd = handle.fileDescriptor
+    var total = 0
+    try data.withUnsafeMutableBytes { raw in
+      guard let base = raw.baseAddress else { return }
+      while total < length {
+        let n = Darwin.pread(fd, base.advanced(by: total), length - total, off_t(offset + total))
+        if n > 0 {
+          total += n
+        } else if n < 0 && errno == EINTR {
+          continue
+        } else {
+          throw ShareProblem("Could not read the entire capture.")
+        }
+      }
     }
     return data
   }
 
-  func saveETag(_ response: HTTPURLResponse, number: Int) async throws {
+  func extractETag(_ response: HTTPURLResponse, number: Int) throws -> String {
     guard let tag = response.value(forHTTPHeaderField: "ETag"), !tag.isEmpty else {
       throw ShareProblem("The destination returned no ETag for part \(number).")
     }
+    return tag
+  }
+
+  func saveETagValue(_ tag: String, number: Int) async throws {
     try await update { $0.etags[number] = tag }
+  }
+
+  func saveETag(_ response: HTTPURLResponse, number: Int) async throws {
+    let tag = try extractETag(response, number: number)
+    try await saveETagValue(tag, number: number)
   }
 
   func finish(url: URL, item: String?) async throws {
@@ -166,15 +224,30 @@ extension ShareTransfer {
     return result
   }
 
-  fileprivate func uploadServer(_ handle: FileHandle, _ size: Int) async throws {
-    if let id = job.itemID, let version = job.processingVersion, let address = job.processingURL {
-      try await awaitReady(id, version: version, url: address)
-      return
-    }
+  fileprivate func uploadServerBody(_ handle: FileHandle, _ size: Int) async throws {
     var hasher = SHA256()
-    while let packet = try handle.read(upToCount: 1024 * 1024), !packet.isEmpty {
+    var buffer = Data(count: min(size, 1024 * 1024))
+    let fd = handle.fileDescriptor
+    var offset = 0
+    while offset < size {
       try Task.checkCancellation()
-      hasher.update(data: packet)
+      let want = min(buffer.count, size - offset)
+      var got = 0
+      try buffer.withUnsafeMutableBytes { raw in
+        guard let base = raw.baseAddress else { return }
+        while got < want {
+          let n = Darwin.pread(fd, base.advanced(by: got), want - got, off_t(offset + got))
+          if n > 0 {
+            got += n
+          } else if n < 0 && errno == EINTR {
+            continue
+          } else {
+            throw ShareProblem("Could not read the entire capture.")
+          }
+        }
+        hasher.update(bufferPointer: UnsafeRawBufferPointer(start: base, count: got))
+      }
+      offset += got
     }
     let digest = hasher.finalize().shareHex
     let visibility = settings.isPrivate ? "private" : "public"
@@ -217,7 +290,6 @@ extension ShareTransfer {
         $0.processingURL = url
         $0.processingVersion = version
       }
-      try await awaitReady(id, version: version, url: url)
     } else {
       guard item["status"] as? String == "ready" else {
         throw ShareProblem(
@@ -304,13 +376,15 @@ extension ShareTransfer {
       if job.etags.count == count { break }
       let before = job.etags.count
       let parts = (info["next_parts"] ?? info["parts"]) as? [JSON] ?? []
+      var pendingParts: [(number: Int, request: URLRequest)] = []
+      var seenNumbers = Set<Int>()
       for part in parts {
         guard let num = part["part_number"] as? Int, let text = part["url"] as? String,
           let absolute = URL(string: text, relativeTo: base)?.absoluteURL
         else {
           throw ShareProblem("Invalid part destination.")
         }
-        if job.etags[num] != nil { continue }
+        if job.etags[num] != nil || !seenNumbers.insert(num).inserted { continue }
         let url = try ShareSettings.validatedURL(absolute.absoluteString, allowQuery: true)
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
@@ -319,8 +393,32 @@ extension ShareTransfer {
         if url == localPart {
           req.setValue("Bearer " + credentials.secret, forHTTPHeaderField: "Authorization")
         }
-        let (_, res) = try await send(req, body: chunk(num, handle, size))
-        try await saveETag(res, number: num)
+        pendingParts.append((number: num, request: req))
+      }
+      if !pendingParts.isEmpty {
+        let concurrency = max(1, min(maxPartConcurrency, pendingParts.count))
+        try await withThrowingTaskGroup(of: (Int, String).self) { group in
+          var nextIndex = 0
+          func enqueueNext() {
+            guard nextIndex < pendingParts.count else { return }
+            let part = pendingParts[nextIndex]
+            nextIndex += 1
+            group.addTask { [self] in
+              try Task.checkCancellation()
+              let body = try self.chunk(part.number, handle, size)
+              let (_, res) = try await self.send(part.request, body: body)
+              let tag = try self.extractETag(res, number: part.number)
+              return (part.number, tag)
+            }
+          }
+          for _ in 0..<concurrency {
+            enqueueNext()
+          }
+          while let (number, tag) = try await group.next() {
+            try await saveETagValue(tag, number: number)
+            enqueueNext()
+          }
+        }
       }
       guard job.etags.count > before else {
         throw ShareProblem("Server returned no remaining parts. Retry to refresh the session.")
