@@ -228,8 +228,8 @@ struct Workspace: View {
         }.padding(.horizontal, 6).padding(.top, 4)
         ScrollView {
           LazyVStack(spacing: tightRows ? 2 : 4) {
-            ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item, compact: tightRows) }
-            if !s.query.isEmpty && !s.items.contains(where: { $0.matches(s.query) }) {
+            ForEach(s.filteredItems) { item in row(item, compact: tightRows) }
+            if !s.query.isEmpty && s.filteredItems.isEmpty {
               Text("No captures found").foregroundStyle(Color.secondaryInk).padding()
             }
           }
@@ -371,7 +371,7 @@ struct Workspace: View {
   }
   @ViewBuilder func content(_ item: Capture) -> some View {
     if let img = s.preview {
-      if s.comparing, let previous = s.previous, let old = try? s.rendered(previous) {
+      if s.comparing, let previous = s.previous, let old = s.baselineImage(for: previous) {
         VStack {
           HStack {
             Picker("Before", selection: Binding(get: { previous.id }, set: { s.baselineID = $0 })) {
@@ -564,7 +564,7 @@ private struct LibraryRow: View {
     Button(action: onSelect) {
       HStack(spacing: compact ? 7 : 9) {
         Group {
-          if let thumbnail = NSImage(contentsOf: studio.library.thumb(item)) {
+          if item.image, let thumbnail = studio.library.thumbnailImage(for: item) {
             Image(nsImage: thumbnail).resizable().scaledToFill()
           } else {
             Image(systemName: item.movie ? "film" : item.image ? "photo" : "doc").foregroundStyle(
@@ -599,7 +599,7 @@ private struct LibraryRow: View {
         studio.dragProvider(for: item)
       } preview: {
         Group {
-          if let thumbnail = NSImage(contentsOf: studio.library.thumb(item)) {
+          if item.image, let thumbnail = studio.library.thumbnailImage(for: item) {
             Image(nsImage: thumbnail).resizable().scaledToFit()
               .frame(maxWidth: 160, maxHeight: 110)
               .clipShape(RoundedRectangle(cornerRadius: 8))

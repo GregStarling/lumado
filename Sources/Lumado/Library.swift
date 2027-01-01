@@ -32,6 +32,15 @@ final class Library {
   let directory: URL
   private var db: OpaquePointer?
   private let fm = FileManager.default
+  private let thumbCache: NSCache<NSString, NSImage> = {
+    let cache = NSCache<NSString, NSImage>()
+    cache.countLimit = 200
+    cache.totalCostLimit = 32 * 1024 * 1024
+    return cache
+  }()
+  private let thumbLock = NSLock()
+  private var thumbRevisions = [String: UInt64]()
+  private var thumbKeys = [String: NSString]()
   init(at url: URL) throws {
     directory = url
     try fm.createDirectory(
@@ -79,6 +88,40 @@ final class Library {
   }
   func original(_ item: Capture) -> URL { directory.appendingPathComponent(item.filename) }
   func thumb(_ item: Capture) -> URL { directory.appendingPathComponent(item.id + "-thumb.png") }
+  func thumbnailImage(for item: Capture) -> NSImage? {
+    let key: NSString = thumbLock.withLock {
+      if let existing = thumbKeys[item.id] { return existing }
+      let rev = thumbRevisions[item.id] ?? 0
+      let created = "\(item.id)#\(rev)" as NSString
+      thumbKeys[item.id] = created
+      return created
+    }
+    if let cached = thumbCache.object(forKey: key) {
+      return cached
+    }
+    guard let loaded = NSImage(contentsOf: thumb(item)) else { return nil }
+    let cost: Int
+    if let rep = loaded.representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 {
+      cost = rep.pixelsWide * rep.pixelsHigh * 4
+    } else {
+      cost = max(1, Int(loaded.size.width * loaded.size.height) * 4)
+    }
+    thumbLock.withLock {
+      // Only cache if the item wasn't invalidated while decoding from disk.
+      if thumbKeys[item.id] == key {
+        thumbCache.setObject(loaded, forKey: key, cost: cost)
+      }
+    }
+    return loaded
+  }
+  func invalidateThumbnail(for id: String) {
+    thumbLock.withLock {
+      if let oldKey = thumbKeys.removeValue(forKey: id) {
+        thumbCache.removeObject(forKey: oldKey)
+      }
+      thumbRevisions[id, default: 0] &+= 1
+    }
+  }
   func save(_ item: Capture) throws {
     try execute(
       "INSERT INTO captures VALUES (?,?) ON CONFLICT(id) DO UPDATE SET details=excluded.details",
@@ -119,9 +162,21 @@ final class Library {
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
     if let result = ctx.makeImage() {
       try Raster.encode(result).write(to: thumb(item), options: .atomic)
+      let rendered = NSImage(cgImage: result, size: NSSize(width: w, height: h))
+      thumbLock.withLock {
+        if let oldKey = thumbKeys.removeValue(forKey: item.id) {
+          thumbCache.removeObject(forKey: oldKey)
+        }
+        let nextRev = (thumbRevisions[item.id] ?? 0) &+ 1
+        thumbRevisions[item.id] = nextRev
+        let nextKey = "\(item.id)#\(nextRev)" as NSString
+        thumbKeys[item.id] = nextKey
+        thumbCache.setObject(rendered, forKey: nextKey, cost: w * h * 4)
+      }
     }
   }
   func remove(_ item: Capture) throws {
+    invalidateThumbnail(for: item.id)
     for file in [original(item), thumb(item)] where fm.fileExists(atPath: file.path) {
       try fm.removeItem(at: file)
     }

@@ -101,19 +101,19 @@ struct Delivery: Identifiable {
     if let image {
       try Raster.encode(image).write(to: url, options: .atomic)
     } else if let file {
-      try Data(contentsOf: file, options: .mappedIfSafe).write(to: url, options: .atomic)
+      try Studio.copyFileAtomically(from: file, to: url)
     }
   }
 }
 
 extension Studio {
   func delivery(_ snapshot: Capture, comparing earlier: Capture? = nil) throws -> Delivery {
-    guard let item = items.first(where: { $0.id == snapshot.id }) else {
+    guard let item = item(id: snapshot.id) else {
       throw Problem("This version was deleted.")
     }
     let output: CGImage?
     if let earlier {
-      guard let previous = items.first(where: { $0.id == earlier.id }),
+      guard let previous = self.item(id: earlier.id),
         previous.group == item.group,
         previous.version < item.version, previous.image, item.image,
         let left = try rendered(previous),
@@ -135,7 +135,7 @@ extension Studio {
       let export = try delivery(item, comparing: pair ? previous : nil)
       if item.id != selected { select(item) }
       if let earlier = export.earlier, scans[earlier.id] == nil, indexingJobs[earlier.id] == nil,
-        let latest = items.first(where: { $0.id == earlier.id })
+        let latest = self.item(id: earlier.id)
       {
         index(latest, nil)
       }

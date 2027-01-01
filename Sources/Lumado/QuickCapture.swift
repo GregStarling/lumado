@@ -27,8 +27,7 @@ struct QuickCapture: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dragOver = false
   private var matchingCaptures: [Capture] {
-    // Keep the common unfiltered path a constant-time array copy.
-    query.isEmpty ? studio.items : studio.items.filter { $0.matches(query) }
+    studio.matching(query)
   }
   private var recording: Bool { recorder.phase == .recording || recorder.phase == .paused }
   private var captureHint: String {
@@ -333,7 +332,7 @@ private struct RecentRow: View {
       } label: {
         HStack(spacing: 10) {
           Group {
-            if item.image, let thumb = NSImage(contentsOf: studio.library.thumb(item)) {
+            if item.image, let thumb = studio.library.thumbnailImage(for: item) {
               Image(nsImage: thumb).resizable().scaledToFill()
             } else {
               Image(
@@ -360,7 +359,7 @@ private struct RecentRow: View {
           studio.dragProvider(for: item)
         } preview: {
           Group {
-            if item.image, let thumb = NSImage(contentsOf: studio.library.thumb(item)) {
+            if item.image, let thumb = studio.library.thumbnailImage(for: item) {
               Image(nsImage: thumb).resizable().scaledToFit()
                 .frame(maxWidth: 160, maxHeight: 110)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
