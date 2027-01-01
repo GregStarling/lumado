@@ -2,7 +2,7 @@ import express from 'express'
 import cookieParser from 'cookie-parser'
 import { fileURLToPath } from 'node:url'
 import { mkdir, readFile } from 'node:fs/promises'
-import { appURL, contentURL, db, migrate, Issue, driver, need } from './core.js'
+import { appURL, contentURL, db, envMs, migrate, Issue, driver, need } from './core.js'
 import { auth, identify, needsSetup } from './auth.js'
 import { items, files, previewURL } from './items.js'
 import { uploads } from './uploads.js'
@@ -113,11 +113,7 @@ const server =
     : app.listen(Number(process.env.PORT || 8080), process.env.BIND || '127.0.0.1', () =>
         console.log('Lumado listening at ' + appURL.origin),
       )
-const rawGrace = process.env.SHUTDOWN_GRACE_MS?.trim()
-const parsedGrace = rawGrace ? Number(rawGrace) : Number.NaN
-const shutdownGraceMs = Number.isFinite(parsedGrace)
-  ? Math.min(60000, Math.max(50, Math.trunc(parsedGrace)))
-  : 5000
+const shutdownGraceMs = envMs('SHUTDOWN_GRACE_MS', 5000, 50, 60000)
 let closing = false
 async function close() {
   if (closing) return
@@ -141,9 +137,26 @@ async function close() {
       server.closeIdleConnections?.()
     })
   }
-  await db.end().catch((err: any) => {
-    console.error('PG pool close error:', err?.code || err?.message || err)
-  })
+  const dbCloseTimeoutMs = Math.min(shutdownGraceMs, 3000)
+  let dbCloseTimer: NodeJS.Timeout | undefined
+  const dbClosed = await Promise.race([
+    db
+      .end()
+      .then(() => true)
+      .catch((err: any) => {
+        console.error('PG pool close error:', err?.code || err?.message || err)
+        return true
+      }),
+    new Promise<boolean>((resolve) => {
+      dbCloseTimer = setTimeout(() => resolve(false), dbCloseTimeoutMs)
+      dbCloseTimer.unref()
+    }),
+  ])
+  if (dbCloseTimer) clearTimeout(dbCloseTimer)
+  if (!dbClosed) {
+    console.error(`PG pool close timed out after ${dbCloseTimeoutMs}ms; forcing exit`)
+    process.exit(0)
+  }
 }
 process.once('SIGINT', close)
 process.once('SIGTERM', close)

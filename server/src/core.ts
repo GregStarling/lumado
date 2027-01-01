@@ -26,23 +26,67 @@ export const appURL = origin('APP_ORIGIN'),
 if (appURL.hostname === contentURL.hostname) throw Error('Use separate hostnames for app and media.')
 const secret = need('APP_SECRET')
 if (Buffer.byteLength(secret) < 32) throw Error('APP_SECRET requires 32 random bytes or more')
-export const db = new pg.Pool({ connectionString: need('DATABASE_URL'), connectionTimeoutMillis: 10000 })
+export function envMs(name: string, fallback: number, min = 1000, max = 3_600_000) {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const n = Number(raw)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.trunc(n))) : fallback
+}
+export const db = new pg.Pool({
+  connectionString: need('DATABASE_URL'),
+  connectionTimeoutMillis: 10000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
+  query_timeout: envMs('PG_QUERY_TIMEOUT_MS', 30000),
+})
 db.on('error', (err: any) => {
   console.error('PG pool idle client error:', err?.code || err?.message || err)
 })
 export type Client = pg.PoolClient
+function isBrokenClientError(err: unknown) {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { code?: unknown; message?: unknown }
+  const code = typeof e.code === 'string' ? e.code : ''
+  const msg = typeof e.message === 'string' ? e.message : ''
+  if (/^(08|57P0[123])/.test(code)) return true
+  if (
+    ['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'ERR_SOCKET_CLOSED'].includes(
+      code,
+    )
+  )
+    return true
+  return /Query read timeout|Connection terminated|connection error|Client was closed/i.test(msg)
+}
 export async function tx<T>(op: (c: Client) => Promise<T>) {
   const c = await db.connect()
+  let begun = false
+  let committing = false
+  let destroyClient = false
+  const onError = () => {
+    destroyClient = true
+  }
+  c.on('error', onError)
   try {
     await c.query('begin')
+    begun = true
     const value = await op(c)
+    committing = true
     await c.query('commit')
     return value
   } catch (e) {
-    await c.query('rollback')
+    if (!begun || committing || destroyClient || isBrokenClientError(e)) {
+      destroyClient = true
+    } else {
+      try {
+        await c.query('rollback')
+      } catch {
+        destroyClient = true
+      }
+    }
     throw e
   } finally {
-    c.release()
+    c.removeListener('error', onError)
+    c.release(destroyClient)
   }
 }
 export async function migrate() {

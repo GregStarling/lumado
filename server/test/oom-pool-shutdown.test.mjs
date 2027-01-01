@@ -4,7 +4,7 @@ import EmbeddedPostgres from 'embedded-postgres'
 import pg from 'pg'
 import sharp from 'sharp'
 import http from 'node:http'
-import { createServer } from 'node:net'
+import { createServer, connect as netConnect } from 'node:net'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -21,6 +21,61 @@ async function freePort() {
   const n = s.address().port
   await new Promise((r) => s.close(r))
   return n
+}
+
+async function startBlackholeProxy(targetPort) {
+  const conns = new Set()
+  const server = createServer((client) => {
+    const upstream = netConnect({ host: '127.0.0.1', port: targetPort })
+    const entry = { client, upstream, blackholed: false, clientClosed: false }
+    conns.add(entry)
+    client.on('data', (chunk) => {
+      if (!entry.blackholed && !upstream.destroyed) upstream.write(chunk)
+    })
+    upstream.on('data', (chunk) => {
+      if (!entry.blackholed && !client.destroyed) client.write(chunk)
+    })
+    client.on('end', () => {
+      if (!entry.blackholed && !upstream.destroyed) upstream.end()
+    })
+    upstream.on('end', () => {
+      if (!entry.blackholed && !client.destroyed) client.end()
+    })
+    client.on('close', () => {
+      entry.clientClosed = true
+      conns.delete(entry)
+      if (!upstream.destroyed) upstream.destroy()
+    })
+    upstream.on('close', () => {
+      conns.delete(entry)
+      if (!entry.blackholed && !client.destroyed) client.destroy()
+    })
+    client.on('error', () => {})
+    upstream.on('error', () => {})
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const port = server.address().port
+  return {
+    port,
+    blackholeActive() {
+      const frozen = []
+      for (const entry of conns) {
+        entry.blackholed = true
+        entry.upstream.pause()
+        frozen.push(entry)
+      }
+      return frozen
+    },
+    async close() {
+      for (const entry of conns) {
+        entry.client.destroy()
+        entry.upstream.destroy()
+      }
+      conns.clear()
+      await new Promise((r) => server.close(r))
+    },
+  }
 }
 
 async function startHarness(extraEnv = {}) {
@@ -100,7 +155,7 @@ async function startHarness(extraEnv = {}) {
   try {
     await pgDb.initialise()
     await pgDb.start()
-    return { root, origin, dbUrl, baseEnv, spawnServer, waitReady, close }
+    return { root, origin, dbUrl, pgPort: p, pgPassword: password, baseEnv, spawnServer, waitReady, close }
   } catch (e) {
     await close()
     throw e
@@ -387,4 +442,138 @@ test('hardening: large JPEG (>16 MP), idle pg.Pool disconnect, bounded SIGTERM s
     assert.equal(code, 0)
     assert.ok(elapsed < 2000, `expected immediate idle shutdown, got ${elapsed}ms`)
   })
+
+  await t.test(
+    'TCP blackhole proxy: tx() evicts timed-out socket without poisoning pool; clean Issue rollback reuses client',
+    async () => {
+      const proxy = await startBlackholeProxy(h.pgPort)
+      try {
+        const proxyDbUrl = `postgres://postgres:${h.pgPassword}@127.0.0.1:${proxy.port}/postgres`
+        const probeScript = `
+          import assert from 'node:assert/strict'
+          import { once } from 'node:events'
+          import { db, tx, Issue } from './dist/core.js'
+
+          assert.equal(db.options.keepAlive, true)
+          assert.equal(db.options.keepAliveInitialDelayMillis, 10000)
+          assert.equal(db.options.query_timeout, 1000)
+
+          const pid1 = await tx(async (c) => (await c.query('select pg_backend_pid() as pid')).rows[0].pid)
+
+          await assert.rejects(
+            () =>
+              tx(async (c) => {
+                const pid = (await c.query('select pg_backend_pid() as pid')).rows[0].pid
+                assert.equal(pid, pid1)
+                await c.query('create temp table tx_rollback_check(v int) on commit drop')
+                await c.query('insert into tx_rollback_check values (1)')
+                throw new Issue(400, 'CLEAN_ROLLBACK')
+              }),
+            (err) => err instanceof Issue && err.code === 'CLEAN_ROLLBACK',
+          )
+
+          const pid2 = await tx(async (c) => (await c.query('select pg_backend_pid() as pid')).rows[0].pid)
+          assert.equal(pid2, pid1, 'clean Issue rollback must reuse healthy pooled client')
+          assert.equal(db.totalCount, 1)
+          assert.equal(db.idleCount, 1)
+
+          let blackholeStart = 0
+          await assert.rejects(
+            () =>
+              tx(async (c) => {
+                await c.query('select 1')
+                process.send({ cmd: 'blackhole' })
+                await once(process, 'message')
+                blackholeStart = performance.now()
+                await c.query('select 2')
+              }),
+            /Query read timeout/i,
+          )
+          const timeoutMs = Math.round(performance.now() - blackholeStart)
+          assert.ok(timeoutMs >= 850 && timeoutMs < 1900, 'expected single ~1000ms timeout, got ' + timeoutMs + 'ms')
+          assert.equal(db.idleCount, 0, 'timed-out client must be evicted, not returned to idle pool')
+
+          const nextStart = performance.now()
+          const pid3 = (await db.query('select pg_backend_pid() as pid')).rows[0].pid
+          const txVal = await tx(async (c) => (await c.query('select 42 as v')).rows[0].v)
+          const nextMs = Math.round(performance.now() - nextStart)
+          assert.notEqual(pid3, pid1, 'next query must use a fresh healthy backend')
+          assert.equal(txVal, 42)
+          assert.ok(nextMs < 1000, 'next query on healthy socket should succeed immediately, took ' + nextMs + 'ms')
+
+          await db.end()
+          process.send({ cmd: 'done', pid1, pid2, pid3, timeoutMs, nextMs })
+        `
+        const child = spawn(process.execPath, ['--input-type=module', '-e', probeScript], {
+          env: { ...h.baseEnv, DATABASE_URL: proxyDbUrl, PG_QUERY_TIMEOUT_MS: '1000' },
+          stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        })
+        let stderr = ''
+        child.stderr.on('data', (d) => {
+          stderr += d.toString()
+        })
+        let frozen = []
+        let report = null
+        child.on('message', (msg) => {
+          if (msg?.cmd === 'blackhole') {
+            frozen = proxy.blackholeActive()
+            child.send({ ok: true })
+          } else if (msg?.cmd === 'done') {
+            report = msg
+          }
+        })
+        const [code, sig] = await once(child, 'exit')
+        assert.equal(code, 0, `blackhole probe failed (code=${code}, sig=${sig}):\n${stderr}`)
+        assert.ok(frozen.length >= 1, 'expected at least one active proxied PG socket to blackhole')
+        assert.ok(report?.cmd === 'done', 'expected probe completion report')
+        await wait(50)
+        assert.ok(
+          frozen.every((e) => e.clientClosed),
+          'expected c.release(true) to close blackholed client socket',
+        )
+      } finally {
+        await proxy.close()
+      }
+    },
+  )
+
+  await t.test(
+    'TCP blackhole proxy: SIGTERM exits within bounded db.end() timeout despite hung checked-out PG client',
+    async () => {
+      const proxy = await startBlackholeProxy(h.pgPort)
+      try {
+        const proxyDbUrl = `postgres://postgres:${h.pgPassword}@127.0.0.1:${proxy.port}/postgres`
+        const srv3 = h.spawnServer({
+          DATABASE_URL: proxyDbUrl,
+          SHUTDOWN_GRACE_MS: '400',
+          PG_QUERY_TIMEOUT_MS: '30000',
+        })
+        await h.waitReady(srv3.child)
+
+        const frozen = proxy.blackholeActive()
+        assert.ok(frozen.length >= 1, 'expected at least one active proxied PG socket')
+
+        const hungHealth = fetch(h.origin + '/health').catch(() => null)
+        await wait(100)
+
+        const started = performance.now()
+        srv3.child.kill('SIGTERM')
+        const result = await Promise.race([
+          once(srv3.child, 'exit').then(([code, sig]) => ({
+            timedOut: false,
+            code,
+            sig,
+            ms: Math.round(performance.now() - started),
+          })),
+          wait(4000).then(() => ({ timedOut: true, code: null, sig: null, ms: 4000 })),
+        ])
+        await hungHealth
+        assert.equal(result.timedOut, false, 'server hung on SIGTERM with blackholed checked-out PG query')
+        assert.equal(result.code, 0, `expected clean exit code 0, got ${result.code} (sig=${result.sig})`)
+        assert.ok(result.ms < 2500, `expected bounded shutdown well below 30s PG_QUERY_TIMEOUT_MS, got ${result.ms}ms`)
+      } finally {
+        await proxy.close()
+      }
+    },
+  )
 })
