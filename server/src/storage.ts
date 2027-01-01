@@ -18,8 +18,15 @@ import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { appURL, check, driver, need } from './core.js'
-export const stage = resolve(process.env.LUMADO_TMP || join(tmpdir(), 'lumado-processing'))
 export const root = resolve(process.env.LOCAL_STORAGE_PATH || 'data/media')
+export const stage = resolve(
+  process.env.LUMADO_TMP || (driver === 'local' ? join(root, '.tmp') : join(tmpdir(), 'lumado-processing')),
+)
+const internalTmp = resolve(root, '.tmp')
+const stageInsideRoot = stage.startsWith(root + sep)
+function isInside(parent: string, target: string) {
+  return target === parent || target.startsWith(parent + sep)
+}
 const s3 =
   driver === 's3'
     ? new S3Client({
@@ -35,7 +42,8 @@ export const pathFor = (key: string) => join(root, key)
 export function localPath(key: string): string | null {
   if (s3) return null
   const full = resolve(root, key)
-  if (full !== root && !full.startsWith(root + sep)) return null
+  if (!full.startsWith(root + sep)) return null
+  if (isInside(internalTmp, full) || (stageInsideRoot && isInside(stage, full))) return null
   return full
 }
 export async function put(key: string, path: string, opts?: { move?: boolean }) {
@@ -70,7 +78,11 @@ export async function put(key: string, path: string, opts?: { move?: boolean }) 
   if (opts?.move) await rm(path, { force: true })
 }
 export async function stream(key: string, range?: { start: number; end: number }) {
-  if (!s3) return createReadStream(pathFor(key), range)
+  if (!s3) {
+    const file = localPath(key)
+    check(file, 404, 'NOT_FOUND')
+    return createReadStream(file, range)
+  }
   const data = await s3.send(
     new GetObjectCommand({
       Bucket,

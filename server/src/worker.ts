@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { join, dirname, extname } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -22,23 +22,28 @@ function validFrameRate(rate: unknown) {
     d = Number(den)
   return Number.isFinite(n) && Number.isFinite(d) && n > 0 && d > 0
 }
-export function canRemuxVideo(video: any, audio?: any): boolean {
-  if (!video) return false
-  if (video.codec_name !== 'h264' || video.pix_fmt !== 'yuv420p') return false
-  if (!remuxProfiles.has(video.profile)) return false
+export type VideoCopyPlan = 'remux' | 'copy_video_transcode_audio' | 'transcode'
+export function videoCopyPlan(video: any, audio?: any): VideoCopyPlan {
+  if (!video) return 'transcode'
+  if (video.codec_name !== 'h264' || video.pix_fmt !== 'yuv420p') return 'transcode'
+  if (!remuxProfiles.has(video.profile)) return 'transcode'
   if (video.level !== undefined && video.level !== null) {
     const level = Number(video.level)
-    if (!Number.isFinite(level) || level > maxRemuxLevel) return false
+    if (!Number.isFinite(level) || level > maxRemuxLevel) return 'transcode'
   }
-  if (!Number.isInteger(video.width) || !Number.isInteger(video.height)) return false
-  if (video.width <= 0 || video.height <= 0 || video.width % 2 !== 0 || video.height % 2 !== 0) return false
-  if (video.field_order && !progressiveFieldOrders.has(video.field_order)) return false
-  if (!validFrameRate(video.r_frame_rate)) return false
+  if (!Number.isInteger(video.width) || !Number.isInteger(video.height)) return 'transcode'
+  if (video.width <= 0 || video.height <= 0 || video.width % 2 !== 0 || video.height % 2 !== 0)
+    return 'transcode'
+  if (video.field_order && !progressiveFieldOrders.has(video.field_order)) return 'transcode'
+  if (!validFrameRate(video.r_frame_rate)) return 'transcode'
   if (audio) {
-    if (audio.codec_name !== 'aac') return false
-    if (audio.profile && !remuxAudioProfiles.has(audio.profile)) return false
+    if (audio.codec_name !== 'aac') return 'copy_video_transcode_audio'
+    if (audio.profile && !remuxAudioProfiles.has(audio.profile)) return 'copy_video_transcode_audio'
   }
-  return true
+  return 'remux'
+}
+export function canRemuxVideo(video: any, audio?: any): boolean {
+  return videoCopyPlan(video, audio) === 'remux'
 }
 const input = (path: string) => [
   '-v',
@@ -88,7 +93,10 @@ async function processFile(v: any, cwd: string) {
   const generic = ['.svg', '.xml', '.html', '.htm', '.js'].includes(ext) || v.mime_type === 'image/svg+xml'
   const mime = generic ? 'application/octet-stream' : detected
   if (!generic && /^(image|video)\//.test(v.mime_type)) {
-    const sameContainer = mime === 'video/mp4' && ['video/quicktime', 'video/x-m4v'].includes(v.mime_type)
+    const sameContainer =
+      (mime === 'video/mp4' && ['video/quicktime', 'video/x-m4v'].includes(v.mime_type)) ||
+      (mime === 'video/matroska' && v.mime_type === 'video/x-matroska') ||
+      (mime === 'video/x-matroska' && v.mime_type === 'video/matroska')
     check(mime === v.mime_type || sameContainer, 422, 'FORMAT_MISMATCH')
   }
   if (mime && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mime)) {
@@ -132,7 +140,10 @@ async function processFile(v: any, cwd: string) {
     }
     thumb = await save('thumb', 'thumb.webp', 'image/webp')
     await save('view', output, mime)
-  } else if (mime && ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'].includes(mime)) {
+  } else if (
+    mime &&
+    ['video/mp4', 'video/quicktime', 'video/webm', 'video/matroska', 'video/x-matroska'].includes(mime)
+  ) {
     type = 'video'
     const { stdout } = await exec(
       'ffprobe',
@@ -154,32 +165,32 @@ async function processFile(v: any, cwd: string) {
     duration = Math.round(Number(probe.format.duration) * 1000)
     check(Number.isSafeInteger(duration) && duration > 0 && duration < 2147483648, 422, 'INVALID_DURATION')
     const playbackPath = join(cwd, 'playback.mp4')
-    let remuxed = false
-    if (canRemuxVideo(vs, as)) {
+    const plan = videoCopyPlan(vs, as)
+    let copied = false
+    if (plan !== 'transcode') {
       try {
         await ffmpeg(
           file,
           '-map',
           '0:v:0',
           '-map',
-          '0:a:0?',
+          plan === 'remux' ? '0:a:0?' : '0:a:0',
           '-map_metadata',
           '-1',
           '-map_chapters',
           '-1',
-          '-c',
-          'copy',
+          ...(plan === 'remux' ? ['-c', 'copy'] : ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k']),
           '-movflags',
           '+faststart',
           playbackPath,
         )
-        remuxed = (await stat(playbackPath)).size > 0
+        copied = (await stat(playbackPath)).size > 0
       } catch {
-        remuxed = false
+        copied = false
       }
-      if (!remuxed) await rm(playbackPath, { force: true })
+      if (!copied) await rm(playbackPath, { force: true })
     }
-    if (!remuxed) {
+    if (!copied) {
       await ffmpeg(
         file,
         '-map',
@@ -265,6 +276,7 @@ async function run() {
       return true
     }
     const v = (await c.query('select * from media_versions where id=$1', [job.payload.mediaId])).rows[0]
+    await mkdir(store.stage, { recursive: true, mode: 0o700 })
     const temp = await mkdtemp(join(store.stage, 'job-'))
     let state = 'ready',
       result

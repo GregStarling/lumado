@@ -434,6 +434,78 @@ for (const s3 of process.env.LUMADO_TEST_S3 ? [false, true] : [false]) {
         assert.equal(oddAudio.codec_name, 'aac')
         assert.equal(oddProbe.format?.tags?.title, undefined)
 
+        // 2b. Selective video copy + audio transcode: H.264 + PCM (.mov) and H.264 + Opus (.mkv)
+        const selectiveCases = [
+          {
+            file: join(root, 'quicktime-pcm.mov'),
+            mime: 'video/quicktime',
+            name: 'quicktime-pcm.mov',
+            audioArgs: ['-c:a', 'pcm_s16le'],
+          },
+          {
+            file: join(root, 'obs-opus.mkv'),
+            mime: 'video/x-matroska',
+            name: 'obs-opus.mkv',
+            audioArgs: ['-c:a', 'libopus', '-b:a', '96k'],
+          },
+        ]
+        for (const sc of selectiveCases) {
+          execFileSync('ffmpeg', [
+            '-v',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            'testsrc2=d=2:s=320x180:r=24',
+            '-f',
+            'lavfi',
+            '-i',
+            'sine=frequency=440:sample_rate=48000:duration=2',
+            '-c:v',
+            'libx264',
+            '-pix_fmt',
+            'yuv420p',
+            '-profile:v',
+            'high',
+            ...sc.audioArgs,
+            '-metadata',
+            'title=SelectiveSecret',
+            '-metadata',
+            'comment=PrivateLoc',
+            sc.file,
+          ])
+          const uploaded = await upload(await readFile(sc.file), sc.mime, sc.name)
+          const done = await ready(uploaded.id)
+          const outPath = sc.file + '.out.mp4'
+          const outBytes = Buffer.from(await (await fetch(done.media_url)).arrayBuffer())
+          await writeFile(outPath, outBytes)
+          const probe = JSON.parse(
+            execFileSync('ffprobe', [
+              '-v',
+              'error',
+              '-show_entries',
+              'stream=codec_type,codec_name,codec_tag_string,pix_fmt,profile,width,height:format_tags',
+              '-of',
+              'json',
+              outPath,
+            ]).toString(),
+          )
+          const outV = probe.streams.find((s) => s.codec_type === 'video')
+          const outA = probe.streams.find((s) => s.codec_type === 'audio')
+          assert.equal(outV.codec_name, 'h264', sc.name)
+          assert.equal(outV.codec_tag_string, 'avc1', sc.name)
+          assert.equal(outV.pix_fmt, 'yuv420p', sc.name)
+          assert.equal(outV.width, 320, sc.name)
+          assert.equal(outV.height, 180, sc.name)
+          assert.equal(outA.codec_name, 'aac', sc.name)
+          assert.equal(outA.profile, 'LC', sc.name)
+          assert.equal(probe.format?.tags?.title, undefined, sc.name)
+          assert.equal(probe.format?.tags?.comment, undefined, sc.name)
+          const moovIdx = outBytes.indexOf(Buffer.from('moov'))
+          const mdatIdx = outBytes.indexOf(Buffer.from('mdat'))
+          assert.ok(moovIdx > 0 && mdatIdx > moovIdx, `${sc.name}: moov should precede mdat`)
+        }
+
         // 3. Corrupt / truncated video fails cleanly and leaves zero job-* temp directories
         const truncated = (await readFile(metaMp4)).subarray(0, 2048)
         const badUpload = await upload(truncated, 'video/mp4', 'corrupt.mp4')
