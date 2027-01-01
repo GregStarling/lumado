@@ -2,6 +2,7 @@ import {
   S3Client,
   GetObjectCommand,
   PutObjectCommand,
+  CopyObjectCommand,
   CreateMultipartUploadCommand,
   UploadPartCommand,
   ListPartsCommand,
@@ -115,18 +116,74 @@ export async function list(upload: any) {
     return null
   }
 }
+export async function completeMultipart(upload: any, parts: any[] | null) {
+  if (!s3 || !parts) return
+  try {
+    await s3.send(
+      new CompleteMultipartUploadCommand({
+        Bucket,
+        Key: upload.storage_key,
+        UploadId: upload.s3_upload_id,
+        MultipartUpload: { Parts: parts.map((p) => ({ PartNumber: p.part_number, ETag: p.etag })) },
+      }),
+    )
+  } catch (e: any) {
+    if (e.name !== 'NoSuchUpload') throw e
+  }
+}
+export async function hashObject(key: string) {
+  const body = await stream(key)
+  const hash = createHash('sha256')
+  let size = 0
+  for await (const chunk of body) {
+    size += chunk.length
+    hash.update(chunk)
+  }
+  return { sha256: hash.digest('hex'), size }
+}
+export async function copy(sourceKey: string, destKey: string) {
+  if (!s3) throw Error('S3 required for copy')
+  const CopySource = Bucket + '/' + sourceKey.split('/').map(encodeURIComponent).join('/')
+  await s3.send(new CopyObjectCommand({ Bucket, Key: destKey, CopySource }))
+}
+export async function remove(key: string) {
+  if (!s3) {
+    await rm(pathFor(key), { force: true })
+    return
+  }
+  try {
+    await s3.send(new DeleteObjectCommand({ Bucket, Key: key }))
+  } catch (e: any) {
+    if (e.name !== 'NoSuchKey') throw e
+  }
+}
+export async function assembleAndHashLocal(upload: any, parts: any[], destTmp: string) {
+  check(parts)
+  await mkdir(dirname(destTmp), { recursive: true })
+  const hash = createHash('sha256')
+  let size = 0
+  async function* blocks() {
+    for (const p of parts) {
+      for await (const chunk of createReadStream(pathFor(upload.storage_key + '/' + p.part_number))) {
+        size += chunk.length
+        hash.update(chunk)
+        yield chunk
+      }
+    }
+  }
+  await pipeline(Readable.from(blocks()), createWriteStream(destTmp))
+  check(size === Number(upload.size_bytes), 422, 'SIZE_MISMATCH')
+  return { sha256: hash.digest('hex'), size }
+}
+export async function commitLocalFile(tmpPath: string, destKey: string) {
+  const dest = pathFor(destKey)
+  await mkdir(dirname(dest), { recursive: true })
+  await rename(tmpPath, dest)
+}
 export async function assemble(upload: any, parts: any[] | null, path: string) {
   const key = upload.storage_key
   if (s3) {
-    if (parts)
-      await s3.send(
-        new CompleteMultipartUploadCommand({
-          Bucket,
-          Key: key,
-          UploadId: upload.s3_upload_id,
-          MultipartUpload: { Parts: parts.map((p) => ({ PartNumber: p.part_number, ETag: p.etag })) },
-        }),
-      )
+    await completeMultipart(upload, parts)
     await load(key, path)
   } else {
     check(parts)
@@ -143,13 +200,22 @@ export async function purge(upload: any) {
     await rm(pathFor(upload.storage_key), { force: true, recursive: true })
     return
   }
-  if (upload.s3_upload_id)
-    try {
-      await s3.send(
-        new AbortMultipartUploadCommand({ Bucket, Key: upload.storage_key, UploadId: upload.s3_upload_id }),
-      )
-    } catch (e: any) {
-      if (e.name !== 'NoSuchUpload') throw e
-    }
-  await s3.send(new DeleteObjectCommand({ Bucket, Key: upload.storage_key }))
+  const ops: Promise<unknown>[] = []
+  if (upload.s3_upload_id && upload.status !== 'completed') {
+    ops.push(
+      s3
+        .send(
+          new AbortMultipartUploadCommand({ Bucket, Key: upload.storage_key, UploadId: upload.s3_upload_id }),
+        )
+        .catch((e: any) => {
+          if (e.name !== 'NoSuchUpload') throw e
+        }),
+    )
+  }
+  ops.push(
+    s3.send(new DeleteObjectCommand({ Bucket, Key: upload.storage_key })).catch((e: any) => {
+      if (e.name !== 'NoSuchKey') throw e
+    }),
+  )
+  await Promise.all(ops)
 }

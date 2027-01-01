@@ -117,7 +117,7 @@ let closing = false
 async function close() {
   if (closing) return
   closing = true
-  stop?.()
+  await stop?.()
   if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
   await db.end()
 }
