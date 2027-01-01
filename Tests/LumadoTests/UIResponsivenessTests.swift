@@ -362,4 +362,67 @@ final class UIResponsivenessTests: XCTestCase {
     try studio.writeFile(for: uneditedImg, to: jpgDest, jpegQuality: 0.85)
     XCTAssertEqual(Array(try Data(contentsOf: jpgDest).prefix(2)), [0xFF, 0xD8])
   }
+
+  func testAtomicReplaceUnsupportedFallbackAndErrorPreservation() throws {
+    let dir = try tempFolder()
+    let fm = FileManager.default
+
+    // 1. Direct NSFeatureUnsupportedError falls back to remove + move.
+    let dest1 = dir.appendingPathComponent("smb-target.mp4")
+    let temp1 = dir.appendingPathComponent(".smb-target.mp4.lumado-1.tmp")
+    try Data("old-smb-bytes".utf8).write(to: dest1)
+    try Data("new-smb-bytes".utf8).write(to: temp1)
+    try Studio.replaceFileAtomically(at: dest1, with: temp1, fileManager: fm) { _, _ in
+      throw CocoaError(.featureUnsupported)
+    }
+    XCTAssertEqual(try Data(contentsOf: dest1), Data("new-smb-bytes".utf8))
+    XCTAssertFalse(fm.fileExists(atPath: temp1.path))
+
+    // 2. CocoaError wrapping POSIX ENOTSUP falls back cleanly.
+    let dest2 = dir.appendingPathComponent("fuse-target.mp4")
+    let temp2 = dir.appendingPathComponent(".fuse-target.mp4.lumado-2.tmp")
+    try Data("old-fuse".utf8).write(to: dest2)
+    try Data("new-fuse".utf8).write(to: temp2)
+    let wrappedENOTSUP = NSError(
+      domain: NSCocoaErrorDomain,
+      code: CocoaError.fileWriteUnknown.rawValue,
+      userInfo: [
+        NSUnderlyingErrorKey: NSError(
+          domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.ENOTSUP.rawValue))
+      ])
+    XCTAssertTrue(Studio.isReplaceUnsupportedError(wrappedENOTSUP))
+    try Studio.replaceFileAtomically(at: dest2, with: temp2, fileManager: fm) { _, _ in
+      throw wrappedENOTSUP
+    }
+    XCTAssertEqual(try Data(contentsOf: dest2), Data("new-fuse".utf8))
+    XCTAssertFalse(fm.fileExists(atPath: temp2.path))
+
+    // 3. Direct POSIX EXDEV falls back cleanly.
+    let dest3 = dir.appendingPathComponent("exfat-target.mp4")
+    let temp3 = dir.appendingPathComponent(".exfat-target.mp4.lumado-3.tmp")
+    try Data("old-exfat".utf8).write(to: dest3)
+    try Data("new-exfat".utf8).write(to: temp3)
+    let exdev = NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.EXDEV.rawValue))
+    XCTAssertTrue(Studio.isReplaceUnsupportedError(exdev))
+    try Studio.replaceFileAtomically(at: dest3, with: temp3, fileManager: fm) { _, _ in
+      throw exdev
+    }
+    XCTAssertEqual(try Data(contentsOf: dest3), Data("new-exfat".utf8))
+    XCTAssertFalse(fm.fileExists(atPath: temp3.path))
+
+    // 4. Non-unsupported errors (e.g. permission denied) must NOT delete dest.
+    let dest4 = dir.appendingPathComponent("protected.mp4")
+    let temp4 = dir.appendingPathComponent(".protected.mp4.lumado-4.tmp")
+    try Data("keep-intact".utf8).write(to: dest4)
+    try Data("replacement".utf8).write(to: temp4)
+    let noPerm = CocoaError(.fileWriteNoPermission)
+    XCTAssertFalse(Studio.isReplaceUnsupportedError(noPerm))
+    XCTAssertThrowsError(
+      try Studio.replaceFileAtomically(at: dest4, with: temp4, fileManager: fm) { _, _ in
+        throw noPerm
+      }
+    )
+    XCTAssertEqual(try Data(contentsOf: dest4), Data("keep-intact".utf8))
+    try? fm.removeItem(at: temp4)
+  }
 }

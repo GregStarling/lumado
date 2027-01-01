@@ -759,6 +759,44 @@ private actor TextIndexer {
     NSPasteboard.general.setString(value, forType: .string)
     notify("Copied to clipboard")
   }
+  nonisolated static func isReplaceUnsupportedError(_ error: Error) -> Bool {
+    var current: NSError? = error as NSError
+    var depth = 0
+    while let nsError = current, depth < 4 {
+      if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFeatureUnsupportedError {
+        return true
+      }
+      if nsError.domain == NSPOSIXErrorDomain
+        && (nsError.code == Int(POSIXErrorCode.ENOTSUP.rawValue)
+          || nsError.code == Int(POSIXErrorCode.EOPNOTSUPP.rawValue)
+          || nsError.code == Int(POSIXErrorCode.EXDEV.rawValue))
+      {
+        return true
+      }
+      current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+      depth += 1
+    }
+    return false
+  }
+  nonisolated static func replaceFileAtomically(
+    at dest: URL,
+    with temp: URL,
+    fileManager fm: FileManager = .default,
+    replace: (URL, URL) throws -> Void = { dest, temp in
+      _ = try FileManager.default.replaceItemAt(
+        dest, withItemAt: temp, backupItemName: nil, options: [])
+    }
+  ) throws {
+    do {
+      try replace(dest, temp)
+    } catch where isReplaceUnsupportedError(error) {
+      guard fm.isReadableFile(atPath: temp.path) else { throw error }
+      if fm.fileExists(atPath: dest.path) {
+        try fm.removeItem(at: dest)
+      }
+      try fm.moveItem(at: temp, to: dest)
+    }
+  }
   nonisolated static func copyFileAtomically(from source: URL, to dest: URL) throws {
     let fm = FileManager.default
     guard fm.isReadableFile(atPath: source.path),
@@ -780,12 +818,12 @@ private actor TextIndexer {
     defer { try? fm.removeItem(at: temp) }
     try fm.copyItem(at: source, to: temp)
     if fm.fileExists(atPath: dest.path) {
-      _ = try fm.replaceItemAt(dest, withItemAt: temp, backupItemName: nil, options: [])
+      try replaceFileAtomically(at: dest, with: temp, fileManager: fm)
     } else {
       do {
         try fm.moveItem(at: temp, to: dest)
       } catch CocoaError.fileWriteFileExists {
-        _ = try fm.replaceItemAt(dest, withItemAt: temp, backupItemName: nil, options: [])
+        try replaceFileAtomically(at: dest, with: temp, fileManager: fm)
       }
     }
   }
