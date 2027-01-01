@@ -22,10 +22,11 @@ const input = (path: string) => [
   '-i',
   path,
 ]
-const ffmpeg = (path: string, ...out: string[]) =>
+const ffmpeg = (path: string, signal: AbortSignal, ...out: string[]) =>
   exec('ffmpeg', ['-nostdin', ...input(path), '-threads', '2', ...out], {
     timeout: 600000,
     killSignal: 'SIGKILL',
+    signal,
   })
 const maxPixels = 100000000
 export const SHARP_LARGE_PIXELS = 16_000_000
@@ -75,10 +76,12 @@ export function createSharpGate(capacity = 2, largePixels = SHARP_LARGE_PIXELS) 
 
 const sharpGate = createSharpGate()
 
-async function processFile(v: any, cwd: string) {
+async function processFile(v: any, cwd: string, signal: AbortSignal) {
+  signal.throwIfAborted()
   const file = join(cwd, 'source'),
     base = dirname(v.storage_key)
   await store.load(v.storage_key, file)
+  signal.throwIfAborted()
   const detected = (await fileTypeFromFile(file))?.mime
   let type = 'file',
     width,
@@ -89,6 +92,7 @@ async function processFile(v: any, cwd: string) {
     playback
   const renditions: Record<string, { key: string; mime: string; bytes: number }> = {}
   async function save(role: string, name: string, mime: string) {
+    signal.throwIfAborted()
     const path = join(cwd, name),
       key = base + '/' + name
     await store.put(key, path)
@@ -126,21 +130,24 @@ async function processFile(v: any, cwd: string) {
           ? 'view.webp'
           : 'view.png'
     await sharpGate.run(pixels, async () => {
+      signal.throwIfAborted()
       await sharp(file, { limitInputPixels: maxPixels })
         .rotate()
         .resize({ width: 400, withoutEnlargement: true })
         .webp()
         .toFile(join(cwd, 'thumb.webp'))
+      signal.throwIfAborted()
       await (animated ? image.gif({ keepDuplicateFrames: true }) : image.rotate()).toFile(join(cwd, output))
     })
     thumb = await save('thumb', 'thumb.webp', 'image/webp')
     await save('view', output, mime)
   } else if (mime && ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'].includes(mime)) {
     type = 'video'
+    signal.throwIfAborted()
     const { stdout } = await exec(
       'ffprobe',
       [...input(file), '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json'],
-      { timeout: 30000, killSignal: 'SIGKILL' },
+      { timeout: 30000, killSignal: 'SIGKILL', signal },
     )
     const probe = JSON.parse(stdout),
       v = probe.streams.find((s: any) => s.codec_type === 'video')
@@ -149,8 +156,10 @@ async function processFile(v: any, cwd: string) {
     height = v.height
     duration = Math.round(Number(probe.format.duration) * 1000)
     check(Number.isSafeInteger(duration) && duration > 0 && duration < 2147483648, 422, 'INVALID_DURATION')
+    signal.throwIfAborted()
     await ffmpeg(
       file,
+      signal,
       '-map',
       '0:v:0',
       '-map',
@@ -175,8 +184,10 @@ async function processFile(v: any, cwd: string) {
       '+faststart',
       join(cwd, 'playback.mp4'),
     )
+    signal.throwIfAborted()
     await ffmpeg(
       file,
+      signal,
       '-ss',
       duration > 2000 ? '1' : '0',
       '-frames:v',
@@ -194,10 +205,15 @@ async function processFile(v: any, cwd: string) {
   return { type, thumb, poster, playback, width, height, duration, renditions }
 }
 
-async function mapBounded<T>(items: T[], concurrency: number, fn: (item: T) => Promise<void>) {
+async function mapBounded<T>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<void>,
+  signal?: AbortSignal,
+) {
   let idx = 0
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (idx < items.length) {
+    while (idx < items.length && !signal?.aborted) {
       const item = items[idx++]
       await fn(item)
     }
@@ -211,7 +227,8 @@ async function mapBounded<T>(items: T[], concurrency: number, fn: (item: T) => P
  * 2. Bounded-concurrency (16) S3/local purge outside tx
  * 3. Single <2 ms bulk UPDATE + expired sessions delete
  */
-async function cleanup() {
+async function cleanup(signal: AbortSignal) {
+  signal.throwIfAborted()
   const rows = (
     await db.query(
       "select * from uploads where cleaned_at is null and (status='completed' or (expires_at<=now() and status='initiated')) order by created_at limit 100",
@@ -220,15 +237,21 @@ async function cleanup() {
   const cleaned: string[] = []
   let failures = 0
   if (rows.length) {
-    await mapBounded(rows, CLEANUP_CONCURRENCY, async (u) => {
-      try {
-        await store.purge(u)
-        cleaned.push(u.id)
-      } catch (err: any) {
-        failures++
-        console.error('Upload cleanup failed', u.id, err?.code || err?.name)
-      }
-    })
+    await mapBounded(
+      rows,
+      CLEANUP_CONCURRENCY,
+      async (u) => {
+        if (signal.aborted) return
+        try {
+          await store.purge(u)
+          cleaned.push(u.id)
+        } catch (err: any) {
+          failures++
+          console.error('Upload cleanup failed', u.id, err?.code || err?.name)
+        }
+      },
+      signal,
+    )
   }
   await tx(async (c) => {
     if (cleaned.length) {
@@ -240,7 +263,9 @@ async function cleanup() {
         [cleaned],
       )
     }
-    await c.query('delete from sessions where expires_at<=now()')
+    if (!signal.aborted) {
+      await c.query('delete from sessions where expires_at<=now()')
+    }
   })
   return { count: rows.length, cleaned: cleaned.length, failures }
 }
@@ -345,8 +370,9 @@ async function claimJob(lane: Lane, leaseMs: number) {
 // Lease-based job runner: short <1 ms claim tx -> process outside tx with heartbeat -> short <1 ms finish tx.
 async function runOne(
   lane: Lane,
-  opts: { leaseMs: number; heartbeatMs: number; isStopped: () => boolean },
+  opts: { leaseMs: number; heartbeatMs: number; signal: AbortSignal },
 ): Promise<boolean> {
+  if (opts.signal.aborted) return false
   const claimed = await claimJob(lane, opts.leaseMs)
   if (!claimed) return false
   if (claimed.handled) return true
@@ -354,7 +380,7 @@ async function runOne(
   const { job, version: v } = claimed
   let hbPending: Promise<unknown> = Promise.resolve()
   const hb = setInterval(() => {
-    if (opts.isStopped()) return
+    if (opts.signal.aborted) return
     hbPending = db
       .query("update jobs set updated_at=now() where id=$1 and state='running'", [job.id])
       .catch(() => {})
@@ -364,13 +390,27 @@ async function runOne(
   try {
     if (job.kind === 'cleanup_uploads') {
       try {
-        const res = await cleanup()
+        const res = await cleanup(opts.signal)
+        if (opts.signal.aborted) {
+          await db.query(
+            "update jobs set state='queued',updated_at=now() where id=$1 and state='running'",
+            [job.id],
+          )
+          return false
+        }
         const nextDelay = res.cleaned === 100 ? 1 : res.cleaned === 0 && res.failures > 0 ? 60 : 900
         await db.query(
           "update jobs set state='queued',last_error=null,run_after=now()+$2*interval '1 second',updated_at=now() where id=$1",
           [job.id, nextDelay],
         )
       } catch (err: any) {
+        if (opts.signal.aborted) {
+          await db.query(
+            "update jobs set state='queued',updated_at=now() where id=$1 and state='running'",
+            [job.id],
+          )
+          return false
+        }
         const reason = err instanceof Error ? err.message.slice(0, 200) : 'CLEANUP_FAILED'
         await db.query(
           "update jobs set state='queued',last_error=$2,run_after=now()+interval '60 seconds',updated_at=now() where id=$1",
@@ -390,11 +430,27 @@ async function runOne(
     let result: Awaited<ReturnType<typeof processFile>> | undefined
     let failure: unknown
     try {
-      result = await processFile(v, temp)
+      result = await processFile(v, temp, opts.signal)
     } catch (err) {
       failure = err
     } finally {
       await rm(temp, { recursive: true, force: true })
+    }
+
+    // Graceful shutdown (SIGTERM/SIGINT): release lease immediately (<1 ms) without burning an attempt
+    // or stranding the job in 'running' until WORKER_LEASE_MS expires.
+    if (failure && opts.signal.aborted) {
+      await tx(async (c) => {
+        await c.query(
+          "update jobs set state='queued',attempts=greatest(0,attempts-1),updated_at=now() where id=$1 and state='running'",
+          [job.id],
+        )
+        await c.query(
+          "update media_versions set processing_state='pending' where id=$1 and processing_state='processing'",
+          [v.id],
+        )
+      })
+      return false
     }
 
     // Short <1 ms completion/failure transaction
@@ -461,6 +517,8 @@ export function startWorker(opts: WorkerOptions = {}) {
   const pollMs = opts.pollMs ?? 350
   const leaseMs = opts.leaseMs ?? DEFAULT_LEASE_MS
   const heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS
+  const controller = new AbortController()
+  const { signal } = controller
   let stopped = false
   const sleepers = new Set<() => void>()
 
@@ -481,9 +539,9 @@ export function startWorker(opts: WorkerOptions = {}) {
     while (!stopped) {
       let delay = pollMs
       try {
-        if (await runOne(lane, { leaseMs, heartbeatMs, isStopped: () => stopped })) delay = 0
+        if (await runOne(lane, { leaseMs, heartbeatMs, signal })) delay = 0
       } catch (err: any) {
-        if (!stopped) {
+        if (!stopped && !signal.aborted) {
           console.error('Worker retry', err?.code || err?.name)
           delay = 3000
         }
@@ -498,6 +556,7 @@ export function startWorker(opts: WorkerOptions = {}) {
 
   return async () => {
     stopped = true
+    controller.abort()
     for (const wake of [...sleepers]) wake()
     await Promise.all(lanes)
   }

@@ -5,7 +5,7 @@ import net from 'node:net'
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -428,7 +428,7 @@ async function launchServer({ s3 = null, extraEnv = {} } = {}) {
     await rm(root, { recursive: true, force: true })
   }
 
-  return { origin, root, tmpDir, filesDir, db, env, auth, ownerId, api, shutdown, close }
+  return { origin, root, tmpDir, filesDir, db, env, auth, ownerId, pid: proc.pid, api, shutdown, close }
 }
 
 const samplePng = await sharp({
@@ -1391,4 +1391,126 @@ test('Sharp concurrency gate allows 2 concurrent <=16MP ops, serializes >16MP op
     recovered = true
   })
   assert.equal(recovered, true)
+})
+
+test('SIGTERM during active FFmpeg transcode aborts in <1s, releases lease with attempts=0, 0 orphan ffmpeg, and 0 leaked temp dirs', async (t) => {
+  const env = await launchServer({
+    extraEnv: {
+      ROLE: 'all',
+      WORKER_LEASE_MS: '900000',
+      WORKER_HEARTBEAT_MS: '5000',
+    },
+  })
+  t.after(() => env.close())
+
+  // Pause cleanup_uploads so only our video transcode job runs
+  await env.db.query("update jobs set run_after = now() + interval '1 hour' where kind = 'cleanup_uploads'")
+
+  // Generate a 1080p 8-second test video quickly (ultrafast) so the worker's libx264 transcode takes several seconds
+  const videoDir = join(env.filesDir, 'sigterm-video')
+  await mkdir(videoDir, { recursive: true })
+  const videoPath = join(videoDir, 'original.mp4')
+  execFileSync(
+    'ffmpeg',
+    [
+      '-y',
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=1280x720:rate=30:duration=8',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-pix_fmt',
+      'yuv420p',
+      videoPath,
+    ],
+    { timeout: 20000 },
+  )
+  const videoSize = (await stat(videoPath)).size
+
+  const itemId = randomUUID()
+  const mediaId = randomUUID()
+  await env.db.query(
+    `insert into items(id,owner_id,short_code,type,title,status,visibility)
+     values($1,$2,'SIGTM12345','video','SIGTERM Video','processing','public')`,
+    [itemId, env.ownerId],
+  )
+  await env.db.query(
+    `insert into media_versions(id,item_id,version_no,storage_key,mime_type,size_bytes,sha256,processing_state)
+     values($1,$2,1,'sigterm-video/original.mp4','video/mp4',$3,'0','pending')`,
+    [mediaId, itemId, videoSize],
+  )
+  await env.db.query(
+    `insert into jobs(kind,payload,state,attempts,max_attempts)
+     values('process_media',$1,'queued',0,5)`,
+    [{ mediaId }],
+  )
+
+  function findChildFfmpegPids(parentPid) {
+    try {
+      const out = execFileSync('ps', ['-eo', 'pid=,ppid=,comm=,args='], { encoding: 'utf8' })
+      return out
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .filter((line) => {
+          const parts = line.split(/\s+/)
+          const ppid = Number(parts[1])
+          const comm = parts[2] || ''
+          return (ppid === parentPid || line.includes(env.tmpDir)) && /ffmpeg/i.test(comm + ' ' + line)
+        })
+    } catch {
+      return []
+    }
+  }
+
+  // Wait until job is claimed (running, attempts=1) AND ffmpeg child is actively transcoding
+  let sawActiveFfmpeg = false
+  for (let i = 0; i < 200; i++) {
+    const row = (await env.db.query("select state, attempts from jobs where payload->>'mediaId'=$1", [mediaId]))
+      .rows[0]
+    if (row?.state === 'running' && row.attempts === 1 && findChildFfmpegPids(env.pid).length > 0) {
+      sawActiveFfmpeg = true
+      break
+    }
+    if (row?.state === 'done' || row?.state === 'failed') {
+      throw new Error(`Job finished before SIGTERM could interrupt it (state=${row.state})`)
+    }
+    await wait(25)
+  }
+  assert.equal(sawActiveFfmpeg, true, 'Expected active ffmpeg child process before sending SIGTERM')
+
+  // Send SIGTERM mid-transcode and measure exact shutdown latency
+  const t0 = performance.now()
+  const { exitCode } = await env.shutdown()
+  const shutdownMs = performance.now() - t0
+
+  assert.equal(exitCode, 0, `Expected clean exitCode 0 on SIGTERM, got ${exitCode}`)
+  assert.ok(shutdownMs < 1000, `Expected SIGTERM shutdown <1000ms during active ffmpeg, took ${Math.round(shutdownMs)}ms`)
+
+  // Lease must be released immediately: state='queued', attempts=0, processing_state='pending'
+  const jobAfter = (
+    await env.db.query("select state, attempts, run_after <= now() as eligible from jobs where payload->>'mediaId'=$1", [
+      mediaId,
+    ])
+  ).rows[0]
+  assert.equal(jobAfter.state, 'queued', 'Job must be returned to queued immediately on SIGTERM')
+  assert.equal(jobAfter.attempts, 0, 'SIGTERM abort must not burn a retry attempt')
+  assert.equal(jobAfter.eligible, true, 'Released job must be immediately claimable without backoff/lease stall')
+
+  const mvAfter = (await env.db.query('select processing_state from media_versions where id=$1', [mediaId])).rows[0]
+  assert.equal(mvAfter.processing_state, 'pending', 'media_versions must revert to pending on SIGTERM lease release')
+
+  // Zero orphan ffmpeg processes referencing this server/tmpDir
+  const orphans = findChildFfmpegPids(env.pid)
+  assert.equal(orphans.length, 0, `Found orphan ffmpeg processes after SIGTERM: ${orphans.join('; ')}`)
+
+  // Zero leaked job-* temp directories in LUMADO_TMP
+  const tmpEntries = await readdir(env.tmpDir).catch(() => [])
+  const leakedJobDirs = tmpEntries.filter((e) => e.startsWith('job-'))
+  assert.equal(leakedJobDirs.length, 0, `Found leaked job-* temp dirs: ${leakedJobDirs.join(', ')}`)
 })
