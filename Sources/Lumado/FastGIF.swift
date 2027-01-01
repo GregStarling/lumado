@@ -9,7 +9,7 @@ import Foundation
 ///
 /// Designed as a drop-in fast path for `RecordEncoder.finish` when `options.gif == true`.
 /// Any ineligible input (e.g. downscale needed, non-identity video transform, >100 MP,
-/// HDR/BT.2020/>8-bit color format, or decode failure) returns `.fallback` so
+/// >50 fps, HDR/BT.2020/>8-bit color format, or decode failure) returns `.fallback` so
 /// `RecordEncoder` transparently uses FFmpeg.
 enum FastGIF {
     enum Outcome: Equatable {
@@ -43,8 +43,11 @@ enum FastGIF {
         isCancelled: @escaping @Sendable () -> Bool = { Task.isCancelled }
     ) async throws -> Outcome {
         guard !parts.isEmpty else { return .fallback("No input segments") }
-        guard options.fps > 0, maxDuration.isFinite, maxDuration > 0 else {
+        guard maxDuration.isFinite, maxDuration > 0 else {
             return .fallback("Invalid GIF timing options")
+        }
+        guard options.fps > 0, options.fps <= 50 else {
+            return .fallback("GIF frame rate \(options.fps) fps outside native 1...50 fps range (2 cs min frame delay)")
         }
         if isCancelled() { throw CancellationError() }
 

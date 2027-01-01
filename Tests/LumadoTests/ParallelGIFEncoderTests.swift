@@ -522,6 +522,36 @@ final class ParallelGIFEncoderTests: XCTestCase {
         }
     }
 
+    func testFrameRateAbove50FallsBackCleanly() async throws {
+        let dir = try tempDir()
+        let mp4 = dir.appendingPathComponent("highfps.mp4")
+        try makeFixture(mp4, size: "320x180", fps: 60, seconds: 0.5)
+
+        // Programmatic fps > 50 (e.g. 60 fps) would stretch duration under GIF's 2 cs minimum delay floor;
+        // FastGIF must return .fallback cleanly without creating an output file.
+        let out60 = dir.appendingPathComponent("fps60.gif")
+        let outcome60 = try await FastGIF.encode(
+            parts: [mp4],
+            outputURL: out60,
+            options: RecordOptions(gif: true, width: 320, fps: 60)
+        )
+        if case .fallback = outcome60 {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: out60.path))
+        } else {
+            XCTFail("Expected .fallback for options.fps = 60, got \(outcome60)")
+        }
+
+        // Boundary: 50 fps (exact 2 cs frame delay) stays eligible on the native fast path without stretch.
+        let out50 = dir.appendingPathComponent("fps50.gif")
+        let outcome50 = try await FastGIF.encode(
+            parts: [mp4],
+            outputURL: out50,
+            options: RecordOptions(gif: true, width: 320, fps: 50)
+        )
+        XCTAssertEqual(outcome50, .encoded)
+        _ = try validateGIF(at: out50, expectedWidth: 320, expectedHeight: 180, expectedDuration: 0.5, durationAccuracy: 0.05)
+    }
+
     func testConstrainedFourCoreWorkerCap() async throws {
         let dir = try tempDir()
         let mp4 = dir.appendingPathComponent("fourcore.mp4")
