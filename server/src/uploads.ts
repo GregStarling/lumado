@@ -227,11 +227,26 @@ async function fetchUpload(c: Client, req: express.Request) {
   )
   return u
 }
+const ensureOwnerItem: express.RequestHandler = async (req, res, next) => {
+  if (req.params.id) {
+    check(
+      (
+        await db.query('select 1 from items where id=$1 and owner_id=$2 and deleted_at is null', [
+          req.params.id,
+          owner(req),
+        ])
+      ).rowCount,
+      404,
+      'NOT_FOUND',
+    )
+  }
+  next()
+}
 uploads.use((req, res, next) => {
   owner(req)
   next()
 })
-uploads.post(['/items', '/items/:id/versions'], multipart, async (req, res) => {
+uploads.post(['/items', '/items/:id/versions'], ensureOwnerItem, multipart, async (req, res) => {
   const file = req.file
   check(file, 400, 'FILE_REQUIRED')
   try {

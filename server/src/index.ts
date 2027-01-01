@@ -117,8 +117,10 @@ let closing = false
 async function close() {
   if (closing) return
   closing = true
-  stop?.()
-  if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
+  await Promise.all([
+    stop?.(),
+    server ? new Promise<void>((resolve) => server.close(() => resolve())) : undefined,
+  ])
   await db.end()
 }
 process.once('SIGINT', close)

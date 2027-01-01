@@ -11,7 +11,7 @@ import {
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, copyFile, rm, stat, rename } from 'node:fs/promises'
+import { mkdir, copyFile, rm, stat, rename, open } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { createHash, randomUUID } from 'node:crypto'
@@ -32,7 +32,7 @@ const s3 =
     : null
 const Bucket = s3 ? need('S3_BUCKET') : ''
 export const pathFor = (key: string) => join(root, key)
-export async function put(key: string, path: string) {
+export async function put(key: string, path: string, signal?: AbortSignal) {
   if (s3) {
     await s3.send(
       new PutObjectCommand({
@@ -41,6 +41,7 @@ export async function put(key: string, path: string) {
         Body: createReadStream(path),
         ContentLength: (await stat(path)).size,
       }),
+      signal ? { abortSignal: signal } : undefined,
     )
     return
   }
@@ -54,7 +55,7 @@ export async function put(key: string, path: string) {
     await rm(tmp, { force: true })
   }
 }
-export async function stream(key: string, range?: { start: number; end: number }) {
+export async function stream(key: string, range?: { start: number; end: number }, signal?: AbortSignal) {
   if (!s3) return createReadStream(pathFor(key), range)
   const data = await s3.send(
     new GetObjectCommand({
@@ -62,11 +63,62 @@ export async function stream(key: string, range?: { start: number; end: number }
       Key: key,
       Range: range ? 'bytes=' + range.start + '-' + range.end : undefined,
     }),
+    signal ? { abortSignal: signal } : undefined,
   )
   return data.Body as Readable
 }
-export async function load(key: string, path: string) {
-  await pipeline(await stream(key), createWriteStream(path))
+export async function peek(key: string, maxBytes = 65536, signal?: AbortSignal): Promise<Buffer> {
+  if (maxBytes <= 0) return Buffer.alloc(0)
+  if (!s3) {
+    const fh = await open(pathFor(key), 'r')
+    try {
+      const len = Math.min(maxBytes, (await fh.stat()).size)
+      if (len === 0) return Buffer.alloc(0)
+      const buf = Buffer.allocUnsafe(len)
+      let offset = 0
+      while (offset < len) {
+        signal?.throwIfAborted()
+        const { bytesRead } = await fh.read(buf, offset, len - offset, offset)
+        if (bytesRead === 0) break
+        offset += bytesRead
+      }
+      return buf.subarray(0, offset)
+    } finally {
+      await fh.close()
+    }
+  }
+  try {
+    const body = await stream(key, { start: 0, end: maxBytes - 1 }, signal)
+    if (!body) return Buffer.alloc(0)
+    const chunks: Buffer[] = []
+    let total = 0
+    for await (const chunk of body) {
+      signal?.throwIfAborted()
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      if (total + buf.length > maxBytes) {
+        if (total < maxBytes) {
+          chunks.push(buf.subarray(0, maxBytes - total))
+          total = maxBytes
+        }
+        body.on('error', () => {})
+        body.destroy()
+        break
+      }
+      chunks.push(buf)
+      total += buf.length
+    }
+    return Buffer.concat(chunks, total)
+  } catch (e: any) {
+    if (e?.name === 'InvalidRange' || e?.$metadata?.httpStatusCode === 416) return Buffer.alloc(0)
+    throw e
+  }
+}
+export async function load(key: string, path: string, signal?: AbortSignal) {
+  await pipeline(
+    await stream(key, undefined, signal),
+    createWriteStream(path),
+    signal ? { signal } : undefined,
+  )
 }
 export async function checksum(path: string) {
   const hash = createHash('sha256')

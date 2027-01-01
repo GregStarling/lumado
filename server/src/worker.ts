@@ -2,12 +2,21 @@ import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { join, dirname, extname } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { fileTypeFromFile } from 'file-type'
+import { fileTypeFromBuffer } from 'file-type'
 import sharp from 'sharp'
 import { tx, Issue, check, type Client } from './core.js'
 import * as store from './storage.js'
 const exec = promisify(execFile)
-const input = (path: string) => [
+function envSeconds(name: string, fallback: number, min = 1, max = 300) {
+  const raw = process.env[name]
+  if (!raw) return fallback
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(n)))
+}
+const sharpTimeout = envSeconds('SHARP_TIMEOUT_SECONDS', 30)
+const peekBytes = 65536
+const input = (path: string, before: string[] = []) => [
   '-v',
   'error',
   '-max_alloc',
@@ -18,22 +27,25 @@ const input = (path: string) => [
   'mov,matroska,webm',
   '-threads',
   '2',
+  ...before,
   '-i',
   path,
 ]
-const ffmpeg = (path: string, ...out: string[]) =>
-  exec('ffmpeg', ['-nostdin', ...input(path), '-threads', '2', ...out], {
+const ffmpeg = (
+  path: string,
+  out: string[],
+  { before = [], signal }: { before?: string[]; signal?: AbortSignal } = {},
+) =>
+  exec('ffmpeg', ['-nostdin', ...input(path, before), '-threads', '2', ...out], {
     timeout: 600000,
     killSignal: 'SIGKILL',
+    signal,
   })
 const maxPixels = 100000000
 sharp.cache(false)
 sharp.concurrency(2)
-async function processFile(v: any, cwd: string) {
-  const file = join(cwd, 'source'),
-    base = dirname(v.storage_key)
-  await store.load(v.storage_key, file)
-  const detected = (await fileTypeFromFile(file))?.mime
+async function processFile(v: any, getTemp: () => Promise<string>, signal?: AbortSignal) {
+  const base = dirname(v.storage_key)
   let type = 'file',
     width,
     height,
@@ -42,21 +54,36 @@ async function processFile(v: any, cwd: string) {
     poster,
     playback
   const renditions: Record<string, { key: string; mime: string; bytes: number }> = {}
-  async function save(role: string, name: string, mime: string) {
-    const path = join(cwd, name),
-      key = base + '/' + name
-    await store.put(key, path)
-    renditions[role] = { key, mime, bytes: (await stat(path)).size }
-    return key
-  }
-  const ext = extname(v.storage_key)
+  const ext = extname(v.storage_key).toLowerCase()
   const generic = ['.svg', '.xml', '.html', '.htm', '.js'].includes(ext) || v.mime_type === 'image/svg+xml'
+  signal?.throwIfAborted()
+  const detected = generic
+    ? undefined
+    : (await fileTypeFromBuffer(await store.peek(v.storage_key, peekBytes, signal)))?.mime
   const mime = generic ? 'application/octet-stream' : detected
   if (!generic && /^(image|video)\//.test(v.mime_type)) {
     const sameContainer = mime === 'video/mp4' && ['video/quicktime', 'video/x-m4v'].includes(v.mime_type)
     check(mime === v.mime_type || sameContainer, 422, 'FORMAT_MISMATCH')
   }
-  if (mime && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mime)) {
+  const isImage = !!mime && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mime)
+  const isVideo = !!mime && ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'].includes(mime)
+  if (!isImage && !isVideo) {
+    check(generic || !/^(image|video)\//.test(v.mime_type), 422, 'UNSUPPORTED_MEDIA')
+    renditions.view = { key: v.storage_key, bytes: Number(v.size_bytes), mime: 'application/octet-stream' }
+    return { type, thumb, poster, playback, width, height, duration, renditions }
+  }
+  const cwd = await getTemp()
+  const file = join(cwd, 'source')
+  await store.load(v.storage_key, file, signal)
+  async function save(role: string, name: string, mime: string) {
+    signal?.throwIfAborted()
+    const path = join(cwd, name),
+      key = base + '/' + name
+    await store.put(key, path, signal)
+    renditions[role] = { key, mime, bytes: (await stat(path)).size }
+    return key
+  }
+  if (isImage) {
     const animated = mime === 'image/gif'
     type = animated ? 'gif' : 'image'
     // Sharp stacks all animated frames vertically. Bound the canvas and the total work separately.
@@ -71,7 +98,9 @@ async function processFile(v: any, cwd: string) {
     height = m.pageHeight || m.height
     if ([5, 6, 7, 8].includes(m.orientation || 0)) [width, height] = [height, width]
     if (animated) duration = m.delay?.reduce((a, b) => a + b, 0)
+    signal?.throwIfAborted()
     await sharp(file, { limitInputPixels: maxPixels })
+      .timeout({ seconds: sharpTimeout })
       .rotate()
       .resize({ width: 400, withoutEnlargement: true })
       .webp()
@@ -84,14 +113,17 @@ async function processFile(v: any, cwd: string) {
         : mime === 'image/webp'
           ? 'view.webp'
           : 'view.png'
-    await (animated ? image.gif({ keepDuplicateFrames: true }) : image.rotate()).toFile(join(cwd, output))
+    signal?.throwIfAborted()
+    await (animated ? image.gif({ keepDuplicateFrames: true }) : image.rotate())
+      .timeout({ seconds: sharpTimeout })
+      .toFile(join(cwd, output))
     await save('view', output, mime)
-  } else if (mime && ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'].includes(mime)) {
+  } else {
     type = 'video'
     const { stdout } = await exec(
       'ffprobe',
       [...input(file), '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json'],
-      { timeout: 30000, killSignal: 'SIGKILL' },
+      { timeout: 30000, killSignal: 'SIGKILL', signal },
     )
     const probe = JSON.parse(stdout),
       v = probe.streams.find((s: any) => s.codec_type === 'video')
@@ -102,66 +134,63 @@ async function processFile(v: any, cwd: string) {
     check(Number.isSafeInteger(duration) && duration > 0 && duration < 2147483648, 422, 'INVALID_DURATION')
     await ffmpeg(
       file,
-      '-map',
-      '0:v:0',
-      '-map',
-      '0:a:0?',
-      '-map_metadata',
-      '-1',
-      '-map_chapters',
-      '-1',
-      '-vf',
-      'pad=ceil(iw/2)*2:ceil(ih/2)*2',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'veryfast',
-      '-crf',
-      '19',
-      '-c:a',
-      'aac',
-      '-movflags',
-      '+faststart',
-      join(cwd, 'playback.mp4'),
+      [
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0?',
+        '-map_metadata',
+        '-1',
+        '-map_chapters',
+        '-1',
+        '-vf',
+        'pad=ceil(iw/2)*2:ceil(ih/2)*2',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '19',
+        '-c:a',
+        'aac',
+        '-movflags',
+        '+faststart',
+        join(cwd, 'playback.mp4'),
+      ],
+      { signal },
     )
     await ffmpeg(
       file,
-      '-ss',
-      duration > 2000 ? '1' : '0',
-      '-frames:v',
-      '1',
-      '-vf',
-      'scale=min(iw\\,1280):-2',
-      join(cwd, 'poster.jpg'),
+      ['-frames:v', '1', '-vf', 'scale=min(iw\\,1280):-2', join(cwd, 'poster.jpg')],
+      { before: ['-ss', duration > 2000 ? '1' : '0'], signal },
     )
     poster = await save('poster', 'poster.jpg', 'image/jpeg')
     playback = await save('view', 'playback.mp4', 'video/mp4')
-  } else {
-    check(generic || !/^(image|video)\//.test(v.mime_type), 422, 'UNSUPPORTED_MEDIA')
-    renditions.view = { key: v.storage_key, bytes: Number(v.size_bytes), mime: 'application/octet-stream' }
   }
   return { type, thumb, poster, playback, width, height, duration, renditions }
 }
-async function cleanup(c: Client) {
+async function cleanup(c: Client, signal?: AbortSignal) {
   const rows = (
     await c.query(
       "select * from uploads where cleaned_at is null and (status='completed' or (expires_at<=now() and status='initiated')) order by created_at limit 100 for update skip locked",
     )
   ).rows
   for (const u of rows) {
+    if (signal?.aborted) break
     await store.purge(u)
     await c.query(
       "update uploads set cleaned_at=now(),status=case when status='completed' then status else 'expired' end where id=$1",
       [u.id],
     )
   }
-  await c.query('delete from sessions where expires_at<=now()')
+  if (!signal?.aborted) await c.query('delete from sessions where expires_at<=now()')
   return rows.length
 }
 // Hold one transaction per worker. Worker death automatically releases the claim.
-async function run() {
+async function run(signal?: AbortSignal) {
+  if (signal?.aborted) return false
   return tx(async (c) => {
     const job = (
       await c.query(
@@ -170,7 +199,7 @@ async function run() {
     ).rows[0]
     if (!job) return false
     if (job.kind === 'cleanup_uploads') {
-      const n = await cleanup(c)
+      const n = await cleanup(c, signal)
       await c.query("update jobs set run_after=now()+$2*interval '1 second' where id=$1", [
         job.id,
         n === 100 ? 1 : 900,
@@ -178,15 +207,19 @@ async function run() {
       return true
     }
     const v = (await c.query('select * from media_versions where id=$1', [job.payload.mediaId])).rows[0]
-    const temp = await mkdtemp(join(store.stage, 'job-'))
+    let temp: string | undefined
+    const getTemp = async () => (temp ??= await mkdtemp(join(store.stage, 'job-')))
     let state = 'ready',
       result
     try {
-      result = await processFile(v, temp)
+      result = await processFile(v, getTemp, signal)
     } catch (err) {
+      if (signal?.aborted) throw err
       const invalid =
         err instanceof Error &&
-        /Input file|corrupt|PNG load|pngload|invalid data|premature end|pixel limit/i.test(err.message)
+        /Input file|corrupt|PNG load|pngload|invalid data|premature end|pixel limit|timeout:\s*\d+%|VipsImage: killed/i.test(
+          err.message,
+        )
       const attempts = job.attempts + 1,
         reason = err instanceof Issue ? err.code : 'MEDIA_PROCESSING_FAILED'
       const retry = attempts < job.max_attempts && !(err instanceof Issue) && !invalid
@@ -201,7 +234,7 @@ async function run() {
         reason,
       ])
     } finally {
-      await rm(temp, { recursive: true, force: true })
+      if (temp) await rm(temp, { recursive: true, force: true })
     }
     if (result) {
       const r = result
@@ -221,21 +254,34 @@ async function run() {
   })
 }
 export function startWorker() {
-  let stopped = false,
-    timer: NodeJS.Timeout
+  const controller = new AbortController()
+  const { signal } = controller
+  let timer: NodeJS.Timeout | undefined
+  let active: Promise<void> | undefined
   async function step() {
+    if (signal.aborted) return
     let delay = 350
     try {
-      if (await run()) delay = 0
+      if (await run(signal)) delay = 0
     } catch (err: any) {
+      if (signal.aborted) return
       console.error('Worker retry', err.code || err.name)
       delay = 3000
     }
-    if (!stopped) timer = setTimeout(step, delay)
+    if (!signal.aborted) {
+      timer = setTimeout(() => {
+        timer = undefined
+        active = step()
+      }, delay)
+    }
   }
-  void step()
-  return () => {
-    stopped = true
-    clearTimeout(timer)
+  active = step()
+  return async () => {
+    controller.abort()
+    if (timer) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    await active
   }
 }
