@@ -263,6 +263,7 @@ enum Raster {
     return result
   }
   static func encode(_ img: CGImage, jpeg: CGFloat? = nil) throws -> Data {
+    if jpeg == nil, let fast = FastPNG.encode(img) { return fast }
     let data = NSMutableData()
     guard
       let dest = CGImageDestinationCreateWithData(
