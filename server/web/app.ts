@@ -129,8 +129,99 @@ function login() {
     location.assign(destination)
   })
 }
-async function settings() {
-  const { tokens } = await api('/auth/tokens')
+type Settled<T> = { ok: boolean; value?: T; error?: any }
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then(
+    (value) => ({ ok: true, value }),
+    (error) => ({ ok: false, error }),
+  )
+}
+function unwrap<T>(res: Settled<T>): T {
+  if (!res.ok) throw res.error
+  return res.value!
+}
+function librarySearch(query: string, type: string, cursor?: string) {
+  const search = new URLSearchParams({ q: query })
+  if (type) search.set('type', type)
+  if (cursor) search.set('cursor', cursor)
+  return search
+}
+const UPLOAD_CONCURRENCY = 4
+const UPLOAD_MAX_RETRIES = 3
+function sleepAbortable(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+function putPart(
+  url: string,
+  body: Blob,
+  sameOrigin: boolean,
+  signal: AbortSignal,
+  onProgress: (loaded: number) => void,
+): Promise<{ status: number; etag: string | null }> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    const xhr = new XMLHttpRequest()
+    const onAbort = () => {
+      xhr.abort()
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    const cleanup = () => signal.removeEventListener('abort', onAbort)
+    signal.addEventListener('abort', onAbort, { once: true })
+    xhr.open('PUT', url)
+    if (sameOrigin && state?.csrf) xhr.setRequestHeader('X-CSRF-Token', state.csrf)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.min(e.loaded, body.size))
+    }
+    xhr.onload = () => {
+      cleanup()
+      resolve({ status: xhr.status, etag: xhr.getResponseHeader('etag') })
+    }
+    xhr.onerror = () => {
+      cleanup()
+      reject(Object.assign(new Error('Upload interrupted. Try again.'), { transient: true }))
+    }
+    xhr.onabort = () => {
+      cleanup()
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    xhr.send(body)
+  })
+}
+async function uploadPartWithRetry(
+  p: { part_number: number; url: string },
+  chunk: Blob,
+  signal: AbortSignal,
+  onProgress: (loaded: number) => void,
+) {
+  const sameOrigin = new URL(p.url).origin === location.origin
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      const res = await putPart(p.url, chunk, sameOrigin, signal, onProgress)
+      if (res.status >= 200 && res.status < 300) return res.etag
+      const transient = res.status >= 500 || res.status === 408 || res.status === 429
+      if (!transient || attempt >= UPLOAD_MAX_RETRIES) throw Error('Upload interrupted. Try again.')
+    } catch (err: any) {
+      if (signal.aborted || err?.name === 'AbortError') throw err
+      if (!err?.transient || attempt >= UPLOAD_MAX_RETRIES) throw err
+    }
+    onProgress(0)
+    await sleepAbortable(Math.min(200 * 2 ** attempt, 2000), signal)
+  }
+}
+async function settings(prefetched?: Promise<Settled<any>>) {
+  const { tokens } = prefetched ? unwrap(await prefetched) : await api('/auth/tokens')
   main.innerHTML = `<section class="page stack"><div class="title"><div><h1>Settings</h1><div class="meta"><span>${esc(state.user.display_name)}</span><span>${esc(state.user.email)}</span></div></div><button id="signout">Sign out</button></div>
  <div class="settings-grid${state.user.is_admin ? '' : ' single'}">
  <section class="box stack"><h2>Connect your Mac</h2>
@@ -269,29 +360,85 @@ async function upload(item?: { id: string }) {
             headers,
             task.signal,
           )
-          const path = '/uploads/' + batch.upload_id,
-            parts = []
-          while (batch.next_parts.length) {
-            for (const p of batch.next_parts) {
-              button.textContent = 'Uploading ' + p.part_number + ' / ' + batch.total_parts
-              const offset = (p.part_number - 1) * batch.part_size
-              const res = await fetch(p.url, {
-                method: 'PUT',
-                body: file.slice(offset, offset + batch.part_size),
-                signal: task.signal,
-                headers: new URL(p.url).origin === location.origin ? { 'X-CSRF-Token': state.csrf } : {},
-              })
-              if (!res.ok) throw Error('Upload interrupted. Try again.')
-              const etag = res.headers.get('etag')
-              if (etag) parts.push({ part_number: p.part_number, etag })
+          const path = '/uploads/' + batch.upload_id
+          const partEtags = new Map<number, string>()
+          const doneParts = new Set<number>(batch.completed_parts || [])
+          for (const done of batch.completed_part_etags || []) {
+            if (done.etag) partEtags.set(done.part_number, done.etag)
+          }
+          let completedBytes = 0
+          for (const n of doneParts) {
+            const offset = (n - 1) * batch.part_size
+            completedBytes += Math.min(batch.part_size, file.size - offset)
+          }
+          const inFlightBytes = new Map<number, number>()
+          let maxPct = 0,
+            lastLabel = ''
+          const updateProgress = () => {
+            let active = 0
+            for (const loaded of inFlightBytes.values()) active += loaded
+            const pct = Math.min(99, Math.floor(((completedBytes + active) / file.size) * 100))
+            if (pct > maxPct) maxPct = pct
+            const label = 'Uploading ' + maxPct + '%'
+            if (label !== lastLabel) {
+              lastLabel = label
+              button.textContent = label
             }
-            batch = await api(path)
+          }
+          updateProgress()
+          while (batch.next_parts.length) {
+            const batchAbort = new AbortController()
+            const onTaskAbort = () => batchAbort.abort(task.signal.reason)
+            if (task.signal.aborted) batchAbort.abort(task.signal.reason)
+            else task.signal.addEventListener('abort', onTaskAbort, { once: true })
+            let cursorIdx = 0
+            let firstError: any
+            const worker = async () => {
+              while (cursorIdx < batch.next_parts.length && !batchAbort.signal.aborted) {
+                const p = batch.next_parts[cursorIdx++]
+                const offset = (p.part_number - 1) * batch.part_size
+                const chunk = file.slice(offset, offset + batch.part_size)
+                try {
+                  const etag = await uploadPartWithRetry(p, chunk, batchAbort.signal, (loaded) => {
+                    inFlightBytes.set(p.part_number, loaded)
+                    updateProgress()
+                  })
+                  inFlightBytes.delete(p.part_number)
+                  completedBytes += chunk.size
+                  doneParts.add(p.part_number)
+                  updateProgress()
+                  if (etag) partEtags.set(p.part_number, etag)
+                } catch (err) {
+                  inFlightBytes.delete(p.part_number)
+                  if (!firstError) firstError = err
+                  batchAbort.abort(err)
+                  return
+                }
+              }
+            }
+            try {
+              const workers = Math.min(UPLOAD_CONCURRENCY, batch.next_parts.length)
+              await Promise.all(Array.from({ length: workers }, worker))
+            } finally {
+              task.signal.removeEventListener('abort', onTaskAbort)
+            }
+            if (firstError) throw firstError
+            task.signal.throwIfAborted()
+            if (doneParts.size >= batch.total_parts) break
+            batch = await api(path, undefined, 'GET', {}, task.signal)
           }
           task.signal.throwIfAborted()
+          const parts = Array.from(partEtags.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([part_number, etag]) => ({ part_number, etag }))
+          button.textContent = 'Finalizing…'
           result = await api(path + '/complete', { parts, sha256: hash }, 'POST', headers, task.signal)
         }
         if (item) location.replace(result.item.share_url + '?version=' + result.item.version_no)
         else location.assign(result.item.share_url)
+      } catch (err) {
+        if (task.signal.aborted) return
+        throw err
       } finally {
         button.textContent = 'Upload'
       }
@@ -299,7 +446,7 @@ async function upload(item?: { id: string }) {
     dialog,
   )
 }
-async function library() {
+async function library(prefetched?: Promise<Settled<any>>) {
   const query = params.get('q') || '',
     type = params.get('type') || ''
   main.innerHTML = `<div class="title"><h1>Captures</h1><button class="primary" id="uploadBtn">${plusIcon}Upload capture</button></div>
@@ -310,11 +457,17 @@ async function library() {
   typeFilter.onchange = () => $('form.search').requestSubmit()
   action('#uploadBtn', () => upload())
   let cursor
+  let initial = prefetched
   async function more() {
-    const search = new URLSearchParams({ q: query })
-    if (type) search.set('type', type)
-    if (cursor) search.set('cursor', cursor)
-    const { items, next_cursor } = await api('/items?' + search)
+    let page
+    if (initial) {
+      const pending = initial
+      initial = undefined
+      page = unwrap(await pending)
+    } else {
+      page = await api('/items?' + librarySearch(query, type, cursor))
+    }
+    const { items, next_cursor } = page
     if (!items.length && !cursor) {
       if (!type && !query) $('form.search').hidden = true
       $('#results').hidden = true
@@ -325,13 +478,19 @@ async function library() {
       )
       return
     }
-    const previousTile = $('#results').lastElementChild
-    for (const item of items) {
-      $('#results').insertAdjacentHTML(
+    const results = $('#results')
+    const previousTile = results.lastElementChild
+    if (items.length) {
+      results.insertAdjacentHTML(
         'beforeend',
-        `<a class="tile" href="/${item.short_code}"><div class="preview">
+        items
+          .map(
+            (item) =>
+              `<a class="tile" href="/${item.short_code}"><div class="preview">
     ${item.thumbnail ? '<img loading="lazy" src="' + esc(item.thumbnail) + '" alt="">' : '<strong>' + esc(item.status === 'ready' ? typeLabel(item.type) : item.status) + '</strong>'}</div>
     <div class="caption"><h2>${titleOf(item)}</h2><div class="row"><div class="meta"><small>${date(item.created_at)}</small><small>v${item.current_version}</small></div>${visibilityBadge(item.visibility)}</div></div></a>`,
+          )
+          .join(''),
       )
     }
     if (document.activeElement === $('#more')) previousTile?.nextElementSibling?.focus()
@@ -534,10 +693,10 @@ async function manage(i) {
     }
   })
 }
-async function viewer() {
+async function viewer(prefetched?: Promise<Settled<any>>) {
   let i
   try {
-    i = await api('/share/' + code)
+    i = prefetched ? unwrap(await prefetched) : await api('/share/' + code)
   } catch (err) {
     if (err.code === 'SIGN_IN_REQUIRED') {
       location.replace('/login?return=' + code)
@@ -681,9 +840,11 @@ async function viewer() {
     }
   }
   const video = $('video')
-  if (i.owner) await manage(i)
+  const tasks: Promise<unknown>[] = []
+  if (i.owner) tasks.push(manage(i))
+  if (ready) tasks.push(comments(i, video))
+  if (tasks.length) await Promise.all(tasks)
   if (ready) {
-    await comments(i, video)
     if (!old) tracking(video)
     async function refreshLinks() {
       const current = displayed
@@ -706,15 +867,38 @@ async function viewer() {
   } else if (i.status === 'processing') setTimeout(() => viewer().catch(failed), 1600)
 }
 async function boot() {
-  state = await api('/auth/status')
+  const isShare = /^[a-zA-Z0-9]{10}$/.test(code)
+  const isLibrary = code === ''
+  const isSettings = code === 'settings'
+  const prefetchAbort = new AbortController()
+  const statusReq = api('/auth/status')
+  const prefetchedShare = isShare ? settle(api('/share/' + code)) : undefined
+  const prefetchedLibrary = isLibrary
+    ? settle(
+        api(
+          '/items?' + librarySearch(params.get('q') || '', params.get('type') || ''),
+          undefined,
+          'GET',
+          {},
+          prefetchAbort.signal,
+        ),
+      )
+    : undefined
+  const prefetchedTokens = isSettings
+    ? settle(api('/auth/tokens', undefined, 'GET', {}, prefetchAbort.signal))
+    : undefined
+  state = await statusReq
   $('#nav').innerHTML = state.user
     ? '<a href="/">Library</a><a href="/settings">Settings</a>'
     : state.setup_required
       ? ''
       : '<a href="/login">Sign in</a>'
-  if (/^[a-zA-Z0-9]{10}$/.test(code)) return viewer()
-  if (!state.user || state.setup_required || code === 'register') return login()
-  if (code === 'settings') return settings()
-  return library()
+  if (isShare) return viewer(prefetchedShare)
+  if (!state.user || state.setup_required || code === 'register') {
+    prefetchAbort.abort()
+    return login()
+  }
+  if (isSettings) return settings(prefetchedTokens)
+  return library(prefetchedLibrary)
 }
 boot().catch(failed)

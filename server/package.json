@@ -13,7 +13,7 @@
     "integrated": "npm run build && node test/integrated.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "demo": "npm run build && node test/demo.mjs",
-    "browser": "npm run build && node test/browser.mjs && node test/accessibility.mjs && node test/viewer-recovery.mjs",
+    "browser": "npm run build && node test/browser.mjs && node test/accessibility.mjs && node test/viewer-recovery.mjs && node test/web-perf-resilience.mjs",
     "accessibility": "npm run build && node test/accessibility.mjs"
   },
   "dependencies": {

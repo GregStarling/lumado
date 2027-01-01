@@ -297,6 +297,8 @@ details {
 .tile {
   overflow: hidden;
   color: var(--ink);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
 }
 .tile:hover {
   border-color: var(--accent);
@@ -459,6 +461,9 @@ details[open] summary {
 .note {
   display: grid;
   gap: 6px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+  overflow-clip-margin: 8px;
 }
 .note .actions {
   gap: 3px;
