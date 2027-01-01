@@ -198,8 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       }
       s.onQueue = { [weak self] in self?.sharing.showQueue() }
       s.dismissPreview = { [weak self] in
-        self?.flyout?.orderOut(nil)
-        self?.flyout = nil
+        self?.dismissFlyout()
       }
       s.onPreview = { [weak self] item in self?.preview(item) }
       s.onImport = { [weak self] in self?.choose() }
@@ -367,10 +366,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     switch action {
     case .screenshot, .timedScreenshot:
-      flyout?.orderOut(nil)
+      dismissFlyout()
       capturer.take(.area(nil, nil), mode: .screenshot, delayed: action == .timedScreenshot)
     case .scroll:
-      flyout?.orderOut(nil)
+      dismissFlyout()
       capturer.take(.area(nil, nil), mode: .scroll)
     case .window: shoot(.window)
     case .display: shoot(.full)
@@ -414,19 +413,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   func open() {
     capturer.countdown.cancel()
     hideLauncher()
-    flyout?.orderOut(nil)
+    dismissFlyout()
     NSApp.activate(ignoringOtherApps: true)
     if window.isMiniaturized { window.deminiaturize(nil) }
     window.makeKeyAndOrderFront(nil)
   }
   func shoot(_ target: Screenshot.Target) {
     hideLauncher()
-    flyout?.orderOut(nil)
+    dismissFlyout()
     capturer.take(target)
   }
   @objc func record() {
     capturer.countdown.cancel()
-    flyout?.orderOut(nil)
+    dismissFlyout()
     if recorder.phase != .setup { hideLauncher() }
     recorder.show()
   }
@@ -476,20 +475,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     if !access.state.screen { access.openPane() }
   }
   func windowWillClose(_ notification: Notification) {
-    if let closed = notification.object as? NSWindow, let prefs, closed === prefs {
+    guard let closed = notification.object as? NSWindow else { return }
+    if let prefs, closed === prefs {
+      self.prefs = nil
+      closed.delegate = nil
+      closed.contentViewController = nil
       if settingsReturnTarget == .library, window?.isVisible == true {
         window.makeKeyAndOrderFront(nil)
       } else if launcher?.isVisible == true {
         launcher?.makeKeyAndOrderFront(nil)
       }
     }
-    if let updateWindow, (notification.object as? NSWindow) === updateWindow {
+    if let updateWindow, closed === updateWindow {
       self.updateWindow = nil
+      closed.delegate = nil
+      closed.contentViewController = nil
     }
-    if let guide, (notification.object as? NSWindow) === guide {
+    if let guide, closed === guide {
       accessTimer?.invalidate()
       accessTimer = nil
       self.guide = nil
+      closed.delegate = nil
+      closed.contentViewController = nil
+    }
+    if let panel = closed as? NSPanel, let index = pins.firstIndex(where: { $0 === panel }) {
+      pins.remove(at: index)
+      panel.delegate = nil
+      (panel.contentView as? NSImageView)?.image = nil
+      panel.contentView = nil
     }
   }
   // An update download can finish while a capture is still in memory.
@@ -562,24 +575,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     policy: MediaRetention? = nil,
     now: Date = Date(),
     defaults: UserDefaults = .standard,
-    cleanTempExports: Bool = true
+    cleanTempExports: Bool = true,
+    tempExportsDirectory: URL = FileManager.default.temporaryDirectory
   ) -> Int {
+    if cleanTempExports {
+      Task.detached(priority: .utility) {
+        _ = MediaRetention.cleanTemporaryExports(in: tempExportsDirectory, now: now)
+      }
+    }
     guard let studio else { return 0 }
     let activePolicy = policy ?? MediaRetention.current(defaults: defaults)
     guard activePolicy != .never else { return 0 }
-    let removed = studio.pruneExpiredCaptures(
+    return studio.pruneExpiredCaptures(
       for: activePolicy,
       now: now,
       protectedIDs: pendingShareCaptureIDs(),
       protectSelected: window?.isVisible == true)
-    if cleanTempExports {
-      _ = MediaRetention.cleanTemporaryExports(now: now)
-    }
-    return removed
+  }
+
+  private func dismissSettings() {
+    guard let p = prefs else { return }
+    prefs = nil
+    p.delegate = nil
+    p.orderOut(nil)
+    p.contentViewController = nil
   }
 
   func returnFromSettings() {
-    prefs?.orderOut(nil)
+    dismissSettings()
     switch settingsReturnTarget {
     case .library: open()
     case .launcher: showLauncher()
@@ -587,7 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
 
   func openLibraryFromSettings() {
-    prefs?.orderOut(nil)
+    dismissSettings()
     open()
   }
 
@@ -788,6 +811,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   @objc func paste(_ sender: Any?) { studio.paste() }
   @objc func copy(_ sender: Any?) { studio.copyCurrent() }
+  func dismissFlyout(_ target: NSPanel? = nil) {
+    guard let panel = target ?? flyout else { return }
+    if target == nil || flyout === panel {
+      flyout = nil
+    }
+    panel.orderOut(nil)
+    panel.contentView = nil
+  }
+
   func preview(_ item: Capture) {
     let mode = UserDefaults.standard.string(forKey: "afterCapture")
     var copiedAutomatically = false
@@ -800,7 +832,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       return
     default: break
     }
-    flyout?.orderOut(nil)
+    dismissFlyout()
     guard let image = studio.preview,
       let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
         ?? NSScreen.main
@@ -822,18 +854,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     p.contentView = NSHostingView(
       rootView: QuickLookCard(
         s: studio, item: item, image: image, copied: copiedAutomatically,
-        close: { [weak p] in p?.orderOut(nil) }))
+        close: { [weak self, weak p] in self?.dismissFlyout(p) }))
     p.orderFrontRegardless()
     flyout = p
     let dwell = copiedAutomatically ? 4 : 8
-    Task { [weak p] in
+    Task { [weak self, weak p] in
       try? await Task.sleep(for: .seconds(dwell))
       while let p, p.isVisible,
         p.frame.contains(NSEvent.mouseLocation) || NSEvent.pressedMouseButtons != 0
       {
         try? await Task.sleep(for: .milliseconds(500))
       }
-      p?.orderOut(nil)
+      self?.dismissFlyout(p)
     }
   }
   func pin(_ image: CGImage) {
@@ -847,6 +879,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     p.hidesOnDeactivate = false
     p.title = "Lumado Pinned"
     p.isReleasedWhenClosed = false
+    p.delegate = self
     p.contentAspectRatio = size
     let view = NSImageView()
     view.image = NSImage(cgImage: image, size: size)
@@ -854,6 +887,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     p.contentView = view
     p.center()
     p.orderFrontRegardless()
+    for closed in pins where !closed.isVisible {
+      closed.delegate = nil
+      (closed.contentView as? NSImageView)?.image = nil
+      closed.contentView = nil
+    }
     pins.removeAll { !$0.isVisible }
     pins.append(p)
   }

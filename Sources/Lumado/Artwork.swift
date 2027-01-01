@@ -106,6 +106,80 @@ struct Mark: Codable, Equatable {
       $0.union(CGRect(origin: $1, size: .zero))
     }
   }
+  private static func extractSubimage(from ctx: CGContext, region: CGRect) -> CGImage? {
+    ctx.flush()
+    guard let srcBase = ctx.data else { return nil }
+    let x0 = Int(region.minX)
+    let w = Int(region.width)
+    let h = Int(region.height)
+    let yTop = ctx.height - Int(region.maxY)
+    guard w > 0, h > 0, x0 >= 0, yTop >= 0, x0 + w <= ctx.width, yTop + h <= ctx.height else {
+      return nil
+    }
+    let srcBytesPerRow = ctx.bytesPerRow
+    let bpp = ctx.bitsPerPixel / 8
+    guard bpp > 0 else { return nil }
+    let dstBytesPerRow = w * bpp
+    var data = Data(count: dstBytesPerRow * h)
+    data.withUnsafeMutableBytes { dstBuf in
+      guard let dstBase = dstBuf.baseAddress else { return }
+      for row in 0..<h {
+        let srcRow = srcBase.advanced(by: (yTop + row) * srcBytesPerRow + x0 * bpp)
+        let dstRow = dstBase.advanced(by: row * dstBytesPerRow)
+        memcpy(dstRow, srcRow, dstBytesPerRow)
+      }
+    }
+    guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+    return CGImage(
+      width: w, height: h,
+      bitsPerComponent: ctx.bitsPerComponent,
+      bitsPerPixel: ctx.bitsPerPixel,
+      bytesPerRow: dstBytesPerRow,
+      space: ctx.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: ctx.bitmapInfo,
+      provider: provider,
+      decode: nil,
+      shouldInterpolate: false,
+      intent: .defaultIntent)
+  }
+
+  func drawObscure(in frame: CGRect, factor: CGFloat = 1, context ctx: CGContext) {
+    guard kind == .blur || kind == .pixelate,
+      let first = points.first, let last = points.last
+    else { return }
+    let a = frame.point(first)
+    let b = frame.point(last)
+    let rect = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y).standardized
+    let region = rect.integral.intersection(frame)
+    guard !region.isEmpty else { return }
+    let w = width * factor
+    guard let patch = Self.extractSubimage(from: ctx, region: region) else {
+      ctx.saveGState()
+      ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+      ctx.fill(region)
+      ctx.restoreGState()
+      return
+    }
+    let base = CIImage(cgImage: patch)
+      .transformed(by: CGAffineTransform(translationX: region.minX, y: region.minY))
+      .clampedToExtent()
+    let effect =
+      kind == .blur
+      ? base.applyingGaussianBlur(sigma: max(12, w * 4))
+      : base.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: max(12, w * 5)])
+    if let filtered = Artwork.ci.createCGImage(effect, from: region) {
+      ctx.saveGState()
+      ctx.setBlendMode(.copy)
+      ctx.draw(filtered, in: region)
+      ctx.restoreGState()
+    } else {
+      ctx.saveGState()
+      ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+      ctx.fill(region)
+      ctx.restoreGState()
+    }
+  }
+
   func draw(_ frame: CGRect, factor: CGFloat = 1, source: CGImage? = nil) {
     guard let first = points.first, let last = points.last else { return }
     let a = frame.point(first)
@@ -224,7 +298,13 @@ struct Artwork: Codable, Equatable {
       NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
       defer { NSGraphicsContext.restoreGraphicsState() }
       for m in marks where m.kind != .spotlight {
-        m.draw(frame, source: m.kind.hides ? ctx.makeImage() : nil)
+        if m.kind == .blur || m.kind == .pixelate {
+          autoreleasepool {
+            m.drawObscure(in: frame, context: ctx)
+          }
+        } else {
+          m.draw(frame)
+        }
       }
       let visible =
         ignoringCrop
@@ -251,15 +331,32 @@ enum Raster {
       let props = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
       let width = props[kCGImagePropertyPixelWidth] as? Int,
       let height = props[kCGImagePropertyPixelHeight] as? Int,
-      width > 0, height > 0, width <= 100_000_000 / height,
-      let result = CGImageSourceCreateThumbnailAtIndex(
+      width > 0, height > 0, width <= 100_000_000 / height
+    else { throw Problem("Choose a readable image up to 100 megapixels.") }
+    let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+    let tiffOrientation =
+      ((props[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[
+        kCGImagePropertyTIFFOrientation] as? NSNumber)?.intValue ?? 1
+    let image: CGImage?
+    if maxDimension == nil && orientation == 1 && tiffOrientation == 1 {
+      image = CGImageSourceCreateImageAtIndex(
+        file, 0,
+        [
+          kCGImageSourceShouldCache: true,
+          kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary)
+    } else {
+      image = CGImageSourceCreateThumbnailAtIndex(
         file, 0,
         [
           kCGImageSourceCreateThumbnailWithTransform: true,
           kCGImageSourceCreateThumbnailFromImageAlways: true,
           kCGImageSourceThumbnailMaxPixelSize: maxDimension ?? max(width, height),
         ] as CFDictionary)
-    else { throw Problem("Choose a readable image up to 100 megapixels.") }
+    }
+    guard let result = image else {
+      throw Problem("Choose a readable image up to 100 megapixels.")
+    }
     return result
   }
   static func encode(_ img: CGImage, jpeg: CGFloat? = nil) throws -> Data {

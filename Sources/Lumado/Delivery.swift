@@ -79,10 +79,10 @@ struct Delivery: Identifiable {
   let file: URL?
   var name: String { earlier == nil ? "Lumado-v\(item.version)" : "Before-and-After" }
   var label: String { image == nil ? "file" : "image" }
-  func copy(to board: NSPasteboard) throws {
+  func copy(to board: NSPasteboard, cachedPNG: Data? = nil) throws {
     let success: Bool
     if let image {
-      let bytes = try Raster.encode(image)
+      let bytes = try cachedPNG ?? Raster.encode(image)
       board.clearContents()
       success = board.setData(bytes, forType: .png)
     } else if let file, FileManager.default.isReadableFile(atPath: file.path) {
@@ -93,16 +93,42 @@ struct Delivery: Identifiable {
     }
     if !success { throw Problem("Couldn’t copy the \(label).") }
   }
-  func save() throws {
+  static func copyFileAtomically(from source: URL, to destination: URL) throws {
+    let fm = FileManager.default
+    if source.standardizedFileURL.resolvingSymlinksInPath()
+      == destination.standardizedFileURL.resolvingSymlinksInPath()
+    {
+      return
+    }
+    let directory = destination.deletingLastPathComponent()
+    let staging = directory.appendingPathComponent(
+      ".\(destination.lastPathComponent).lumado-\(UUID().uuidString)")
+    try fm.copyItem(at: source, to: staging)
+    var committed = false
+    defer {
+      if !committed { try? fm.removeItem(at: staging) }
+    }
+    if fm.fileExists(atPath: destination.path) {
+      _ = try fm.replaceItemAt(destination, withItemAt: staging)
+    } else {
+      try fm.moveItem(at: staging, to: destination)
+    }
+    committed = true
+  }
+  func save(to url: URL, cachedPNG: Data? = nil) throws {
+    if let image {
+      let bytes = try cachedPNG ?? Raster.encode(image)
+      try bytes.write(to: url, options: .atomic)
+    } else if let file {
+      try Self.copyFileAtomically(from: file, to: url)
+    }
+  }
+  func save(cachedPNG: Data? = nil) throws {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = name + "." + item.suffix
     panel.allowedContentTypes = [UTType(filenameExtension: item.suffix) ?? .data]
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    if let image {
-      try Raster.encode(image).write(to: url, options: .atomic)
-    } else if let file {
-      try Data(contentsOf: file, options: .mappedIfSafe).write(to: url, options: .atomic)
-    }
+    try save(to: url, cachedPNG: cachedPNG)
   }
 }
 
@@ -232,13 +258,13 @@ struct DeliveryView: View {
         }
         Button(export.earlier == nil ? "Copy \(export.label)" : "Copy both", systemImage: "doc.on.doc") {
           do {
-            try export.copy(to: .general)
+            try export.copy(to: .general, cachedPNG: png?.data)
             s.notify("Copied to clipboard")
             s.outgoing = nil
           } catch { issue = error.localizedDescription }
         }
         Button(export.earlier == nil ? "Save file…" : "Save both…", systemImage: "square.and.arrow.down") {
-          do { try export.save() } catch { issue = error.localizedDescription }
+          do { try export.save(cachedPNG: png?.data) } catch { issue = error.localizedDescription }
         }
         Spacer()
         Button(export.destination.destination != .local ? "Create link…" : "Set up links…", systemImage: "link") {
@@ -253,10 +279,16 @@ struct DeliveryView: View {
       Text(export.linkSummary)
         .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
     }.padding(22).frame(width: 620)
-      .task {
+      .task(id: export.id) {
         if let image = export.image {
-          do { png = SharedPNG(data: try Raster.encode(image)) } catch {
-            issue = error.localizedDescription
+          do {
+            let encoded = try await Task.detached(priority: .userInitiated) {
+              try Raster.encode(image)
+            }.value
+            guard !Task.isCancelled else { return }
+            png = SharedPNG(data: encoded)
+          } catch {
+            if !Task.isCancelled { issue = error.localizedDescription }
           }
         }
       }

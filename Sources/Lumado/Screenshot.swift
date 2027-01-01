@@ -298,19 +298,28 @@ struct WindowCandidate: Equatable {
     _ frames: [(NSScreen, SCDisplay, CGImage)], mode: SelectionMode = .region,
     scrollWindows: Set<Int> = [], pickableWindows: [SCWindow] = []
   ) {
+    let entries = frames.map { screen, display, image in
+      (screen, image, mode == .scroll ? [] : Self.candidates(for: display, from: pickableWindows))
+    }
+    showPanels(entries, mode: mode, scrollWindows: scrollWindows, pickableWindows: pickableWindows)
+  }
+
+  func showPanels(
+    _ frames: [(NSScreen, CGImage, [WindowCandidate])], mode: SelectionMode = .region,
+    scrollWindows: Set<Int> = [], pickableWindows: [SCWindow] = []
+  ) {
     dismiss()
     NSApp.activate(ignoringOtherApps: true)
     let byID = Dictionary(uniqueKeysWithValues: pickableWindows.map { ($0.windowID, $0) })
     let mouse = NSEvent.mouseLocation
     var pickers = [RegionPicker]()
-    for (screen, display, image) in frames {
+    for (screen, image, candidates) in frames {
       let panel = RegionWindow(
         contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
       panel.level = .screenSaver
       panel.isReleasedWhenClosed = false
       panel.acceptsMouseMovedEvents = true
       panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-      let candidates = mode == .scroll ? [] : Self.candidates(for: display, from: pickableWindows)
       let selector = RegionPicker(
         frame: NSRect(origin: .zero, size: screen.frame.size), image: image,
         windowCandidates: candidates, windowMode: mode == .window)
@@ -345,22 +354,88 @@ struct WindowCandidate: Equatable {
       pickers.append(selector)
     }
     for picker in pickers {
-      picker.onToggleWindowMode = { enabled in
-        for other in pickers where other !== picker {
-          other.setWindowMode(enabled, broadcast: false)
+      picker.onToggleWindowMode = { [weak self, weak picker] enabled in
+        guard let self, let picker else { return }
+        for panel in self.overlays {
+          if let other = panel.contentView as? RegionPicker, other !== picker {
+            other.setWindowMode(enabled, broadcast: false)
+          }
         }
       }
     }
   }
   func dismiss() {
-    overlays.forEach { $0.orderOut(nil) }
+    for panel in overlays {
+      if let picker = panel.contentView as? RegionPicker {
+        picker.finish = nil
+        picker.finishWindow = nil
+        picker.onToggleWindowMode = nil
+        picker.releaseBackdrop()
+      }
+      panel.orderOut(nil)
+      panel.contentView = nil
+    }
     overlays = []
   }
 }
 final class RegionWindow: NSWindow { override var canBecomeKey: Bool { true } }
 final class RegionPicker: NSView {
+  private final class BackdropView: NSView {
+    private let dimLayer = CALayer()
+    init(frame: CGRect, image: CGImage) {
+      super.init(frame: frame)
+      wantsLayer = true
+      autoresizingMask = [.width, .height]
+      if let layer {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = image
+        layer.contentsGravity = .resize
+        dimLayer.backgroundColor = CGColor(gray: 0, alpha: 0.27)
+        dimLayer.frame = bounds
+        dimLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        layer.addSublayer(dimLayer)
+        CATransaction.commit()
+      }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var wantsUpdateLayer: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func layout() {
+      super.layout()
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      dimLayer.frame = bounds
+      CATransaction.commit()
+    }
+    func clearContents() {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      layer?.contents = nil
+      CATransaction.commit()
+    }
+  }
+
+  private final class OverlayView: NSView {
+    weak var owner: RegionPicker?
+    init(frame: CGRect, owner: RegionPicker) {
+      self.owner = owner
+      super.init(frame: frame)
+      wantsLayer = true
+      autoresizingMask = [.width, .height]
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isOpaque: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+      owner?.drawOverlay(in: dirtyRect)
+    }
+  }
+
   let image: CGImage
   let windowCandidates: [WindowCandidate]
+  private var backdropView: BackdropView?
+  private var overlayView: OverlayView?
   private var keyboardSelection = false
   var scrollMode = false
   private(set) var windowMode = false
@@ -388,6 +463,13 @@ final class RegionPicker: NSView {
     self.windowCandidates = windowCandidates
     self.windowMode = windowMode && !windowCandidates.isEmpty
     super.init(frame: frame)
+    wantsLayer = true
+    let backdrop = BackdropView(frame: bounds, image: image)
+    let overlay = OverlayView(frame: bounds, owner: self)
+    backdropView = backdrop
+    overlayView = overlay
+    addSubview(backdrop)
+    addSubview(overlay)
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityLabel("Screenshot area")
@@ -397,6 +479,15 @@ final class RegionPicker: NSView {
         : Keyboard.selectionHelp))
   }
   required init?(coder: NSCoder) { fatalError() }
+  override var wantsUpdateLayer: Bool { true }
+  override var needsDisplay: Bool {
+    didSet {
+      if needsDisplay { overlayView?.needsDisplay = true }
+    }
+  }
+  func releaseBackdrop() {
+    backdropView?.clearContents()
+  }
   override var acceptsFirstResponder: Bool { true }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func resetCursorRects() {
@@ -484,16 +575,66 @@ final class RegionPicker: NSView {
     help.draw(at: origin, withAttributes: attributes)
   }
 
+  func croppedRectForViewRect(_ rect: CGRect) -> (cropPixels: CGRect, destRect: CGRect)? {
+    guard bounds.width > 0, bounds.height > 0, image.width > 0, image.height > 0 else { return nil }
+    let clipped = rect.intersection(bounds)
+    guard !clipped.isNull, !clipped.isEmpty else { return nil }
+    let sx = CGFloat(image.width) / bounds.width
+    let sy = CGFloat(image.height) / bounds.height
+    let leftPx = max(0, floor(clipped.minX * sx) - 1)
+    let rightPx = min(CGFloat(image.width), ceil(clipped.maxX * sx) + 1)
+    let topPx = max(0, floor((bounds.height - clipped.maxY) * sy) - 1)
+    let bottomPx = min(CGFloat(image.height), ceil((bounds.height - clipped.minY) * sy) + 1)
+    guard rightPx > leftPx, bottomPx > topPx else { return nil }
+    let cropPixels = CGRect(x: leftPx, y: topPx, width: rightPx - leftPx, height: bottomPx - topPx)
+    let destRect = CGRect(
+      x: leftPx / sx,
+      y: bounds.height - bottomPx / sy,
+      width: cropPixels.width / sx,
+      height: cropPixels.height / sy)
+    return (cropPixels, destRect)
+  }
+
+  func croppedRectForLens(_ lens: CGRect) -> (cropPixels: CGRect, destRect: CGRect)? {
+    guard bounds.width > 0, bounds.height > 0, image.width > 0, image.height > 0,
+      lens.width > 0, lens.height > 0
+    else { return nil }
+    let sx = CGFloat(image.width) / bounds.width
+    let sy = CGFloat(image.height) / bounds.height
+    let centerPxX = point.x * sx
+    let centerPxY = (bounds.height - point.y) * sy
+    let leftPx = max(0, floor(centerPxX - lens.width / 12) - 1)
+    let rightPx = min(CGFloat(image.width), ceil(centerPxX + lens.width / 12) + 1)
+    let topPx = max(0, floor(centerPxY - lens.height / 12) - 1)
+    let bottomPx = min(CGFloat(image.height), ceil(centerPxY + lens.height / 12) + 1)
+    guard rightPx > leftPx, bottomPx > topPx else { return nil }
+    let cropPixels = CGRect(x: leftPx, y: topPx, width: rightPx - leftPx, height: bottomPx - topPx)
+    let destRect = CGRect(
+      x: lens.midX + (leftPx - centerPxX) * 6,
+      y: lens.midY + (centerPxY - bottomPx) * 6,
+      width: cropPixels.width * 6,
+      height: cropPixels.height * 6)
+    return (cropPixels, destRect)
+  }
+
+  private func drawCropped(_ rect: CGRect, in ctx: CGContext) {
+    guard let mapping = croppedRectForViewRect(rect),
+      let cropped = image.cropping(to: mapping.cropPixels)
+    else { return }
+    ctx.draw(cropped, in: mapping.destRect)
+  }
+
   override func draw(_ dirtyRect: NSRect) {
+    drawOverlay(in: dirtyRect)
+  }
+
+  func drawOverlay(in dirtyRect: NSRect) {
     guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-    ctx.draw(image, in: bounds)
-    NSColor.black.withAlphaComponent(0.27).setFill()
-    bounds.fill()
     if windowMode {
       if let target = highlightedWindow {
         ctx.saveGState()
         ctx.clip(to: target.frame)
-        ctx.draw(image, in: bounds)
+        drawCropped(target.frame, in: ctx)
         NSColor(srgbRed: 0.125, green: 0.335, blue: 0.846, alpha: 0.14).setFill()
         target.frame.fill()
         ctx.restoreGState()
@@ -519,11 +660,12 @@ final class RegionPicker: NSView {
       return
     }
     if anchor != nil {
+      let rect = selection
       ctx.saveGState()
-      ctx.clip(to: selection)
-      ctx.draw(image, in: bounds)
+      ctx.clip(to: rect)
+      drawCropped(rect, in: ctx)
       ctx.restoreGState()
-      SelectionOverlay.outline(selection)
+      SelectionOverlay.outline(rect)
     }
     if (scrollMode || clickForDisplay || canPickWindow) && anchor == nil {
       let help: String
@@ -538,6 +680,7 @@ final class RegionPicker: NSView {
       }
       drawHelpBanner(help)
     }
+    guard bounds.width > 0, bounds.height > 0 else { return }
     let sx = CGFloat(image.width) / bounds.width
     let sy = CGFloat(image.height) / bounds.height
     let px = Int(point.x * sx)
@@ -546,13 +689,15 @@ final class RegionPicker: NSView {
     let pos = plate.origin
     SelectionOverlay.plate(plate)
     let lens = CGRect(x: pos.x + 6, y: pos.y + 34, width: plate.width - 12, height: plate.height - 40)
-    ctx.saveGState()
-    NSBezierPath(roundedRect: lens, xRadius: 7, yRadius: 7).addClip()
-    ctx.interpolationQuality = .none
-    ctx.translateBy(x: lens.midX - point.x * sx * 6, y: lens.midY - point.y * sy * 6)
-    ctx.scaleBy(x: sx * 6, y: sy * 6)
-    ctx.draw(image, in: bounds)
-    ctx.restoreGState()
+    if let mapping = croppedRectForLens(lens),
+      let cropped = image.cropping(to: mapping.cropPixels)
+    {
+      ctx.saveGState()
+      NSBezierPath(roundedRect: lens, xRadius: 7, yRadius: 7).addClip()
+      ctx.interpolationQuality = .none
+      ctx.draw(cropped, in: mapping.destRect)
+      ctx.restoreGState()
+    }
     SelectionOverlay.outline(CGRect(x: lens.midX - 3, y: lens.midY - 3, width: 6, height: 6))
     let label =
       anchor == nil

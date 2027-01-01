@@ -826,14 +826,18 @@ struct PreferencesView: View {
         cleanupMessage = ""
         expiredCount = countExpired(retentionPolicy)
       }
-      .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
-        login = SMAppService.mainApp.status
-        access.refresh()
-        expiredCount = countExpired(retentionPolicy)
-        if !shortcuts.systemConflicts.isEmpty && shortcuts.recordingIndex == nil {
-          let before = shortcuts.systemConflicts
-          shortcuts.refreshConflicts()
-          if shortcuts.systemConflicts != before { shortcuts.register() }
+      .task {
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(2))
+          guard !Task.isCancelled else { break }
+          login = SMAppService.mainApp.status
+          access.refresh()
+          expiredCount = countExpired(retentionPolicy)
+          if !shortcuts.systemConflicts.isEmpty && shortcuts.recordingIndex == nil {
+            let before = shortcuts.systemConflicts
+            shortcuts.refreshConflicts()
+            if shortcuts.systemConflicts != before { shortcuts.register() }
+          }
         }
       }
       .onDisappear { stopRecording() }
