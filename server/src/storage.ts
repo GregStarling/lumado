@@ -3,6 +3,7 @@ import {
   GetObjectCommand,
   PutObjectCommand,
   CopyObjectCommand,
+  UploadPartCopyCommand,
   CreateMultipartUploadCommand,
   UploadPartCommand,
   ListPartsCommand,
@@ -141,10 +142,74 @@ export async function hashObject(key: string) {
   }
   return { sha256: hash.digest('hex'), size }
 }
-export async function copy(sourceKey: string, destKey: string) {
+export const DEFAULT_MAX_SINGLE_COPY_BYTES = 5 * 1024 * 1024 * 1024 - 1
+export const DEFAULT_MULTIPART_COPY_PART_BYTES = 64 * 1024 * 1024
+const envPositiveInt = (name: string) => {
+  const n = Number(process.env[name])
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined
+}
+export async function copyObjectS3(
+  client: S3Client,
+  bucket: string,
+  sourceKey: string,
+  destKey: string,
+  size?: number,
+  opts: { maxSingleCopyBytes?: number; partSizeBytes?: number } = {},
+) {
+  const CopySource = bucket + '/' + sourceKey.split('/').map(encodeURIComponent).join('/')
+  const maxSingleCopyBytes = opts.maxSingleCopyBytes ?? DEFAULT_MAX_SINGLE_COPY_BYTES
+  if (size === undefined || size <= maxSingleCopyBytes) {
+    await client.send(new CopyObjectCommand({ Bucket: bucket, Key: destKey, CopySource }))
+    return
+  }
+  const rawPartSize = opts.partSizeBytes ?? DEFAULT_MULTIPART_COPY_PART_BYTES
+  const partSize = Math.max(1, rawPartSize, Math.ceil(size / 10_000))
+  const { UploadId } = await client.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: destKey }))
+  if (!UploadId) throw Error('S3 CreateMultipartUpload returned no UploadId')
+  try {
+    const parts: { PartNumber: number; ETag: string }[] = []
+    for (let offset = 0, partNumber = 1; offset < size; offset += partSize, partNumber++) {
+      const end = Math.min(offset + partSize - 1, size - 1)
+      const res = await client.send(
+        new UploadPartCopyCommand({
+          Bucket: bucket,
+          Key: destKey,
+          CopySource,
+          CopySourceRange: `bytes=${offset}-${end}`,
+          UploadId,
+          PartNumber: partNumber,
+        }),
+      )
+      const etag = res.CopyPartResult?.ETag
+      if (!etag) throw Error(`S3 UploadPartCopy returned no ETag for part ${partNumber}`)
+      parts.push({ PartNumber: partNumber, ETag: etag })
+    }
+    await client.send(
+      new CompleteMultipartUploadCommand({
+        Bucket: bucket,
+        Key: destKey,
+        UploadId,
+        MultipartUpload: { Parts: parts },
+      }),
+    )
+  } catch (err) {
+    await client
+      .send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: destKey, UploadId }))
+      .catch(() => {})
+    throw err
+  }
+}
+export async function copy(
+  sourceKey: string,
+  destKey: string,
+  size?: number,
+  opts?: { maxSingleCopyBytes?: number; partSizeBytes?: number },
+) {
   if (!s3) throw Error('S3 required for copy')
-  const CopySource = Bucket + '/' + sourceKey.split('/').map(encodeURIComponent).join('/')
-  await s3.send(new CopyObjectCommand({ Bucket, Key: destKey, CopySource }))
+  await copyObjectS3(s3, Bucket, sourceKey, destKey, size, {
+    maxSingleCopyBytes: opts?.maxSingleCopyBytes ?? envPositiveInt('S3_MAX_SINGLE_COPY_BYTES'),
+    partSizeBytes: opts?.partSizeBytes ?? envPositiveInt('S3_MULTIPART_COPY_PART_BYTES'),
+  })
 }
 export async function remove(key: string) {
   if (!s3) {

@@ -12,6 +12,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import EmbeddedPostgres from 'embedded-postgres'
 import pg from 'pg'
 import sharp from 'sharp'
+import { S3Client } from '@aws-sdk/client-s3'
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 
@@ -34,11 +35,14 @@ async function startMockS3(opts = {}) {
   const config = {
     rttMs: opts.rttMs ?? 0,
     failDeleteKeys: new Set(opts.failDeleteKeys || []),
+    failCopyDestSubstring: opts.failCopyDestSubstring ?? null,
+    failUploadPartCopyPart: opts.failUploadPartCopyPart ?? null,
   }
   const stats = {
     getBytes: 0,
     putBytes: 0,
     copyOps: 0,
+    uploadPartCopyOps: 0,
     listPartsOps: 0,
     completeOps: 0,
     abortOps: 0,
@@ -81,6 +85,53 @@ async function startMockS3(opts = {}) {
         if (!up) {
           res.writeHead(404, { 'content-type': 'application/xml' })
           res.end('<Error><Code>NoSuchUpload</Code><Message>No such upload</Message></Error>')
+          return
+        }
+        if (req.headers['x-amz-copy-source']) {
+          stats.uploadPartCopyOps++
+          const partNum = Number(partNumber)
+          if (config.failUploadPartCopyPart === partNum) {
+            res.writeHead(500, { 'content-type': 'application/xml' })
+            res.end('<Error><Code>InternalError</Code><Message>Injected part copy fault</Message></Error>')
+            return
+          }
+          const rawSource = String(req.headers['x-amz-copy-source']).replace(/^\/+/, '')
+          const slash = rawSource.indexOf('/')
+          const srcKey = rawSource
+            .slice(slash + 1)
+            .split('/')
+            .map(decodeURIComponent)
+            .join('/')
+          const src = objects.get(srcKey)
+          if (!src) {
+            res.writeHead(404, { 'content-type': 'application/xml' })
+            res.end('<Error><Code>NoSuchKey</Code><Message>No such key</Message></Error>')
+            return
+          }
+          let slice = src.buf
+          const rangeHdr = req.headers['x-amz-copy-source-range']
+          if (typeof rangeHdr === 'string') {
+            const match = rangeHdr.match(/^bytes=(\d+)-(\d+)$/)
+            if (!match) {
+              res.writeHead(400, { 'content-type': 'application/xml' })
+              res.end('<Error><Code>InvalidArgument</Code><Message>Invalid CopySourceRange</Message></Error>')
+              return
+            }
+            const start = Number(match[1])
+            const end = Number(match[2])
+            if (start > end || end >= src.buf.length) {
+              res.writeHead(416, { 'content-type': 'application/xml' })
+              res.end('<Error><Code>InvalidRange</Code><Message>Range out of bounds</Message></Error>')
+              return
+            }
+            slice = src.buf.subarray(start, end + 1)
+          }
+          const etag = '"' + createHash('md5').update(slice).digest('hex') + '"'
+          up.parts.set(partNum, { buf: Buffer.from(slice), etag })
+          res.writeHead(200, { 'content-type': 'application/xml' })
+          res.end(
+            `<?xml version="1.0" encoding="UTF-8"?><CopyPartResult><ETag>${xmlEscape(etag)}</ETag><LastModified>${new Date().toISOString()}</LastModified></CopyPartResult>`,
+          )
           return
         }
         const buf = await readAll(req)
@@ -149,6 +200,11 @@ async function startMockS3(opts = {}) {
 
       if (req.method === 'PUT' && req.headers['x-amz-copy-source']) {
         stats.copyOps++
+        if (config.failCopyDestSubstring && key.includes(config.failCopyDestSubstring)) {
+          res.writeHead(500, { 'content-type': 'application/xml' })
+          res.end('<Error><Code>InternalError</Code><Message>Injected copy fault</Message></Error>')
+          return
+        }
         const rawSource = String(req.headers['x-amz-copy-source']).replace(/^\/+/, '')
         const slash = rawSource.indexOf('/')
         const srcKey = rawSource
@@ -788,7 +844,7 @@ test('Lease-based worker: stale running lease recovery, zero idle-in-tx during F
     '-f',
     'lavfi',
     '-i',
-    'testsrc2=d=4:s=1280x720:r=24',
+    'testsrc2=d=8:s=1280x720:r=24',
     '-c:v',
     'libvpx',
     '-b:v',
@@ -847,4 +903,215 @@ test('Lease-based worker: stale running lease recovery, zero idle-in-tx during F
   const { exitCode, stderr } = await env.shutdown()
   assert.equal(exitCode, 0, 'Server must exit cleanly with code 0 on SIGTERM; stderr: ' + stderr)
   assert.doesNotMatch(stderr, /Cannot use a pool after calling end|UnhandledPromiseRejection/i)
+})
+
+test('S3 copyObjectS3 > threshold uses UploadPartCopy with exact SHA-256 and aborts cleanly on error', async (t) => {
+  const s3 = await startMockS3()
+  t.after(() => s3.close())
+
+  // Populate harmless local defaults if unset so importing compiled storage.js does not connect to any DB.
+  process.env.APP_ORIGIN ||= 'http://127.0.0.1:49999'
+  process.env.CONTENT_ORIGIN ||= 'http://localhost:49999'
+  process.env.APP_SECRET ||= '0'.repeat(64)
+  process.env.DATABASE_URL ||= 'postgres://postgres:unused@127.0.0.1:1/postgres'
+  const { copyObjectS3, DEFAULT_MAX_SINGLE_COPY_BYTES } = await import('../dist/storage.js')
+
+  assert.equal(DEFAULT_MAX_SINGLE_COPY_BYTES, 5 * 1024 * 1024 * 1024 - 1)
+
+  const client = new S3Client({
+    endpoint: s3.origin,
+    region: 'us-east-1',
+    forcePathStyle: true,
+    maxAttempts: 1,
+    credentials: { accessKeyId: 'testkey', secretAccessKey: 'testsecret' },
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+  })
+
+  // 1. Payload <= threshold uses single CopyObjectCommand
+  const smallBuf = randomBytes(48 * 1024)
+  s3.seedObject('staging/small.bin', smallBuf)
+  s3.resetStats()
+  await copyObjectS3(client, 'test-bucket', 'staging/small.bin', 'final/small.bin', smallBuf.length, {
+    maxSingleCopyBytes: 64 * 1024,
+    partSizeBytes: 32 * 1024,
+  })
+  assert.equal(s3.stats.copyOps, 1)
+  assert.equal(s3.stats.uploadPartCopyOps, 0)
+  assert.equal(sha256(s3.objects.get('final/small.bin').buf), sha256(smallBuf))
+
+  // 2. Payload > threshold (180 KB > 64 KB) uses UploadPartCopy in 6 parts (5x32KB + 20KB)
+  const bigBuf = randomBytes(180 * 1024)
+  s3.seedObject('staging/big file.bin', bigBuf)
+  s3.resetStats()
+  await copyObjectS3(client, 'test-bucket', 'staging/big file.bin', 'final/big.bin', bigBuf.length, {
+    maxSingleCopyBytes: 64 * 1024,
+    partSizeBytes: 32 * 1024,
+  })
+  assert.equal(s3.stats.copyOps, 0, 'Must bypass single CopyObject above threshold')
+  assert.equal(s3.stats.createOps, 1, 'Must initiate multipart upload on destination key')
+  assert.equal(s3.stats.uploadPartCopyOps, 6, '180 KB / 32 KB = 6 UploadPartCopy calls')
+  assert.equal(s3.stats.completeOps, 1, 'Must complete multipart upload')
+  assert.equal(s3.stats.abortOps, 0)
+  assert.equal(s3.stats.putBytes, 0, 'Must transfer 0 PUT bytes through client')
+  assert.equal(s3.uploads.size, 0, 'No dangling multipart uploads')
+  assert.equal(sha256(s3.objects.get('final/big.bin').buf), sha256(bigBuf))
+
+  // 3. Injected error on part 3 aborts multipart upload cleanly with zero dangling uploads/objects
+  s3.resetStats()
+  s3.config.failUploadPartCopyPart = 3
+  await assert.rejects(() =>
+    copyObjectS3(client, 'test-bucket', 'staging/big file.bin', 'final/aborted.bin', bigBuf.length, {
+      maxSingleCopyBytes: 64 * 1024,
+      partSizeBytes: 32 * 1024,
+    }),
+  )
+  assert.equal(s3.stats.uploadPartCopyOps, 3, 'Should stop at failing part 3')
+  assert.equal(s3.stats.completeOps, 0, 'Must not complete after part failure')
+  assert.equal(s3.stats.abortOps, 1, 'Must invoke AbortMultipartUpload on error')
+  assert.equal(s3.uploads.size, 0, 'Aborted upload must be cleaned up')
+  assert.equal(s3.objects.has('final/aborted.bin'), false, 'Destination object must not exist')
+  s3.config.failUploadPartCopyPart = null
+
+  // 4. End-to-end server POST /uploads/:id/complete exercises UploadPartCopy when above S3_MAX_SINGLE_COPY_BYTES
+  const env = await launchServer({
+    s3,
+    extraEnv: {
+      ROLE: 'web',
+      S3_MAX_SINGLE_COPY_BYTES: String(64 * 1024),
+      S3_MULTIPART_COPY_PART_BYTES: String(2 * 1024 * 1024),
+    },
+  })
+  t.after(() => env.close())
+
+  const payload = randomBytes(5 * 1024 * 1024 + 512 * 1024) // 5.5 MiB -> 3 x 2 MiB copy parts
+  const expectedSha = sha256(payload)
+  const init = (
+    await env.api('/uploads', {
+      method: 'POST',
+      headers: { ...env.auth, 'Idempotency-Key': 'e2e-mp-copy' },
+      body: { filename: 'huge-video.bin', mime_type: 'application/octet-stream', size_bytes: payload.length },
+    })
+  ).data
+  const parts = []
+  for (const p of init.parts) {
+    const off = (p.part_number - 1) * init.part_size
+    const r = await fetch(p.url, { method: 'PUT', body: payload.subarray(off, off + init.part_size) })
+    assert.equal(r.status, 200)
+    parts.push({ part_number: p.part_number, etag: r.headers.get('etag') })
+  }
+  s3.resetStats()
+  const done = (
+    await env.api(`/uploads/${init.upload_id}/complete`, {
+      method: 'POST',
+      headers: { ...env.auth, 'Idempotency-Key': 'e2e-mp-copy-c' },
+      body: { parts, sha256: expectedSha },
+    })
+  ).data
+  assert.equal(s3.stats.copyOps, 0)
+  assert.equal(s3.stats.uploadPartCopyOps, 3)
+  assert.equal(s3.stats.putBytes, 0)
+  const mv = (await env.db.query('select storage_key, sha256 from media_versions where item_id=$1', [done.item.id]))
+    .rows[0]
+  assert.equal(mv.sha256, expectedSha)
+  assert.equal(sha256(s3.objects.get(mv.storage_key).buf), expectedSha)
+})
+
+test('Existing-item version placement failure rolls back pending media_versions and preserves current_version', async (t) => {
+  const s3 = await startMockS3()
+  t.after(() => s3.close())
+  const env = await launchServer({ s3, extraEnv: { ROLE: 'all' } })
+  t.after(() => env.close())
+
+  // 1. Create v1 item and wait until ready (current_version = 1)
+  const form = new FormData()
+  form.append('file', new Blob([samplePng], { type: 'image/png' }), 'v1.png')
+  form.append('sha256', sha256(samplePng))
+  const v1 = (
+    await env.api('/items', {
+      method: 'POST',
+      headers: { ...env.auth, 'Idempotency-Key': 'v1-base' },
+      body: form,
+    })
+  ).data.item
+
+  for (let i = 0; i < 80; i++) {
+    const cur = (await env.api(`/items/${v1.id}`)).data
+    if (cur.status === 'ready' && cur.current_version === 1) break
+    await wait(50)
+  }
+  const beforeItem = (await env.db.query('select status, current_version from items where id=$1', [v1.id])).rows[0]
+  assert.equal(beforeItem.status, 'ready')
+  assert.equal(beforeItem.current_version, 1)
+
+  // 2. Upload v2 parts via multipart for existing item
+  const v2Payload = randomBytes(5 * 1024 * 1024 + 128 * 1024)
+  const v2Sha = sha256(v2Payload)
+  const v2Init = (
+    await env.api('/uploads', {
+      method: 'POST',
+      headers: { ...env.auth, 'Idempotency-Key': 'v2-fail-rollback' },
+      body: {
+        filename: 'v2.bin',
+        mime_type: 'application/octet-stream',
+        size_bytes: v2Payload.length,
+        item_id: v1.id,
+      },
+    })
+  ).data
+  const v2Parts = []
+  for (const p of v2Init.parts) {
+    const off = (p.part_number - 1) * v2Init.part_size
+    const r = await fetch(p.url, { method: 'PUT', body: v2Payload.subarray(off, off + v2Init.part_size) })
+    assert.equal(r.status, 200)
+    v2Parts.push({ part_number: p.part_number, etag: r.headers.get('etag') })
+  }
+
+  // 3. Inject S3 placement failure on /v2/ destination key during /complete
+  s3.config.failCopyDestSubstring = '/v2/'
+  await env.api(`/uploads/${v2Init.upload_id}/complete`, {
+    method: 'POST',
+    headers: { ...env.auth, 'Idempotency-Key': 'v2-fail-rollback-c' },
+    body: { parts: v2Parts, sha256: v2Sha },
+    expectStatus: 500,
+  })
+
+  // Verify reserved pending media_versions row was cleaned up and current_version is untouched!
+  const versionsAfterFail = (
+    await env.db.query(
+      'select version_no, processing_state from media_versions where item_id=$1 order by version_no',
+      [v1.id],
+    )
+  ).rows
+  assert.deepEqual(versionsAfterFail, [{ version_no: 1, processing_state: 'ready' }])
+
+  const itemAfterFail = (await env.db.query('select status, current_version from items where id=$1', [v1.id]))
+    .rows[0]
+  assert.equal(itemAfterFail.status, 'ready')
+  assert.equal(itemAfterFail.current_version, 1)
+
+  const queuedJobs = (
+    await env.db.query("select count(*)::int as n from jobs where kind='process_media' and state='queued'")
+  ).rows[0].n
+  assert.equal(queuedJobs, 0, 'Failed placement must not enqueue a process_media job')
+  assert.equal(
+    [...s3.objects.keys()].some((k) => k.includes('/v2/')),
+    false,
+    'Failed placement must not leave destination object in S3',
+  )
+
+  // 4. Clear injected fault and verify retry of /complete succeeds cleanly as version 2!
+  s3.config.failCopyDestSubstring = null
+  const v2Retry = (
+    await env.api(`/uploads/${v2Init.upload_id}/complete`, {
+      method: 'POST',
+      headers: { ...env.auth, 'Idempotency-Key': 'v2-fail-rollback-c' },
+      body: { parts: v2Parts, sha256: v2Sha },
+    })
+  ).data
+  assert.equal(v2Retry.item.version_no, 2)
+  const v2Row = (
+    await env.db.query('select storage_key, sha256 from media_versions where item_id=$1 and version_no=2', [v1.id])
+  ).rows[0]
+  assert.equal(v2Row.sha256, v2Sha)
+  assert.equal(sha256(s3.objects.get(v2Row.storage_key).buf), v2Sha)
 })

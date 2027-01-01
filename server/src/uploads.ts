@@ -657,7 +657,7 @@ uploads.post('/uploads/:id/complete', async (req, res) => {
           hash: actual,
           isDirect: false,
           req,
-          placeObject: (storageKey) => store.copy(u.storage_key, storageKey),
+          placeObject: (storageKey) => store.copy(u.storage_key, storageKey, size),
         })
       } catch (err: any) {
         if (err?.name === 'NoSuchKey' || err?.name === 'NoSuchUpload') {
