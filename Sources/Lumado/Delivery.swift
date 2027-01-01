@@ -60,6 +60,35 @@ struct SharedPNG: Transferable {
   }
 }
 
+private final class DeliveryPNGCache: @unchecked Sendable {
+  private let lock = NSLock()
+  private var data: Data?
+  private var count = 0
+
+  var encodeCount: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return count
+  }
+
+  func cached() -> Data? {
+    lock.lock()
+    defer { lock.unlock() }
+    return data
+  }
+
+  func getOrEncode(_ image: CGImage) throws -> Data {
+    if let existing = cached() { return existing }
+    let encoded = try Raster.encode(image)
+    lock.lock()
+    defer { lock.unlock() }
+    if let existing = data { return existing }
+    data = encoded
+    count += 1
+    return encoded
+  }
+}
+
 struct Delivery: Identifiable {
   let id = UUID()
   let item: Capture
@@ -77,12 +106,29 @@ struct Delivery: Identifiable {
   let earlier: Capture?
   let image: CGImage?
   let file: URL?
+  private let pngCache = DeliveryPNGCache()
+  var pngEncodeCount: Int { pngCache.encodeCount }
   var name: String { earlier == nil ? "Lumado-v\(item.version)" : "Before-and-After" }
   var label: String { image == nil ? "file" : "image" }
+
+  func encodedPNG() throws -> Data {
+    guard let image else { throw Problem("Reopen the capture and try again.") }
+    return try pngCache.getOrEncode(image)
+  }
+
+  func preparePNG() async throws -> Data {
+    guard let image else { throw Problem("Reopen the capture and try again.") }
+    if let existing = pngCache.cached() { return existing }
+    let cache = pngCache
+    return try await Task.detached(priority: .userInitiated) {
+      try cache.getOrEncode(image)
+    }.value
+  }
+
   func copy(to board: NSPasteboard) throws {
     let success: Bool
-    if let image {
-      let bytes = try Raster.encode(image)
+    if image != nil {
+      let bytes = try encodedPNG()
       board.clearContents()
       success = board.setData(bytes, forType: .png)
     } else if let file, FileManager.default.isReadableFile(atPath: file.path) {
@@ -98,8 +144,8 @@ struct Delivery: Identifiable {
     panel.nameFieldStringValue = name + "." + item.suffix
     panel.allowedContentTypes = [UTType(filenameExtension: item.suffix) ?? .data]
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    if let image {
-      try Raster.encode(image).write(to: url, options: .atomic)
+    if image != nil {
+      try encodedPNG().write(to: url, options: .atomic)
     } else if let file {
       try Data(contentsOf: file, options: .mappedIfSafe).write(to: url, options: .atomic)
     }
@@ -254,9 +300,13 @@ struct DeliveryView: View {
         .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
     }.padding(22).frame(width: 620)
       .task {
-        if let image = export.image {
-          do { png = SharedPNG(data: try Raster.encode(image)) } catch {
-            issue = error.localizedDescription
+        if export.image != nil {
+          do {
+            let data = try await export.preparePNG()
+            guard !Task.isCancelled else { return }
+            png = SharedPNG(data: data)
+          } catch {
+            if !Task.isCancelled { issue = error.localizedDescription }
           }
         }
       }

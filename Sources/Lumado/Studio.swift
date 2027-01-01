@@ -6,7 +6,16 @@ private actor TextIndexer {
   static let shared = TextIndexer()
   func read(_ image: CGImage) -> PrivacyScan? {
     guard !Task.isCancelled else { return nil }
-    return try? PrivacyScan.read(image)
+    return autoreleasepool { try? PrivacyScan.read(image) }
+  }
+  func readFromDisk(url: URL, thumbURL: URL, art: Artwork) -> PrivacyScan? {
+    guard !Task.isCancelled else { return nil }
+    return autoreleasepool {
+      guard let base = try? Raster.load(url), let frame = try? art.render(base) else { return nil }
+      try? Library.writeThumbnail(image: frame, to: thumbURL)
+      guard !Task.isCancelled else { return nil }
+      return try? PrivacyScan.read(frame)
+    }
   }
 }
 
@@ -151,15 +160,15 @@ private actor TextIndexer {
     }
   }
   func add(
-    _ image: CGImage, title: String = "Screenshot", region: Region? = nil, prior: Capture? = nil,
-    showPreview: Bool = true
+    _ image: CGImage, pngData: Data? = nil, title: String = "Screenshot", region: Region? = nil,
+    prior: Capture? = nil, showPreview: Bool = true
   ) {
     do {
       let group = prior?.group ?? UUID().uuidString
       let version = max(items.first { $0.group == group }?.version ?? 0, prior?.version ?? 0) + 1
       let item = Capture(
         group: group, version: version, title: prior?.title ?? title, suffix: "png", region: region)
-      try library.store(item, data: Raster.encode(image))
+      try library.store(item, data: pngData ?? Raster.encode(image))
       items.insert(item, at: 0)
       query = ""
       select(item, source: image)
@@ -168,6 +177,27 @@ private actor TextIndexer {
     } catch {
       failure = error.localizedDescription
       onOpen()
+    }
+  }
+  private func addDirectPNG(
+    _ url: URL, title: String = "Screenshot", region: Region? = nil, prior: Capture? = nil,
+    showPreview: Bool = true
+  ) throws {
+    let group = prior?.group ?? UUID().uuidString
+    let version = max(items.first { $0.group == group }?.version ?? 0, prior?.version ?? 0) + 1
+    let item = Capture(
+      group: group, version: version, title: prior?.title ?? title, suffix: "png", region: region)
+    try library.store(item, source: url)
+    do {
+      let image = try Raster.load(library.original(item))
+      items.insert(item, at: 0)
+      query = ""
+      select(item, source: image)
+      index(item, image)
+      if showPreview { onPreview(item) }
+    } catch {
+      try? library.remove(item)
+      throw error
     }
   }
   func addSample() {
@@ -190,8 +220,15 @@ private actor TextIndexer {
     panel.title = "Add a new local version"
     panel.prompt = "Add revision"
     guard panel.runModal() == .OK, let url = panel.url else { return }
+    importRevision(of: item, from: url)
+  }
+  func importRevision(of item: Capture, from url: URL) {
     do {
-      add(try Raster.load(url), region: item.region, prior: item, showPreview: false)
+      if Raster.isDirectCopyablePNG(url) {
+        try addDirectPNG(url, region: item.region, prior: item, showPreview: false)
+      } else {
+        add(try Raster.load(url), region: item.region, prior: item, showPreview: false)
+      }
       if current?.group == item.group { comparing = true }
     } catch { failure = error.localizedDescription }
   }
@@ -202,7 +239,11 @@ private actor TextIndexer {
       if let type = UTType(filenameExtension: ext), type.conforms(to: .image), ext != "gif",
         ext != "svg"
       {
-        add(try Raster.load(url), title: title, showPreview: false)
+        if Raster.isDirectCopyablePNG(url) {
+          try addDirectPNG(url, title: title, showPreview: false)
+        } else {
+          add(try Raster.load(url), title: title, showPreview: false)
+        }
       } else {
         guard (try url.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true else {
           throw Problem("Choose a file instead of a folder.")
@@ -217,21 +258,220 @@ private actor TextIndexer {
     } catch { failure = error.localizedDescription }
     onOpen()
   }
-  func index(_ item: Capture, _ image: CGImage?) {
+
+  private enum StagedImport: Sendable {
+    case success(index: Int, capture: Capture, fileURL: URL)
+    case failure(index: Int, message: String)
+  }
+
+  private nonisolated static func stageImport(_ url: URL, index: Int, into directory: URL)
+    -> StagedImport
+  {
+    autoreleasepool {
+      do {
+        let title = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension.lowercased()
+        if let type = UTType(filenameExtension: ext), type.conforms(to: .image), ext != "gif",
+          ext != "svg"
+        {
+          let item = Capture(group: UUID().uuidString, version: 1, title: title, suffix: "png")
+          let dest = directory.appendingPathComponent(item.filename)
+          if Raster.isDirectCopyablePNG(url) {
+            try FileManager.default.copyItem(at: url, to: dest)
+          } else {
+            let image = try Raster.load(url)
+            let encoded = try Raster.encode(image)
+            try encoded.write(to: dest, options: .atomic)
+          }
+          return .success(index: index, capture: item, fileURL: dest)
+        } else {
+          guard (try url.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true else {
+            throw Problem("Choose a file instead of a folder.")
+          }
+          let item = Capture(
+            group: UUID().uuidString, version: 1, title: title, suffix: ext.isEmpty ? "bin" : ext)
+          let dest = directory.appendingPathComponent(item.filename)
+          try FileManager.default.copyItem(at: url, to: dest)
+          return .success(index: index, capture: item, fileURL: dest)
+        }
+      } catch {
+        return .failure(index: index, message: error.localizedDescription)
+      }
+    }
+  }
+
+  @discardableResult
+  func ingest(_ urls: [URL]) -> Task<Void, Never> {
+    let valid = urls.filter(\.isFileURL)
+    guard !valid.isEmpty else { return Task {} }
+    if valid.count == 1 {
+      ingest(valid[0])
+      return Task {}
+    }
+    let directory = library.directory
+    return Task { [weak self] in
+      let staged = await Task.detached(priority: .userInitiated) {
+        () -> (
+          successes: [(index: Int, capture: Capture, fileURL: URL)],
+          failures: [(index: Int, message: String)],
+          newestImage: CGImage?,
+          newestThumbURL: URL?
+        ) in
+        let results = await withTaskGroup(of: StagedImport.self) { group in
+          let maxConcurrent = 4
+          var nextIndex = 0
+          var collected = [StagedImport]()
+          collected.reserveCapacity(valid.count)
+          while nextIndex < min(maxConcurrent, valid.count) {
+            let i = nextIndex
+            let url = valid[i]
+            group.addTask { Studio.stageImport(url, index: i, into: directory) }
+            nextIndex += 1
+          }
+          while let result = await group.next() {
+            collected.append(result)
+            if !Task.isCancelled && nextIndex < valid.count {
+              let i = nextIndex
+              let url = valid[i]
+              group.addTask { Studio.stageImport(url, index: i, into: directory) }
+              nextIndex += 1
+            }
+          }
+          return collected
+        }
+
+        var successes = [(index: Int, capture: Capture, fileURL: URL)]()
+        var failures = [(index: Int, message: String)]()
+        for r in results {
+          switch r {
+          case .success(let index, let capture, let fileURL):
+            successes.append((index, capture, fileURL))
+          case .failure(let index, let message):
+            failures.append((index, message))
+          }
+        }
+        successes.sort { $0.index < $1.index }
+        failures.sort { $0.index < $1.index }
+
+        // Pre-decode only the single newest image off MainActor so selecting it is instant
+        // and any corrupt-IDAT PNG at the end is rejected before committing.
+        var newestImage: CGImage?
+        var newestThumbURL: URL?
+        while !Task.isCancelled, let last = successes.last, last.capture.image {
+          let loaded: Result<CGImage, Error> = autoreleasepool {
+            do {
+              return .success(try Raster.load(last.fileURL))
+            } catch {
+              return .failure(error)
+            }
+          }
+          switch loaded {
+          case .success(let image):
+            let thumb = directory.appendingPathComponent(last.capture.id + "-thumb.png")
+            autoreleasepool { try? Library.writeThumbnail(image: image, to: thumb) }
+            newestImage = image
+            newestThumbURL = thumb
+          case .failure(let error):
+            try? FileManager.default.removeItem(at: last.fileURL)
+            successes.removeLast()
+            failures.append((last.index, error.localizedDescription))
+            continue
+          }
+          break
+        }
+        failures.sort { $0.index < $1.index }
+        return (successes, failures, newestImage, newestThumbURL)
+      }.value
+
+      guard let self, !Task.isCancelled else {
+        for s in staged.successes { try? FileManager.default.removeItem(at: s.fileURL) }
+        if let thumb = staged.newestThumbURL { try? FileManager.default.removeItem(at: thumb) }
+        return
+      }
+
+      let captures = staged.successes.map(\.capture)
+      if !captures.isEmpty {
+        do {
+          try self.library.saveBatch(captures)
+        } catch {
+          for s in staged.successes { try? FileManager.default.removeItem(at: s.fileURL) }
+          if let thumb = staged.newestThumbURL { try? FileManager.default.removeItem(at: thumb) }
+          self.failure = error.localizedDescription
+          self.onOpen()
+          return
+        }
+        self.items.insert(contentsOf: captures.reversed(), at: 0)
+        self.query = ""
+        if let newest = captures.last {
+          self.select(newest, source: staged.newestImage)
+          if newest.image {
+            self.index(newest, self.base, writeThumbnail: staged.newestThumbURL == nil)
+          }
+        }
+        for item in captures.dropLast() where item.image {
+          self.index(item, nil)
+        }
+      }
+
+      if !staged.failures.isEmpty {
+        let first = staged.failures[0].message
+        self.failure =
+          staged.failures.count == 1
+          ? first : "Couldn’t import \(staged.failures.count) files. \(first)"
+      }
+      self.onOpen()
+    }
+  }
+
+  func ingest(providers: [NSItemProvider]) {
+    guard !providers.isEmpty else { return }
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var resolved = [URL?](repeating: nil, count: providers.count)
+    for (index, provider) in providers.enumerated() {
+      group.enter()
+      _ = provider.loadObject(ofClass: URL.self) { url, _ in
+        if let url, url.isFileURL {
+          lock.lock()
+          resolved[index] = url
+          lock.unlock()
+        }
+        group.leave()
+      }
+    }
+    group.notify(queue: .main) { [weak self] in
+      let urls = resolved.compactMap { $0 }
+      guard !urls.isEmpty else { return }
+      self?.ingest(urls)
+    }
+  }
+
+  func index(_ item: Capture, _ image: CGImage?, writeThumbnail: Bool = true) {
     scans[item.id] = nil
     indexingJobs[item.id]?.cancel()
-    if let image { try? library.thumbnail(item, image: image) }
+    if let image, writeThumbnail { try? library.thumbnail(item, image: image) }
     indexing = true
+    let originalURL = library.original(item)
+    let thumbURL = library.thumb(item)
+    let art = item.art
     indexingJobs[item.id] = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(350))
       guard !Task.isCancelled else { return }
-      guard let frame = image ?? (try? self?.rendered(item)) else {
-        self?.indexingJobs[item.id] = nil
-        self?.indexing = self?.indexingJobs.isEmpty == false
-        return
+      let result: PrivacyScan?
+      if let image {
+        result = await TextIndexer.shared.read(image)
+      } else if art.marks.isEmpty {
+        result = await TextIndexer.shared.readFromDisk(
+          url: originalURL, thumbURL: thumbURL, art: art)
+      } else {
+        guard let frame = try? self?.rendered(item) else {
+          self?.indexingJobs[item.id] = nil
+          self?.indexing = self?.indexingJobs.isEmpty == false
+          return
+        }
+        try? self?.library.thumbnail(item, image: frame)
+        result = await TextIndexer.shared.read(frame)
       }
-      if image == nil { try? self?.library.thumbnail(item, image: frame) }
-      let result = await TextIndexer.shared.read(frame)
       guard !Task.isCancelled, let self else { return }
       self.indexingJobs[item.id] = nil
       self.indexing = !self.indexingJobs.isEmpty
@@ -458,26 +698,32 @@ private actor TextIndexer {
         items.first { $0.id == version.id }?.art == version.art
       } ?? true
     guard baselineValid, export.destination == destination(), linkReady(),
-      items.first(where: { $0.id == export.item.id })?.art == export.item.art
+      let currentItem = items.first(where: { $0.id == export.item.id }),
+      currentItem.art == export.item.art
     else {
       failure = "Your destination or edits changed. Reopen Share to review the export."
       return
     }
-    // A composite is a separate published asset, never an update to either version's link.
-    guard export.earlier != nil, let image = export.image else {
+    guard export.image != nil else {
       share(export.item)
       return
     }
-    let composite = Capture(
-      group: UUID().uuidString, version: 1, title: "Before and After", suffix: "png")
+    // A composite is a separate published asset, never an update to either version's link.
+    let isComposite = export.earlier != nil
+    let target =
+      isComposite
+      ? Capture(group: UUID().uuidString, version: 1, title: "Before and After", suffix: "png")
+      : currentItem
+    let fileName = isComposite ? "Before-and-After.png" : "Lumado-v\(currentItem.version).png"
     do {
-      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "Lumado-" + UUID().uuidString)
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
       defer { try? FileManager.default.removeItem(at: folder) }
-      let url = folder.appendingPathComponent("Before-and-After.png")
-      try Raster.encode(image).write(to: url)
-      onShare(url, composite)
+      let url = folder.appendingPathComponent(fileName)
+      try export.encodedPNG().write(to: url, options: .atomic)
+      onShare(url, target)
     } catch { failure = error.localizedDescription }
   }
   func share(_ snapshot: Capture) {
@@ -557,7 +803,12 @@ private actor TextIndexer {
     if let files = pb.readObjects(
       forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty
     {
-      files.forEach(ingest)
+      ingest(files)
+    } else if let pngData = pb.data(forType: .png), Raster.isDirectCopyablePNG(pngData),
+      let image = try? Raster.load(pngData)
+    {
+      add(image, pngData: pngData, title: "Pasted image", showPreview: false)
+      onOpen()
     } else if let image = NSImage(pasteboard: pb),
       let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
     {

@@ -117,11 +117,7 @@ struct Workspace: View {
     }
     .onDrop(of: [.fileURL], isTargeted: $hovered) { providers in
       guard inspection == nil else { return false }
-      for p in providers {
-        _ = p.loadObject(ofClass: URL.self) { url, _ in
-          if let url { DispatchQueue.main.async { s.ingest(url) } }
-        }
-      }
+      s.ingest(providers: providers)
       return true
     }
     .onChange(of: s.failure, initial: true) { _, message in

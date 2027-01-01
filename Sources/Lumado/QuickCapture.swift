@@ -248,11 +248,7 @@ struct QuickCapture: View {
       }
     }
     .onDrop(of: [.fileURL], isTargeted: $dragOver) { providers in
-      for provider in providers {
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-          if let url, url.isFileURL { DispatchQueue.main.async { studio.ingest(url) } }
-        }
-      }
+      studio.ingest(providers: providers)
       return true
     }
   }

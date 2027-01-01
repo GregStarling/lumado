@@ -634,7 +634,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false
-    if panel.runModal() == .OK { for url in panel.urls { studio.ingest(url) } }
+    if panel.runModal() == .OK { studio.ingest(panel.urls) }
   }
   @objc func pasteFile() { studio.paste() }
   func performCommand(_ index: Int) {
@@ -676,6 +676,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     drop.registerForDraggedTypes(DropTarget.types)
     drop.handle = { [weak self] pb in
       guard let studio = self?.studio else { return false }
+      if let files = pb.readObjects(
+        forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+        files.count > 1
+      {
+        let hasRegularFile = files.contains {
+          (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+        }
+        studio.ingest(files)
+        return hasRegularFile
+      }
       let before = studio.items.count
       studio.paste(pb)
       return studio.items.count > before

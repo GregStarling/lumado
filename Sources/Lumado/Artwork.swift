@@ -246,12 +246,20 @@ struct Artwork: Codable, Equatable {
   }
 }
 enum Raster {
-  static func load(_ url: URL, maxDimension: Int? = nil) throws -> CGImage {
-    guard let file = CGImageSourceCreateWithURL(url as CFURL, nil),
+  static let maxPixels = 100_000_000
+  private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+  private static let pngIENDChunk: [UInt8] = [
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  ]
+  private static let maxPreIDATChunks = 64
+
+  private static func decodeImageSource(_ file: CGImageSource, maxDimension: Int?) throws -> CGImage
+  {
+    guard
       let props = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
       let width = props[kCGImagePropertyPixelWidth] as? Int,
       let height = props[kCGImagePropertyPixelHeight] as? Int,
-      width > 0, height > 0, width <= 100_000_000 / height,
+      width > 0, height > 0, width <= maxPixels / height,
       let result = CGImageSourceCreateThumbnailAtIndex(
         file, 0,
         [
@@ -261,6 +269,128 @@ enum Raster {
         ] as CFDictionary)
     else { throw Problem("Choose a readable image up to 100 megapixels.") }
     return result
+  }
+
+  static func load(_ url: URL, maxDimension: Int? = nil) throws -> CGImage {
+    guard let file = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+      throw Problem("Choose a readable image up to 100 megapixels.")
+    }
+    return try decodeImageSource(file, maxDimension: maxDimension)
+  }
+
+  static func load(_ data: Data, maxDimension: Int? = nil) throws -> CGImage {
+    guard let file = CGImageSourceCreateWithData(data as CFData, nil) else {
+      throw Problem("Choose a readable image up to 100 megapixels.")
+    }
+    return try decodeImageSource(file, maxDimension: maxDimension)
+  }
+
+  private static func isValidChunkType(_ b0: UInt8, _ b1: UInt8, _ b2: UInt8, _ b3: UInt8) -> Bool {
+    func isLetter(_ b: UInt8) -> Bool { (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
+    return isLetter(b0) && isLetter(b1) && isLetter(b2) && isLetter(b3)
+  }
+
+  private static func validatePNGStructure(
+    totalSize: UInt64, readAt: (_ offset: UInt64, _ count: Int) -> [UInt8]?
+  ) -> Bool {
+    guard totalSize >= 45,
+      let sig = readAt(0, 8), sig == pngSignature,
+      let tail = readAt(totalSize - 12, 12), tail == pngIENDChunk
+    else { return false }
+    // Walk only pre-IDAT header chunks (catching missing IHDR, APNG acTL, and truncated
+    // headers) without faulting in multi-megabyte IDAT payloads from disk.
+    var offset: UInt64 = 8
+    var hasIHDR = false
+    var chunks = 0
+    while offset + 12 <= totalSize - 12 {
+      chunks += 1
+      if chunks > maxPreIDATChunks { return false }
+      guard let header = readAt(offset, 8) else { return false }
+      let len =
+        (UInt64(header[0]) << 24) | (UInt64(header[1]) << 16) | (UInt64(header[2]) << 8)
+        | UInt64(header[3])
+      let t0 = header[4]
+      let t1 = header[5]
+      let t2 = header[6]
+      let t3 = header[7]
+      guard isValidChunkType(t0, t1, t2, t3), len <= (totalSize - 12) - offset - 12 else {
+        return false
+      }
+      if offset == 8 {
+        guard t0 == 0x49, t1 == 0x48, t2 == 0x44, t3 == 0x52, len == 13 else { return false }  // IHDR
+        hasIHDR = true
+      } else if t0 == 0x61, t1 == 0x63, t2 == 0x54, t3 == 0x4C {
+        return false  // acTL (animated APNG)
+      } else if t0 == 0x49, t1 == 0x44, t2 == 0x41, t3 == 0x54 {
+        return hasIHDR && len > 0  // First valid IDAT reached; IEND already verified at EOF
+      } else if t0 == 0x49, t1 == 0x45, t2 == 0x4E, t3 == 0x44 {
+        return false  // IEND before any IDAT
+      }
+      offset += 12 + len
+    }
+    return false
+  }
+
+  private static func validateDirectCopyablePNGSource(_ source: CGImageSource) -> Bool {
+    guard CGImageSourceGetType(source) == UTType.png.identifier as CFString,
+      CGImageSourceGetCount(source) == 1,
+      CGImageSourceGetStatus(source) == .statusComplete,
+      let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = props[kCGImagePropertyPixelWidth] as? Int,
+      let height = props[kCGImagePropertyPixelHeight] as? Int,
+      width > 0, height > 0, width <= maxPixels / height
+    else { return false }
+    if let orientation = props[kCGImagePropertyOrientation] as? Int, orientation != 1 {
+      return false
+    }
+    if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any],
+      let orientation = tiff[kCGImagePropertyTIFFOrientation] as? Int, orientation != 1
+    {
+      return false
+    }
+    return true
+  }
+
+  /// Verify that a PNG file is a regular, single-frame, upright, structurally intact PNG
+  /// within the pixel budget so it can be APFS-cloned without decoding and re-encoding.
+  static func isDirectCopyablePNG(_ url: URL) -> Bool {
+    guard url.isFileURL else { return false }
+    let path = url.path
+    var st = stat()
+    guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size >= 45 else {
+      return false
+    }
+    let fd = open(path, O_RDONLY)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    let validStructure = validatePNGStructure(totalSize: UInt64(st.st_size)) { offset, count in
+      var buf = [UInt8](repeating: 0, count: count)
+      let n = buf.withUnsafeMutableBytes { ptr -> ssize_t in
+        pread(fd, ptr.baseAddress, count, off_t(offset))
+      }
+      return n == count ? buf : nil
+    }
+    guard validStructure, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+      return false
+    }
+    return validateDirectCopyablePNGSource(source)
+  }
+
+  /// Verify that in-memory PNG bytes (e.g. from the pasteboard) are a single-frame, upright,
+  /// structurally intact PNG within the pixel budget so they can be stored without re-encoding.
+  static func isDirectCopyablePNG(_ data: Data) -> Bool {
+    let validStructure = data.withUnsafeBytes { raw -> Bool in
+      guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return false }
+      return validatePNGStructure(totalSize: UInt64(raw.count)) { offset, count in
+        let start = Int(offset)
+        guard start + count <= raw.count else { return nil }
+        return Array(UnsafeBufferPointer(start: base.advanced(by: start), count: count))
+      }
+    }
+    guard validStructure, let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+      return false
+    }
+    return validateDirectCopyablePNGSource(source)
   }
   static func encode(_ img: CGImage, jpeg: CGFloat? = nil) throws -> Data {
     let data = NSMutableData()

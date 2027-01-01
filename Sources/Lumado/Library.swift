@@ -84,6 +84,38 @@ final class Library {
       "INSERT INTO captures VALUES (?,?) ON CONFLICT(id) DO UPDATE SET details=excluded.details",
       id: item.id, details: try JSONEncoder().encode(item))
   }
+  func saveBatch(_ captures: [Capture]) throws {
+    guard !captures.isEmpty else { return }
+    let encoder = JSONEncoder()
+    let encoded = try captures.map { ($0.id, try encoder.encode($0)) }
+    try execute("BEGIN IMMEDIATE")
+    do {
+      var statement: OpaquePointer?
+      guard
+        sqlite3_prepare_v2(
+          db,
+          "INSERT INTO captures VALUES (?,?) ON CONFLICT(id) DO UPDATE SET details=excluded.details",
+          -1, &statement, nil) == SQLITE_OK
+      else { throw failure }
+      defer { sqlite3_finalize(statement) }
+      let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+      for (id, details) in encoded {
+        sqlite3_reset(statement)
+        sqlite3_clear_bindings(statement)
+        sqlite3_bind_text(statement, 1, id, -1, copy)
+        _ = details.withUnsafeBytes {
+          sqlite3_bind_blob(statement, 2, $0.baseAddress, Int32($0.count), copy)
+        }
+        var status = sqlite3_step(statement)
+        while status == SQLITE_ROW { status = sqlite3_step(statement) }
+        if status != SQLITE_DONE { throw failure }
+      }
+      try execute("COMMIT")
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+  }
   // The library is shown in descending rowid order. Keep existing Lumado captures
   // first, then insert the older library in its original newest-first order.
   func insertEarlier(_ item: Capture) throws {
@@ -106,6 +138,9 @@ final class Library {
     }
   }
   func thumbnail(_ item: Capture, image: CGImage) throws {
+    try Self.writeThumbnail(image: image, to: thumb(item))
+  }
+  static func writeThumbnail(image: CGImage, to url: URL) throws {
     let f = min(1, 160 / CGFloat(max(image.width, image.height)))
     let w = max(1, Int(CGFloat(image.width) * f))
     let h = max(1, Int(CGFloat(image.height) * f))
@@ -118,7 +153,7 @@ final class Library {
     ctx.interpolationQuality = .high
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
     if let result = ctx.makeImage() {
-      try Raster.encode(result).write(to: thumb(item), options: .atomic)
+      try Raster.encode(result).write(to: url, options: .atomic)
     }
   }
   func remove(_ item: Capture) throws {
