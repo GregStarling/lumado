@@ -28,6 +28,7 @@ CREATE TABLE api_tokens (
   revoked_at      TIMESTAMPTZ,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id, created_at DESC);
 
 CREATE TABLE items (
   id                UUID PRIMARY KEY,
@@ -45,11 +46,14 @@ CREATE TABLE items (
   version_lock      INTEGER NOT NULL DEFAULT 1, -- optimistic concurrency
   total_views       BIGINT NOT NULL DEFAULT 0,
   unique_views      BIGINT NOT NULL DEFAULT 0,
+  completion_pct_sum   BIGINT NOT NULL DEFAULT 0,
+  completion_pct_count BIGINT NOT NULL DEFAULT 0,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_at        TIMESTAMPTZ
 );
-CREATE INDEX idx_items_owner_created ON items(owner_id, created_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_items_owner_created_id ON items(owner_id, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_items_owner_type_created_id ON items(owner_id, type, created_at DESC, id DESC) WHERE deleted_at IS NULL;
 
 CREATE TABLE media_versions (
   id                UUID PRIMARY KEY,
@@ -92,6 +96,7 @@ CREATE TABLE uploads (
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (owner_id, idempotency_key)
 );
+CREATE INDEX IF NOT EXISTS idx_uploads_uncleaned ON uploads(created_at) WHERE cleaned_at IS NULL;
 
 CREATE TABLE upload_parts (
   upload_id       UUID NOT NULL REFERENCES uploads(id) ON DELETE CASCADE,
@@ -114,7 +119,8 @@ CREATE TABLE comments (
   resolved        BOOLEAN NOT NULL DEFAULT FALSE,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_comments_item ON comments(item_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_comments_item ON comments(item_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_comments_item_version ON comments(item_id, version_no, created_at ASC);
 
 CREATE TABLE view_events (
   id              BIGSERIAL PRIMARY KEY,
@@ -129,7 +135,8 @@ CREATE TABLE view_events (
   completion_pct  SMALLINT NOT NULL DEFAULT 0,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_view_events_item_created ON view_events(item_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_view_events_item_created ON view_events(item_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_view_events_item_id_desc ON view_events(item_id, id DESC);
 
 CREATE TABLE jobs (
   id              BIGSERIAL PRIMARY KEY,
@@ -149,5 +156,13 @@ CREATE TABLE sessions (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at timestamptz NOT NULL DEFAULT now() + interval '30 days'
 );
-CREATE INDEX idx_events_session ON view_events(item_id,session_id,updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_events_session ON view_events(item_id,session_id,updated_at DESC);
+DO $$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS pg_trgm;
+  CREATE INDEX IF NOT EXISTS idx_items_title_trgm ON items USING gin (title gin_trgm_ops) WHERE deleted_at IS NULL;
+EXCEPTION WHEN insufficient_privilege OR undefined_file OR feature_not_supported THEN
+  RAISE NOTICE 'pg_trgm extension unavailable; skipping trigram index';
+END $$;
 INSERT INTO jobs (kind,payload,state) VALUES ('cleanup_uploads','{}','queued');

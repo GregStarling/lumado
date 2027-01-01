@@ -1,7 +1,7 @@
 import express from 'express'
-import argon from 'argon2'
 import { randomUUID } from 'node:crypto'
 import { rateLimit } from 'express-rate-limit'
+import { hashPassword, verifyPassword } from './argon.js'
 import {
   appURL,
   check,
@@ -30,13 +30,25 @@ export const identify: express.RequestHandler = async (req, res, next) => {
   if (!safe && req.get('origin')) check(req.get('origin') === appURL.origin, 403, 'WRONG_ORIGIN')
   if (bearer) {
     check(bearer.startsWith('Bearer glt_'), 401, 'INVALID_TOKEN')
-    res.locals.user = (
+    const row = (
       await db.query(
-        'update api_tokens t set last_used_at=now() from users u where t.user_id=u.id and t.token_hash=$1 and t.revoked_at is null returning u.id,u.email,u.display_name,u.is_admin',
+        'select u.id,u.email,u.display_name,u.is_admin,t.id as token_id,t.last_used_at from api_tokens t join users u on u.id=t.user_id where t.token_hash=$1 and t.revoked_at is null',
         [sha(bearer.slice(7))],
       )
     ).rows[0]
-    check(res.locals.user, 401, 'INVALID_TOKEN')
+    check(row, 401, 'INVALID_TOKEN')
+    res.locals.user = {
+      id: row.id,
+      email: row.email,
+      display_name: row.display_name,
+      is_admin: row.is_admin,
+    }
+    if (!row.last_used_at || Date.now() - new Date(row.last_used_at).getTime() >= 300000) {
+      await db.query(
+        "update api_tokens set last_used_at=now() where id=$1 and (last_used_at is null or last_used_at < now() - interval '5 minutes')",
+        [row.token_id],
+      )
+    }
   } else if (req.cookies.session) {
     const s = sha(req.cookies.session)
     res.locals.user = (
@@ -74,11 +86,11 @@ auth.post(['/setup', '/register', '/login'], throttle, async (req, res) => {
   let id
   if (login) {
     const u = (await db.query('select * from users where email=$1', [email])).rows[0]
-    check(u && (await argon.verify(u.password_hash, pass)), 401, 'CHECK_EMAIL_AND_PASSWORD')
+    check(u && (await verifyPassword(u.password_hash, pass)), 401, 'CHECK_EMAIL_AND_PASSWORD')
     id = u.id
   } else {
     const name = field(req.body.display_name, 100),
-      hash = await argon.hash(pass)
+      hash = await hashPassword(pass)
     id = await tx(async (c) => {
       await c.query('select pg_advisory_xact_lock(39792)')
       const empty = !(await c.query('select 1 from users limit 1')).rowCount

@@ -1,23 +1,105 @@
 import express from 'express'
 import { pipeline } from 'node:stream/promises'
 import { randomUUID } from 'node:crypto'
-import { rateLimit } from 'express-rate-limit'
-import argon from 'argon2'
+import { rateLimit, type ClientRateLimitInfo, type Options, type Store } from 'express-rate-limit'
+import { hashPassword, verifyPassword } from './argon.js'
 import { anon, check, contentURL, cookies, db, field, owner, password, sign, tx } from './core.js'
 import { stream } from './storage.js'
 import { summary } from './uploads.js'
 export const items = express.Router()
 export const files = express.Router()
+
+export class BoundedRateLimitStore implements Store {
+  localKeys = true
+  private windowMs = 60000
+  private entries = new Map<string, { totalHits: number; resetTime: Date }>()
+  private timer?: NodeJS.Timeout
+
+  constructor(public readonly maxKeys = 10000) {}
+
+  get size() {
+    return this.entries.size
+  }
+
+  init(options: Options) {
+    this.windowMs = options.windowMs
+    if (this.timer) clearInterval(this.timer)
+    this.timer = setInterval(() => this.pruneExpired(Date.now()), Math.max(1000, this.windowMs))
+    this.timer.unref()
+  }
+
+  private pruneExpired(now: number) {
+    for (const [k, v] of this.entries) {
+      if (v.resetTime.getTime() <= now) this.entries.delete(k)
+    }
+  }
+
+  get(key: string): ClientRateLimitInfo | undefined {
+    const entry = this.entries.get(key)
+    if (!entry) return undefined
+    if (entry.resetTime.getTime() <= Date.now()) {
+      this.entries.delete(key)
+      return undefined
+    }
+    return { totalHits: entry.totalHits, resetTime: entry.resetTime }
+  }
+
+  increment(key: string): ClientRateLimitInfo {
+    const now = Date.now()
+    const existing = this.entries.get(key)
+    if (existing && existing.resetTime.getTime() > now) {
+      existing.totalHits++
+      // Refresh recency so actively rate-limited keys are not evicted by one-shot key spray.
+      this.entries.delete(key)
+      this.entries.set(key, existing)
+      return { totalHits: existing.totalHits, resetTime: existing.resetTime }
+    }
+    if (existing) this.entries.delete(key)
+    if (this.entries.size >= this.maxKeys) {
+      const target = Math.max(0, this.maxKeys - Math.max(1, Math.min(64, Math.floor(this.maxKeys / 100))))
+      for (const oldest of this.entries.keys()) {
+        this.entries.delete(oldest)
+        if (this.entries.size <= target) break
+      }
+    }
+    const fresh = { totalHits: 1, resetTime: new Date(now + this.windowMs) }
+    this.entries.set(key, fresh)
+    return { totalHits: fresh.totalHits, resetTime: fresh.resetTime }
+  }
+
+  decrement(key: string) {
+    const entry = this.entries.get(key)
+    if (entry && entry.resetTime.getTime() > Date.now() && entry.totalHits > 0) entry.totalHits--
+  }
+
+  resetKey(key: string) {
+    this.entries.delete(key)
+  }
+
+  resetAll() {
+    this.entries.clear()
+  }
+
+  shutdown() {
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = undefined
+    }
+  }
+}
+
 const limiter = (limit: number) =>
   rateLimit({
     windowMs: 60000,
     limit,
+    store: new BoundedRateLimitStore(10000),
     message: { error: { code: 'RATE_LIMIT', message: 'Wait one minute and try again.', details: {} } },
   })
 items.use('/share/:code', limiter(240))
 const unlockLimit = rateLimit({
   windowMs: 60000,
   limit: 10,
+  store: new BoundedRateLimitStore(10000),
   keyGenerator: (req) => String(req.params.code),
   message: { error: { code: 'RATE_LIMIT', message: 'Wait a minute before trying again.', details: {} } },
 })
@@ -179,13 +261,28 @@ async function getOwner(req: express.Request) {
 items.get('/items', async (req, res) => {
   const count = Math.min(100, Math.max(1, Number(req.query.limit) || 30)),
     uid = owner(req)
+  const type = typeof req.query.type === 'string' && req.query.type ? req.query.type : null
+  const q = String(req.query.q || '').slice(0, 512)
+  const cursor = typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : null
+  const params: unknown[] = [uid]
+  const where = ['owner_id=$1', 'deleted_at is null']
+  if (type) {
+    params.push(type)
+    where.push(`type=$${params.length}`)
+  }
+  if (q) {
+    params.push('%' + q + '%')
+    where.push(`title ilike $${params.length}`)
+  }
+  if (cursor) {
+    params.push(cursor)
+    where.push(`(created_at,id)<(select created_at,id from items where id=$${params.length} and owner_id=$1)`)
+  }
+  params.push(count + 1)
   const result = (
     await db.query(
-      `select * from items where owner_id=$1 and deleted_at is null
-  and ($2::text is null or type=$2) and title ilike '%' || $3 || '%'
-  and ($4::uuid is null or (created_at,id)<(select created_at,id from items where id=$4 and owner_id=$1))
-  order by created_at desc,id desc limit $5`,
-      [uid, req.query.type, String(req.query.q || '').slice(0, 512), req.query.cursor, count + 1],
+      `select * from items where ${where.join(' and ')} order by created_at desc,id desc limit $${params.length}`,
+      params,
     )
   ).rows
   res.json({
@@ -212,7 +309,11 @@ items.patch('/items/:id', async (req, res) => {
       (!expires || Number.isFinite(Date.parse(expires))),
   )
   const hash =
-    visibility === 'password' ? (b.password ? await argon.hash(password(b.password)) : i.password_hash) : null
+    visibility === 'password'
+      ? b.password
+        ? await hashPassword(password(b.password))
+        : i.password_hash
+      : null
   check(visibility !== 'password' || hash, 400, 'NEW_PASSWORD_REQUIRED')
   const match = Number(req.get('if-match')?.replaceAll('"', ''))
   check(match === i.version_lock, 409, 'STALE_VERSION')
@@ -245,7 +346,7 @@ items.post('/share/:code/unlock', limiter(20), unlockLimit, async (req, res) => 
   check(i && !i.deleted_at && i.visibility === 'password', 404, 'NOT_FOUND')
   check(!i.expires_at || i.expires_at > new Date(), 410, 'LINK_EXPIRED')
   check(
-    typeof req.body?.password === 'string' && (await argon.verify(i.password_hash, req.body.password)),
+    typeof req.body?.password === 'string' && (await verifyPassword(i.password_hash, req.body.password)),
     403,
     'INCORRECT_PASSWORD',
   )
@@ -345,7 +446,7 @@ items.post('/share/:code/events', async (req, res) => {
     await c.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [i.id + session])
     const prev = (
       await c.query(
-        "select id from view_events where item_id=$1 and session_id=$2 and updated_at>now()-interval '30 minutes' order by id desc limit 1",
+        "select id,completion_pct from view_events where item_id=$1 and session_id=$2 and updated_at>now()-interval '30 minutes' order by id desc limit 1 for update",
         [i.id, session],
       )
     ).rows[0]
@@ -360,15 +461,20 @@ items.post('/share/:code/events', async (req, res) => {
           /Mobile/i.test(req.get('user-agent') || '') ? 'mobile' : 'desktop',
         ],
       )
-      await c.query('update items set total_views=total_views+1,unique_views=unique_views+$2 where id=$1', [
-        i.id,
-        prev ? 0 : 1,
-      ])
-    } else if (prev)
+      await c.query(
+        'update items set total_views=total_views+1,unique_views=unique_views+$2,completion_pct_count=completion_pct_count+1 where id=$1',
+        [i.id, prev ? 0 : 1],
+      )
+    } else if (prev) {
       await c.query(
         'update view_events set watch_ms=greatest(watch_ms,$2),completion_pct=greatest(completion_pct,$3),updated_at=now() where id=$1',
         [prev.id, watch, pct],
       )
+      const delta = pct - Number(prev.completion_pct)
+      if (delta > 0) {
+        await c.query('update items set completion_pct_sum=completion_pct_sum+$2 where id=$1', [i.id, delta])
+      }
+    }
   })
   res.status(204).end()
 })
@@ -376,14 +482,16 @@ items.get('/items/:id/analytics', async (req, res) => {
   const i = await getOwner(req)
   const rows = (
     await db.query(
-      'select created_at,watch_ms,completion_pct,device_type,round(avg(completion_pct) over()) as average from view_events where item_id=$1 order by id desc limit 30',
+      'select created_at,watch_ms,completion_pct,device_type from view_events where item_id=$1 order by id desc limit 30',
       [i.id],
     )
   ).rows
+  const sum = BigInt(i.completion_pct_sum || 0)
+  const count = BigInt(i.completion_pct_count || 0)
   res.json({
     total_views: Number(i.total_views),
     unique_views: Number(i.unique_views),
-    avg_completion_pct: Number(rows[0]?.average || 0),
-    recent_views: rows.map(({ average, ...r }) => r),
+    avg_completion_pct: count > 0n ? Number((sum * 2n + count) / (count * 2n)) : 0,
+    recent_views: rows,
   })
 })

@@ -1,20 +1,21 @@
 import express from 'express'
-import { randomUUID } from 'node:crypto'
-import argon from 'argon2'
-import { rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
+import { rename, rm } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import multer from 'multer'
+import { hashPassword } from './argon.js'
 import {
   check,
   code,
   db,
   driver,
   field,
+  Issue,
   limit,
   partSize,
   owner,
   tx,
-  sha,
   appURL,
   password,
   type Client,
@@ -25,6 +26,25 @@ const multipart = multer({
   dest: store.stage,
   limits: { fileSize: limit + 1, files: 1, fields: 10, fieldSize: 2048 },
 }).single('file')
+const directMultipart = multer({
+  dest: store.stage,
+  limits: { fileSize: limit < partSize ? limit + 1 : Math.max(1, partSize - 1), files: 1, fields: 10, fieldSize: 2048 },
+}).single('file')
+const directUpload: express.RequestHandler = (req, res, next) => {
+  const declaredLen =
+    req.headers['content-length'] !== undefined ? Number(req.headers['content-length']) : NaN
+  if (limit >= partSize && Number.isFinite(declaredLen) && declaredLen > partSize + 65536) {
+    res.set('Connection', 'close')
+    return next(new Issue(413, 'USE_MULTIPART'))
+  }
+  directMultipart(req, res, (err: any) => {
+    if (err?.code === 'LIMIT_FILE_SIZE' && limit >= partSize) {
+      res.set('Connection', 'close')
+      return next(new Issue(413, 'USE_MULTIPART'))
+    }
+    next(err)
+  })
+}
 const keyOf = (req: express.Request) =>
   field(req.get('Idempotency-Key') || req.body?.['Idempotency-Key'], 200)
 const partsOf = (u: any) => Math.ceil(Number(u.size_bytes) / u.part_size)
@@ -39,14 +59,14 @@ const kind = (mime: string) =>
           ? 'video'
           : 'file'
 export const summary = (item: any) => {
-  const { password_hash, owner_id, ...safe } = item
+  const { password_hash, owner_id, completion_pct_sum, completion_pct_count, ...safe } = item
   return { ...safe, share_url: appURL.origin + '/' + item.short_code }
 }
 async function options(body: any) {
   const title = field(body.title || body.filename || 'Untitled', 512, 0)
   const visibility = body.visibility || 'public'
   check(['public', 'private', 'password'].includes(visibility))
-  const password_hash = visibility === 'password' ? await argon.hash(password(body.password)) : null
+  const password_hash = visibility === 'password' ? await hashPassword(password(body.password)) : null
   const expires_at = body.expires_at || null
   check(!expires_at || Number.isFinite(Date.parse(expires_at)))
   return {
@@ -231,7 +251,7 @@ uploads.use((req, res, next) => {
   owner(req)
   next()
 })
-uploads.post(['/items', '/items/:id/versions'], multipart, async (req, res) => {
+const handleDirectUpload: express.RequestHandler = async (req, res) => {
   const file = req.file
   check(file, 400, 'FILE_REQUIRED')
   try {
@@ -253,7 +273,9 @@ uploads.post(['/items', '/items/:id/versions'], multipart, async (req, res) => {
   } finally {
     await rm(file.path, { force: true })
   }
-})
+}
+uploads.post('/items', directUpload, handleDirectUpload)
+uploads.post('/items/:id/versions', multipart, handleDirectUpload)
 uploads.post('/uploads', async (req, res) => {
   const uid = owner(req),
     key = keyOf(req),
@@ -292,34 +314,152 @@ uploads.post('/uploads', async (req, res) => {
 uploads.get('/uploads/:id', async (req, res) => {
   res.json(await tx(async (c) => describe(c, await fetchUpload(c, req))))
 })
-uploads.put(
-  '/uploads/:id/parts/:num',
-  express.raw({ type: () => true, limit: Math.max(partSize, Math.ceil(limit / 1000)) }),
-  async (req, res) => {
-    const n = Number(req.params.num),
-      bytes = req.body
-    check(driver === 'local' && Buffer.isBuffer(bytes) && Number.isInteger(n) && n > 0)
-    const etag = '"' + sha(bytes) + '"'
-    await tx(async (c) => {
-      const u = await fetchUpload(c, req)
-      check(
-        u.status === 'initiated' && n <= partsOf(u) && bytes.length === store.sizeOfPart(u, n),
-        422,
-        'PART_SIZE',
-      )
-      const prior = (
-        await c.query('select etag from upload_parts where upload_id=$1 and part_number=$2', [u.id, n])
-      ).rows[0]
-      if (prior) {
-        check(prior.etag === etag, 409, 'PART_CONFLICT')
+const maxPartBytes = Math.max(partSize, Math.ceil(limit / 1000))
+function streamPartToTemp(req: express.Request, tmp: string, maxBytes: number, expectedBytes: number) {
+  return new Promise<{ received: number; etag: string }>((resolve, reject) => {
+    const hash = createHash('sha256')
+    const out = createWriteStream(tmp, { flags: 'wx' })
+    let received = 0
+    let ended = false
+    let settled = false
+    const cleanup = () => {
+      req.off('data', onData)
+      req.off('end', onEnd)
+      req.off('aborted', onAbort)
+      req.off('close', onClose)
+      req.off('error', onError)
+      out.off('drain', onDrain)
+      out.off('finish', onFinish)
+      out.off('error', onOutError)
+    }
+    const fail = (err: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      req.pause()
+      if (!out.closed) {
+        out.once('close', () => reject(err))
+        out.destroy()
+      } else {
+        reject(err)
+      }
+    }
+    const onDrain = () => {
+      if (!settled) req.resume()
+    }
+    const onData = (chunk: Buffer) => {
+      if (settled) return
+      received += chunk.length
+      if (received > maxBytes) {
+        fail(new Issue(413, 'TOO_LARGE'))
         return
       }
-      await writeFile(store.pathFor(u.storage_key + '/' + n), bytes)
-      await c.query('insert into upload_parts values($1,$2,$3,$4)', [u.id, n, etag, bytes.length])
+      if (received > expectedBytes) {
+        fail(new Issue(422, 'PART_SIZE'))
+        return
+      }
+      hash.update(chunk)
+      if (!out.write(chunk)) req.pause()
+    }
+    const onEnd = () => {
+      ended = true
+      if (!settled) out.end()
+    }
+    const onAbort = () => fail(new Issue(400, 'UPLOAD_ABORTED'))
+    const onClose = () => {
+      if (!ended) fail(new Issue(400, 'UPLOAD_ABORTED'))
+    }
+    const onError = (err: Error) => fail(err)
+    const onOutError = (err: Error) => fail(err)
+    const onFinish = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      if (!req.complete || !ended) {
+        reject(new Issue(400, 'UPLOAD_ABORTED'))
+        return
+      }
+      resolve({ received, etag: '"' + hash.digest('hex') + '"' })
+    }
+    req.on('data', onData)
+    req.on('end', onEnd)
+    req.on('aborted', onAbort)
+    req.on('close', onClose)
+    req.on('error', onError)
+    out.on('drain', onDrain)
+    out.on('finish', onFinish)
+    out.on('error', onOutError)
+    if (req.readableAborted || req.destroyed) {
+      fail(new Issue(400, 'UPLOAD_ABORTED'))
+      return
+    }
+    if (req.readableEnded) onEnd()
+  })
+}
+uploads.put('/uploads/:id/parts/:num', async (req, res) => {
+  const n = Number(req.params.num)
+  check(driver === 'local' && Number.isInteger(n) && n > 0)
+  const uid = owner(req)
+  const u = (
+    await db.query('select * from uploads where id=$1 and owner_id=$2', [req.params.id, uid])
+  ).rows[0]
+  check(u, 404, 'NOT_FOUND')
+  check(
+    u.status === 'completed' || (u.status === 'initiated' && u.expires_at > new Date()),
+    410,
+    'EXPIRED_UPLOAD',
+  )
+  check(u.status === 'initiated' && n <= partsOf(u), 422, 'PART_SIZE')
+  const expected = store.sizeOfPart(u, n)
+  const declaredLen =
+    req.headers['content-length'] !== undefined ? Number(req.headers['content-length']) : NaN
+  if (Number.isFinite(declaredLen)) {
+    if (declaredLen > maxPartBytes) {
+      res.set('Connection', 'close')
+      throw new Issue(413, 'TOO_LARGE')
+    }
+    if (declaredLen !== expected) {
+      res.set('Connection', 'close')
+      throw new Issue(422, 'PART_SIZE')
+    }
+  }
+  const dest = store.pathFor(u.storage_key + '/' + n)
+  const tmp = dest + '.tmp-' + randomUUID()
+  try {
+    const { received, etag } = await streamPartToTemp(req, tmp, maxPartBytes, expected)
+    check(received === expected, 422, 'PART_SIZE')
+    await tx(async (c) => {
+      await c.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [u.id + ':' + n])
+      const current = (
+        await c.query('select status,expires_at from uploads where id=$1 and owner_id=$2', [u.id, uid])
+      ).rows[0]
+      check(current, 404, 'NOT_FOUND')
+      check(
+        current.status === 'completed' || (current.status === 'initiated' && current.expires_at > new Date()),
+        410,
+        'EXPIRED_UPLOAD',
+      )
+      check(current.status === 'initiated', 422, 'PART_SIZE')
+      const existing = (
+        await c.query('select etag from upload_parts where upload_id=$1 and part_number=$2', [u.id, n])
+      ).rows[0]
+      if (existing) {
+        check(existing.etag === etag, 409, 'PART_CONFLICT')
+        return
+      }
+      await rename(tmp, dest)
+      await c.query('insert into upload_parts values($1,$2,$3,$4)', [u.id, n, etag, received])
     })
     res.set('ETag', etag).status(200).end()
-  },
-)
+  } catch (err) {
+    if (err instanceof Issue && (err.status === 413 || err.status === 422)) {
+      res.set('Connection', 'close')
+    }
+    throw err
+  } finally {
+    await rm(tmp, { force: true })
+  }
+})
 uploads.post('/uploads/:id/complete', async (req, res) => {
   keyOf(req)
   const hash = field(req.body?.sha256, 64, 64),

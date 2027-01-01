@@ -50,6 +50,49 @@ export async function migrate() {
       await c.query(await readFile(new URL('../schema.sql', import.meta.url), 'utf8'))
       await c.query('insert into lumado_schema values(1)')
     }
+    if (!(await c.query('select * from lumado_schema where version=2')).rowCount) {
+      await c.query(
+        'alter table items add column if not exists completion_pct_sum bigint not null default 0, add column if not exists completion_pct_count bigint not null default 0',
+      )
+      await c.query(`
+        update items i
+        set completion_pct_sum = agg.s,
+            completion_pct_count = agg.c
+        from (
+          select item_id, coalesce(sum(completion_pct), 0)::bigint as s, count(*)::bigint as c
+          from view_events
+          group by item_id
+        ) agg
+        where i.id = agg.item_id
+          and i.completion_pct_count = 0
+          and agg.c > 0
+      `)
+      await c.query(
+        'create index if not exists idx_items_owner_created_id on items(owner_id, created_at desc, id desc) where deleted_at is null',
+      )
+      await c.query(
+        'create index if not exists idx_items_owner_type_created_id on items(owner_id, type, created_at desc, id desc) where deleted_at is null',
+      )
+      await c.query('create index if not exists idx_view_events_item_id_desc on view_events(item_id, id desc)')
+      await c.query(
+        'create index if not exists idx_comments_item_version on comments(item_id, version_no, created_at asc)',
+      )
+      await c.query('create index if not exists idx_uploads_uncleaned on uploads(created_at) where cleaned_at is null')
+      await c.query('create index if not exists idx_api_tokens_user on api_tokens(user_id, created_at desc)')
+      await c.query('create index if not exists idx_sessions_expires on sessions(expires_at)')
+      await c.query('savepoint sp_pg_trgm')
+      try {
+        await c.query('create extension if not exists pg_trgm')
+        await c.query(
+          'create index if not exists idx_items_title_trgm on items using gin (title gin_trgm_ops) where deleted_at is null',
+        )
+        await c.query('release savepoint sp_pg_trgm')
+      } catch (err: any) {
+        await c.query('rollback to savepoint sp_pg_trgm')
+        console.warn('pg_trgm unavailable; skipping trigram index:', err?.code || err?.message)
+      }
+      await c.query('insert into lumado_schema values(2)')
+    }
   })
 }
 export const limit = Number(process.env.MAX_UPLOAD_BYTES || 524288000),

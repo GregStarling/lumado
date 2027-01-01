@@ -2,6 +2,7 @@ import express from 'express'
 import cookieParser from 'cookie-parser'
 import { fileURLToPath } from 'node:url'
 import { mkdir, readFile } from 'node:fs/promises'
+import { constants as zlibConstants, createBrotliCompress, createGzip } from 'node:zlib'
 import { appURL, contentURL, db, migrate, Issue, driver, need } from './core.js'
 import { auth, identify, needsSetup } from './auth.js'
 import { items, files, previewURL } from './items.js'
@@ -35,12 +36,168 @@ app.use((req, res, next) => {
   )
   next()
 })
+const compressibleType = /^(?:text\/|application\/(?:json|javascript|xml)|image\/svg\+xml)/i
+const minCompressBytes = 1024
+function chooseEncoding(header: string | undefined): 'br' | 'gzip' | null {
+  if (!header) return null
+  let brQ = 0,
+    gzipQ = 0,
+    starQ = -1
+  for (const raw of header.split(',')) {
+    const [namePart, ...params] = raw.trim().toLowerCase().split(';')
+    const name = namePart.trim()
+    if (!name) continue
+    let q = 1
+    for (const p of params) {
+      const [k, v] = p.split('=').map((s) => s.trim())
+      if (k === 'q') {
+        const parsed = Number(v)
+        q = Number.isFinite(parsed) ? parsed : 0
+      }
+    }
+    if (name === 'br') brQ = q
+    else if (name === 'gzip') gzipQ = q
+    else if (name === '*') starQ = q
+  }
+  if (brQ === 0 && starQ > 0 && !/\bbr\b/i.test(header)) brQ = starQ
+  if (gzipQ === 0 && starQ > 0 && !/\bgzip\b/i.test(header)) gzipQ = starQ
+  if (brQ > 0 && brQ >= gzipQ) return 'br'
+  if (gzipQ > 0) return 'gzip'
+  return null
+}
+const compress: express.RequestHandler = (req, res, next) => {
+  if (req.method === 'HEAD') return next()
+  const encoding = chooseEncoding(req.headers['accept-encoding'])
+  const origWrite = res.write.bind(res)
+  const origEnd = res.end.bind(res)
+  let decided = false
+  let encoder: ReturnType<typeof createBrotliCompress> | ReturnType<typeof createGzip> | null = null
+  let pending: Buffer[] = []
+  let pendingBytes = 0
+  const toBuf = (chunk: any, enc?: BufferEncoding) =>
+    Buffer.isBuffer(chunk) ? chunk : typeof chunk === 'string' ? Buffer.from(chunk, enc) : Buffer.from(chunk)
+  const isCompressible = () => {
+    if (res.statusCode < 200 || res.statusCode === 204 || res.statusCode === 304) return false
+    if (res.getHeader('content-encoding') || res.getHeader('content-range')) return false
+    const ct = String(res.getHeader('content-type') || '')
+    return compressibleType.test(ct)
+  }
+  const startCompression = () => {
+    decided = true
+    res.removeHeader('content-length')
+    res.setHeader('content-encoding', encoding!)
+    res.vary('Accept-Encoding')
+    const etag = res.getHeader('etag')
+    if (typeof etag === 'string' && etag.startsWith('"')) res.setHeader('etag', 'W/' + etag)
+    encoder =
+      encoding === 'br'
+        ? createBrotliCompress({ params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+        : createGzip({ level: 6 })
+    let resDraining = false
+    encoder.on('data', (chunk) => {
+      if (!origWrite(chunk) && encoder) {
+        encoder.pause()
+        resDraining = true
+        res.once('drain', () => {
+          resDraining = false
+          encoder?.resume()
+        })
+      }
+    })
+    encoder.on('drain', () => {
+      if (!resDraining) res.emit('drain')
+    })
+    encoder.on('end', () => origEnd())
+    encoder.on('error', () => res.destroy())
+    res.once('close', () => encoder?.destroy())
+    for (const buf of pending) encoder.write(buf)
+    pending = []
+    pendingBytes = 0
+  }
+  const passThrough = () => {
+    decided = true
+    for (const buf of pending) origWrite(buf)
+    pending = []
+    pendingBytes = 0
+  }
+  res.write = ((chunk: any, encOrCb?: any, cb?: any) => {
+    const enc = typeof encOrCb === 'string' ? (encOrCb as BufferEncoding) : undefined
+    const done = typeof encOrCb === 'function' ? encOrCb : cb
+    if (!decided) {
+      if (res.headersSent || !encoding || !isCompressible()) {
+        passThrough()
+        return origWrite(chunk, encOrCb, cb)
+      }
+      const cl = Number(res.getHeader('content-length'))
+      if (Number.isFinite(cl) && cl < minCompressBytes) {
+        res.vary('Accept-Encoding')
+        passThrough()
+        return origWrite(chunk, encOrCb, cb)
+      }
+      const buf = toBuf(chunk, enc)
+      if (Number.isFinite(cl) && cl >= minCompressBytes) {
+        startCompression()
+        return encoder!.write(buf, done)
+      }
+      pending.push(buf)
+      pendingBytes += buf.length
+      if (pendingBytes >= minCompressBytes) {
+        startCompression()
+        if (done) done()
+        return true
+      }
+      if (done) done()
+      return true
+    }
+    if (encoder) return encoder.write(toBuf(chunk, enc), done)
+    return origWrite(chunk, encOrCb, cb)
+  }) as typeof res.write
+  res.end = ((chunk?: any, encOrCb?: any, cb?: any) => {
+    const hasChunk = chunk !== undefined && chunk !== null && typeof chunk !== 'function'
+    const enc = typeof encOrCb === 'string' ? (encOrCb as BufferEncoding) : undefined
+    const done = typeof chunk === 'function' ? chunk : typeof encOrCb === 'function' ? encOrCb : cb
+    const buf = hasChunk ? toBuf(chunk, enc) : undefined
+    if (!decided) {
+      const total = pendingBytes + (buf ? buf.length : 0)
+      if (!res.headersSent && isCompressible()) res.vary('Accept-Encoding')
+      if (!res.headersSent && encoding && total >= minCompressBytes && isCompressible()) {
+        if (buf) pending.push(buf)
+        startCompression()
+        encoder!.end(done)
+        return res
+      }
+      passThrough()
+      return buf ? origEnd(buf, done) : origEnd(done)
+    }
+    if (encoder) {
+      if (buf) encoder.write(buf)
+      encoder.end(done)
+      return res
+    }
+    return origEnd(chunk, encOrCb, cb)
+  }) as typeof res.end
+  next()
+}
+app.use(compress)
 app.get('/health', async (req, res) => {
   await db.query('select 1')
   res.json({ ready: true })
 })
-app.get('/app.js', (req, res) => res.sendFile(fileURLToPath(new URL('./web/app.js', import.meta.url))))
-app.use(express.static(fileURLToPath(assets), { index: false, redirect: false }))
+const staticCache = 'public, max-age=300, must-revalidate'
+app.get('/app.js', (req, res) => {
+  res.set('Cache-Control', staticCache)
+  res.sendFile(fileURLToPath(new URL('./web/app.js', import.meta.url)))
+})
+app.use(
+  express.static(fileURLToPath(assets), {
+    index: false,
+    redirect: false,
+    etag: true,
+    setHeaders: (res, filePath) => {
+      if (/\.(?:js|css|svg)$/i.test(filePath)) res.set('Cache-Control', staticCache)
+    },
+  }),
+)
 app.use(
   '/api/v1',
   cookieParser(),
