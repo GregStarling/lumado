@@ -144,10 +144,54 @@ CREATE TABLE jobs (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_jobs_poll ON jobs(run_after) WHERE state = 'queued';
+CREATE INDEX IF NOT EXISTS idx_jobs_running ON jobs(updated_at) WHERE state = 'running';
 CREATE TABLE sessions (
   token_hash text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at timestamptz NOT NULL DEFAULT now() + interval '30 days'
 );
 CREATE INDEX idx_events_session ON view_events(item_id,session_id,updated_at DESC);
+CREATE OR REPLACE FUNCTION record_view_event(
+  p_item_id UUID,
+  p_viewer_id UUID,
+  p_session_id TEXT,
+  p_ip_hash TEXT,
+  p_device_type TEXT,
+  p_started BOOLEAN,
+  p_watch_ms INTEGER DEFAULT 0,
+  p_completion_pct INTEGER DEFAULT 0
+) RETURNS VOID
+LANGUAGE plpgsql
+VOLATILE
+AS $$
+DECLARE
+  v_prev_id BIGINT;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('view:' || p_item_id::text || ':' || p_session_id, 0));
+
+  SELECT id INTO v_prev_id
+  FROM view_events
+  WHERE item_id = p_item_id
+    AND session_id = p_session_id
+    AND updated_at > now() - interval '30 minutes'
+  ORDER BY id DESC
+  LIMIT 1;
+
+  IF p_started THEN
+    INSERT INTO view_events (item_id, viewer_id, session_id, ip_hash, device_type)
+    VALUES (p_item_id, p_viewer_id, p_session_id, p_ip_hash, p_device_type);
+
+    UPDATE items
+    SET total_views = total_views + 1,
+        unique_views = unique_views + CASE WHEN v_prev_id IS NULL THEN 1 ELSE 0 END
+    WHERE id = p_item_id;
+  ELSIF v_prev_id IS NOT NULL THEN
+    UPDATE view_events
+    SET watch_ms = GREATEST(watch_ms, p_watch_ms),
+        completion_pct = GREATEST(completion_pct, p_completion_pct::smallint),
+        updated_at = now()
+    WHERE id = v_prev_id;
+  END IF;
+END;
+$$;
 INSERT INTO jobs (kind,payload,state) VALUES ('cleanup_uploads','{}','queued');

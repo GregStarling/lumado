@@ -26,7 +26,18 @@ export const appURL = origin('APP_ORIGIN'),
 if (appURL.hostname === contentURL.hostname) throw Error('Use separate hostnames for app and media.')
 const secret = need('APP_SECRET')
 if (Buffer.byteLength(secret) < 32) throw Error('APP_SECRET requires 32 random bytes or more')
-export const db = new pg.Pool({ connectionString: need('DATABASE_URL'), connectionTimeoutMillis: 10000 })
+export function parsePoolMax(raw = process.env.PG_POOL_MAX): number {
+  if (raw === undefined || raw.trim() === '') return 20
+  const n = Number(raw)
+  if (!Number.isFinite(n) || !Number.isInteger(n)) return 20
+  return Math.min(100, Math.max(5, n))
+}
+export const poolMax = parsePoolMax()
+export const db = new pg.Pool({
+  connectionString: need('DATABASE_URL'),
+  connectionTimeoutMillis: 10000,
+  max: poolMax,
+})
 export type Client = pg.PoolClient
 export async function tx<T>(op: (c: Client) => Promise<T>) {
   const c = await db.connect()
@@ -42,6 +53,49 @@ export async function tx<T>(op: (c: Client) => Promise<T>) {
     c.release()
   }
 }
+export const recordViewEventSQL = `CREATE OR REPLACE FUNCTION record_view_event(
+  p_item_id UUID,
+  p_viewer_id UUID,
+  p_session_id TEXT,
+  p_ip_hash TEXT,
+  p_device_type TEXT,
+  p_started BOOLEAN,
+  p_watch_ms INTEGER DEFAULT 0,
+  p_completion_pct INTEGER DEFAULT 0
+) RETURNS VOID
+LANGUAGE plpgsql
+VOLATILE
+AS $$
+DECLARE
+  v_prev_id BIGINT;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('view:' || p_item_id::text || ':' || p_session_id, 0));
+
+  SELECT id INTO v_prev_id
+  FROM view_events
+  WHERE item_id = p_item_id
+    AND session_id = p_session_id
+    AND updated_at > now() - interval '30 minutes'
+  ORDER BY id DESC
+  LIMIT 1;
+
+  IF p_started THEN
+    INSERT INTO view_events (item_id, viewer_id, session_id, ip_hash, device_type)
+    VALUES (p_item_id, p_viewer_id, p_session_id, p_ip_hash, p_device_type);
+
+    UPDATE items
+    SET total_views = total_views + 1,
+        unique_views = unique_views + CASE WHEN v_prev_id IS NULL THEN 1 ELSE 0 END
+    WHERE id = p_item_id;
+  ELSIF v_prev_id IS NOT NULL THEN
+    UPDATE view_events
+    SET watch_ms = GREATEST(watch_ms, p_watch_ms),
+        completion_pct = GREATEST(completion_pct, p_completion_pct::smallint),
+        updated_at = now()
+    WHERE id = v_prev_id;
+  END IF;
+END;
+$$`
 export async function migrate() {
   await tx(async (c) => {
     await c.query('select pg_advisory_xact_lock(173818)')
@@ -50,6 +104,16 @@ export async function migrate() {
       await c.query(await readFile(new URL('../schema.sql', import.meta.url), 'utf8'))
       await c.query('insert into lumado_schema values(1)')
     }
+    if (
+      !(
+        await c.query(
+          "select 1 from pg_indexes where schemaname = current_schema() and indexname = 'idx_jobs_running'",
+        )
+      ).rowCount
+    ) {
+      await c.query("create index if not exists idx_jobs_running on jobs(updated_at) where state = 'running'")
+    }
+    await c.query(recordViewEventSQL)
   })
 }
 export const limit = Number(process.env.MAX_UPLOAD_BYTES || 524288000),

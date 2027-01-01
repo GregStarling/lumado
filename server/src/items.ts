@@ -3,7 +3,7 @@ import { pipeline } from 'node:stream/promises'
 import { randomUUID } from 'node:crypto'
 import { rateLimit } from 'express-rate-limit'
 import argon from 'argon2'
-import { anon, check, contentURL, cookies, db, field, owner, password, sign, tx } from './core.js'
+import { anon, check, contentURL, cookies, db, field, owner, password, sign } from './core.js'
 import { stream } from './storage.js'
 import { summary } from './uploads.js'
 export const items = express.Router()
@@ -341,35 +341,17 @@ items.post('/share/:code/events', async (req, res) => {
     pct = Math.round(Number(b.completion_pct) || 0)
   check(watch >= 0 && watch <= 2147483647 && pct >= 0 && pct <= 100)
   const hash = sign('ip', new Date().toISOString().slice(0, 10), req.ip)
-  await tx(async (c) => {
-    await c.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [i.id + session])
-    const prev = (
-      await c.query(
-        "select id from view_events where item_id=$1 and session_id=$2 and updated_at>now()-interval '30 minutes' order by id desc limit 1",
-        [i.id, session],
-      )
-    ).rows[0]
-    if (started) {
-      await c.query(
-        'insert into view_events(item_id,viewer_id,session_id,ip_hash,device_type) values($1,$2,$3,$4,$5)',
-        [
-          i.id,
-          res.locals.user?.id,
-          session,
-          hash,
-          /Mobile/i.test(req.get('user-agent') || '') ? 'mobile' : 'desktop',
-        ],
-      )
-      await c.query('update items set total_views=total_views+1,unique_views=unique_views+$2 where id=$1', [
-        i.id,
-        prev ? 0 : 1,
-      ])
-    } else if (prev)
-      await c.query(
-        'update view_events set watch_ms=greatest(watch_ms,$2),completion_pct=greatest(completion_pct,$3),updated_at=now() where id=$1',
-        [prev.id, watch, pct],
-      )
-  })
+  const device = /Mobile/i.test(req.get('user-agent') || '') ? 'mobile' : 'desktop'
+  await db.query('select record_view_event($1,$2,$3,$4,$5,$6,$7,$8)', [
+    i.id,
+    res.locals.user?.id ?? null,
+    session,
+    hash,
+    device,
+    started,
+    watch,
+    pct,
+  ])
   res.status(204).end()
 })
 items.get('/items/:id/analytics', async (req, res) => {
