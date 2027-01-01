@@ -113,13 +113,37 @@ const server =
     : app.listen(Number(process.env.PORT || 8080), process.env.BIND || '127.0.0.1', () =>
         console.log('Lumado listening at ' + appURL.origin),
       )
+const rawGrace = process.env.SHUTDOWN_GRACE_MS?.trim()
+const parsedGrace = rawGrace ? Number(rawGrace) : Number.NaN
+const shutdownGraceMs = Number.isFinite(parsedGrace)
+  ? Math.min(60000, Math.max(50, Math.trunc(parsedGrace)))
+  : 5000
 let closing = false
 async function close() {
   if (closing) return
   closing = true
   stop?.()
-  if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
-  await db.end()
+  if (server) {
+    await new Promise<void>((resolve) => {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        server.closeAllConnections?.()
+        finish()
+      }, shutdownGraceMs)
+      timer.unref()
+      server.close(finish)
+      server.closeIdleConnections?.()
+    })
+  }
+  await db.end().catch((err: any) => {
+    console.error('PG pool close error:', err?.code || err?.message || err)
+  })
 }
 process.once('SIGINT', close)
 process.once('SIGTERM', close)

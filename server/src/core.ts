@@ -27,6 +27,9 @@ if (appURL.hostname === contentURL.hostname) throw Error('Use separate hostnames
 const secret = need('APP_SECRET')
 if (Buffer.byteLength(secret) < 32) throw Error('APP_SECRET requires 32 random bytes or more')
 export const db = new pg.Pool({ connectionString: need('DATABASE_URL'), connectionTimeoutMillis: 10000 })
+db.on('error', (err: any) => {
+  console.error('PG pool idle client error:', err?.code || err?.message || err)
+})
 export type Client = pg.PoolClient
 export async function tx<T>(op: (c: Client) => Promise<T>) {
   const c = await db.connect()

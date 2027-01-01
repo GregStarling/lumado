@@ -18,7 +18,7 @@ COPY --from=build /build/package.json /build/schema.sql ./
 COPY --from=build /build/node_modules node_modules
 COPY --from=build /build/dist dist
 COPY --from=build /build/public public
-ENV NODE_ENV=production PORT=8080 BIND=0.0.0.0 LOCAL_STORAGE_PATH=/data/media
+ENV NODE_ENV=production PORT=8080 BIND=0.0.0.0 LOCAL_STORAGE_PATH=/data/media MALLOC_ARENA_MAX=2
 EXPOSE 8080
 USER node
 CMD ["node","dist/index.js"]

@@ -27,6 +27,7 @@ const ffmpeg = (path: string, ...out: string[]) =>
     killSignal: 'SIGKILL',
   })
 const maxPixels = 100000000
+const largeJpegPixels = 16_000_000
 sharp.cache(false)
 sharp.concurrency(2)
 async function processFile(v: any, cwd: string) {
@@ -84,7 +85,13 @@ async function processFile(v: any, cwd: string) {
         : mime === 'image/webp'
           ? 'view.webp'
           : 'view.png'
-    await (animated ? image.gif({ keepDuplicateFrames: true }) : image.rotate()).toFile(join(cwd, output))
+    const largeJpeg = mime === 'image/jpeg' && (m.width ?? 0) * (m.height ?? 0) > largeJpegPixels
+    const view = animated
+      ? image.gif({ keepDuplicateFrames: true })
+      : largeJpeg
+        ? image.rotate().jpeg({ optimiseCoding: false })
+        : image.rotate()
+    await view.toFile(join(cwd, output))
     await save('view', output, mime)
   } else if (mime && ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'].includes(mime)) {
     type = 'video'
@@ -126,16 +133,34 @@ async function processFile(v: any, cwd: string) {
       '+faststart',
       join(cwd, 'playback.mp4'),
     )
-    await ffmpeg(
-      file,
-      '-ss',
-      duration > 2000 ? '1' : '0',
-      '-frames:v',
-      '1',
-      '-vf',
-      'scale=min(iw\\,1280):-2',
-      join(cwd, 'poster.jpg'),
-    )
+    const posterPath = join(cwd, 'poster.jpg')
+    const extractPoster = async (seek: string) => {
+      await rm(posterPath, { force: true })
+      await ffmpeg(
+        file,
+        '-ss',
+        seek,
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=min(iw\\,1280):-2',
+        posterPath,
+      )
+      const info = await stat(posterPath).catch(() => null)
+      return !!info && info.size > 0
+    }
+    let hasPoster = false
+    if (duration > 2000) {
+      try {
+        hasPoster = await extractPoster('1')
+      } catch {
+        hasPoster = false
+      }
+    }
+    if (!hasPoster) {
+      const ok = await extractPoster('0')
+      check(ok, 422, 'INVALID_VIDEO')
+    }
     poster = await save('poster', 'poster.jpg', 'image/jpeg')
     playback = await save('view', 'playback.mp4', 'video/mp4')
   } else {
