@@ -29,7 +29,7 @@ private actor TextIndexer {
   var onLinkSettings: () -> Void = {}
   @Published var comparing = false
   @Published var tool = Tool.arrow {
-    willSet { if newValue != tool { flushPendingEdit() } }
+    willSet { if newValue != tool { flushPendingEdit(keepSelection: false) } }
   }
   @Published var color = Color(red: 1, green: 0.31, blue: 0.20)
   @Published var spotlightColor = Color(red: 1, green: 0.35, blue: 0.55)
@@ -39,17 +39,71 @@ private actor TextIndexer {
   @Published var notice = ""
   @Published var failure: String?
   @Published var activeMark: Int? {
-    willSet { if newValue != activeMark { flushPendingEdit() } }
+    willSet { if newValue != activeMark { flushPendingEdit(keepSelection: false) } }
   }
   @Published var zoom: CGFloat = 1
   @Published var indexing = false
-  // Un-published live preview override for debounced arrow-key nudging so rapid
-  // repeats stay <0.5 ms while `current` and any mutating/exporting action always
-  // observe exact, flushed coordinates.
+  // Un-published live preview override for debounced arrow-key nudging and 60 Hz
+  // ColorPicker dragging so rapid ticks stay <0.5 ms while `current` and any
+  // mutating/exporting action always observe exact, flushed coordinates/colors.
   var pendingMarkOverride: (captureID: String, index: Int, mark: Mark)?
   var onFlushPendingEdit: (() -> Void)?
-  func flushPendingEdit() {
+  var onPendingMarkChanged: (() -> Void)?
+  var restyleDebounceInterval: TimeInterval = 0.18
+  private var pendingRestyle: (captureID: String, index: Int, mark: Mark)?
+  nonisolated(unsafe) private var restyleWorkItem: DispatchWorkItem?
+  var hasPendingRestyle: Bool { pendingRestyle != nil }
+
+  func flushPendingEdit(keepSelection: Bool = true) {
+    flushPendingRestyle(keepSelection: keepSelection)
     onFlushPendingEdit?()
+  }
+
+  private func scheduleRestyleFlush() {
+    restyleWorkItem?.cancel()
+    let item = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        self?.flushPendingRestyle(keepSelection: true)
+      }
+    }
+    restyleWorkItem = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + restyleDebounceInterval, execute: item)
+  }
+
+  private func discardPendingRestyle() {
+    restyleWorkItem?.cancel()
+    restyleWorkItem = nil
+    guard let pending = pendingRestyle else { return }
+    pendingRestyle = nil
+    if pendingMarkOverride?.captureID == pending.captureID {
+      pendingMarkOverride = nil
+    }
+    onPendingMarkChanged?()
+  }
+
+  private func flushPendingRestyle(keepSelection: Bool) {
+    restyleWorkItem?.cancel()
+    restyleWorkItem = nil
+    guard let pending = pendingRestyle else { return }
+    pendingRestyle = nil
+    if pendingMarkOverride?.captureID == pending.captureID {
+      pendingMarkOverride = nil
+    }
+    guard selected == pending.captureID,
+      var art = current?.art,
+      art.marks.indices.contains(pending.index)
+    else {
+      onPendingMarkChanged?()
+      return
+    }
+    art.marks[pending.index] = pending.mark
+    edit(art)
+    if keepSelection && selected == pending.captureID && tool == .select,
+      let marks = current?.art.marks, marks.indices.contains(pending.index)
+    {
+      activeMark = pending.index
+    }
+    onPendingMarkChanged?()
   }
   var onCapture: (Region?, Capture?) -> Void = { _, _ in }
   var onScroll: () -> Void = {}
@@ -64,6 +118,10 @@ private actor TextIndexer {
   var onPreview: (Capture) -> Void = { _ in }
   var onOpen: () -> Void = {}
   var onPin: (CGImage) -> Void = { _ in }
+  func pinCurrent() {
+    flushPendingEdit()
+    if let image = preview { onPin(image) }
+  }
   var onImport: () -> Void = {}
   var indexingJobs = [String: Task<Void, Never>]()
   var current: Capture? {
@@ -102,6 +160,27 @@ private actor TextIndexer {
     edit(art)
     activeMark = i
   }
+  private func restyleColor(_ value: Color) {
+    let rgb = components(value)
+    guard let captureID = selected, let i = activeMark, let art = current?.art,
+      art.marks.indices.contains(i)
+    else { return }
+    if art.marks[i].rgb == rgb { return }
+    if let pending = pendingRestyle, pending.captureID != captureID || pending.index != i {
+      flushPendingRestyle(keepSelection: true)
+    } else if pendingRestyle == nil {
+      onFlushPendingEdit?()
+    }
+    guard selected == captureID, activeMark == i, let refreshed = current?.art,
+      refreshed.marks.indices.contains(i)
+    else { return }
+    var updated = pendingRestyle?.mark ?? refreshed.marks[i]
+    updated.rgb = rgb
+    pendingRestyle = (captureID: captureID, index: i, mark: updated)
+    pendingMarkOverride = (captureID: captureID, index: i, mark: updated)
+    onPendingMarkChanged?()
+    scheduleRestyleFlush()
+  }
   var canSetColor: Bool {
     ![Tool.blur, .pixelate, .redact, .crop].contains(selectedMark?.kind ?? tool)
   }
@@ -116,7 +195,7 @@ private actor TextIndexer {
     set {
       guard canSetColor else { return }
       if selectedMark != nil {
-        restyle { $0.rgb = components(newValue) }
+        restyleColor(newValue)
       } else if tool == .spotlight {
         spotlightColor = newValue
       } else {
@@ -139,8 +218,11 @@ private actor TextIndexer {
       index(item, nil)
     }
   }
+  deinit {
+    restyleWorkItem?.cancel()
+  }
   func select(_ snapshot: Capture, source: CGImage? = nil) {
-    flushPendingEdit()
+    flushPendingEdit(keepSelection: false)
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
     dismissPreview()
     outgoing = nil
@@ -338,6 +420,7 @@ private actor TextIndexer {
       scans[item.id] = nil
       items.removeAll { $0.id == item.id }
       if wasSelected {
+        discardPendingRestyle()
         pendingMarkOverride = nil
         outgoing = nil
         reviewing = false
@@ -359,6 +442,7 @@ private actor TextIndexer {
     if let id = outgoing?.earlier?.id { protected.insert(id) }
     if let id = captioning?.id { protected.insert(id) }
     if let id = pendingMarkOverride?.captureID { protected.insert(id) }
+    if let id = pendingRestyle?.captureID { protected.insert(id) }
     if let selected,
       protectSelected || reviewing || !undoList.isEmpty || !redoList.isEmpty
     {

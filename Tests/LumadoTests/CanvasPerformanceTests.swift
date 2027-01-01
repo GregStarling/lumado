@@ -467,4 +467,104 @@ final class CanvasPerformanceTests: XCTestCase {
     XCTAssertFalse(view.hasPendingNudge)
     XCTAssertNil(studio.pendingMarkOverride)
   }
+
+  @MainActor func testDebouncedColorPickerDragSingleUndoLiveOverlayAndPinFlush() async throws {
+    _ = NSApplication.shared
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let studio = try Studio(at: dir)
+    defer {
+      studio.indexingJobs.values.forEach { $0.cancel() }
+      try? FileManager.default.removeItem(at: dir)
+    }
+
+    studio.add(try makeWhiteImage(width: 800, height: 400), title: "ColorTarget", showPreview: false)
+    let startMark = Mark(
+      kind: .rectangle, points: [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.8)],
+      rgb: [1, 0, 0], width: 12)
+    studio.edit(Artwork(marks: [startMark]))
+    let startArt = try XCTUnwrap(studio.current?.art)
+
+    let view = DrawingView(studio: studio)
+    view.nudgeDebounceInterval = 0.08
+    studio.restyleDebounceInterval = 0.08
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    window.contentView = view
+    view.layoutSubtreeIfNeeded()
+
+    studio.tool = .select
+    studio.activeMark = 0
+    let undoBefore = studio.undoList.count
+
+    // 1. 60-tick rapid ColorPicker drag -> deferred commit, 0 undo growth during drag, live overlay color
+    let t0 = CFAbsoluteTimeGetCurrent()
+    for tick in 1...60 {
+      let t = CGFloat(tick) / 60.0
+      studio.toolbarColor = Color(.sRGB, red: 1.0 - t, green: t, blue: 0.25)
+    }
+    let dragMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+    XCTAssertLessThan(dragMs, 50.0, "60-tick ColorPicker drag should stay fast (measured \(dragMs) ms)")
+    XCTAssertTrue(studio.hasPendingRestyle)
+    XCTAssertEqual(studio.undoList.count, undoBefore, "60-tick ColorPicker drag must not push 60 undo entries")
+    let liveMark = try XCTUnwrap(studio.current?.art.marks.first)
+    XCTAssertEqual(liveMark.rgb[0], 0.0, accuracy: 0.01)
+    XCTAssertEqual(liveMark.rgb[1], 1.0, accuracy: 0.01)
+    XCTAssertEqual(liveMark.rgb[2], 0.25, accuracy: 0.01)
+
+    // Live overlay displays the new green border before debounce flush
+    let liveComposite = try compositeView(view, scale: 1)
+    let liveBorderPx = try pixelRGBA(in: liveComposite, x: 80, yFromBottom: 100)
+    XCTAssertGreaterThan(liveBorderPx.1, 200, "Overlay should show live green stroke before flush")
+
+    // Wait for debounce timer to flush into a single undo entry
+    try await Task.sleep(for: .milliseconds(160))
+    XCTAssertFalse(studio.hasPendingRestyle)
+    XCTAssertEqual(studio.undoList.count, undoBefore + 1, "60-tick drag must coalesce into 1 undo step")
+    XCTAssertEqual(studio.activeMark, 0, "Selection must remain active after color restyle flush")
+
+    // Single undo reverts cleanly to exact pre-drag color
+    studio.undo()
+    XCTAssertEqual(studio.current?.art, startArt)
+
+    // 2. Pin button flushes pending arrow nudge synchronously before invoking onPin(image)
+    studio.tool = .select
+    studio.activeMark = 0
+    let preNudgePNG = try Raster.encode(XCTUnwrap(studio.preview))
+    for _ in 0..<6 {
+      view.keyDown(with: key(window, 124, [.option]))
+    }
+    XCTAssertTrue(view.hasPendingNudge)
+    var pinnedImage: CGImage?
+    studio.onPin = { pinnedImage = $0 }
+    studio.pinCurrent()
+    XCTAssertFalse(view.hasPendingNudge)
+    let pinnedNudgePNG = try Raster.encode(XCTUnwrap(pinnedImage))
+    XCTAssertNotEqual(pinnedNudgePNG, preNudgePNG, "Pin must include flushed arrow nudge")
+    XCTAssertEqual(pinnedNudgePNG, try Raster.encode(XCTUnwrap(studio.preview)))
+
+    // 3. Pin button flushes pending ColorPicker drag synchronously before invoking onPin(image)
+    studio.tool = .select
+    studio.activeMark = 0
+    let preColorPNG = try Raster.encode(XCTUnwrap(studio.preview))
+    studio.toolbarColor = Color(.sRGB, red: 0, green: 0, blue: 1)
+    XCTAssertTrue(studio.hasPendingRestyle)
+    pinnedImage = nil
+    studio.pinCurrent()
+    XCTAssertFalse(studio.hasPendingRestyle)
+    let pinnedColorPNG = try Raster.encode(XCTUnwrap(pinnedImage))
+    XCTAssertNotEqual(pinnedColorPNG, preColorPNG, "Pin must include flushed color restyle")
+    XCTAssertEqual(pinnedColorPNG, try Raster.encode(XCTUnwrap(studio.preview)))
+
+    // 4. Deleting selected capture mid-color-drag cleans up safely
+    studio.tool = .select
+    studio.activeMark = 0
+    studio.toolbarColor = Color(.sRGB, red: 0.5, green: 0.2, blue: 0.8)
+    XCTAssertTrue(studio.hasPendingRestyle)
+    if let cap = studio.items.first(where: { $0.id == studio.selected }) {
+      studio.remove(cap)
+    }
+    XCTAssertFalse(studio.hasPendingRestyle)
+    XCTAssertNil(studio.pendingMarkOverride)
+  }
 }

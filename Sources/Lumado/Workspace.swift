@@ -318,8 +318,8 @@ struct Workspace: View {
           .accessibilityLabel(
             s.comparing ? "Edit current version" : "Compare with previous version")
       }
-      if let image = s.preview, !s.comparing {
-        Glyph("pin", "Pin above other windows") { s.onPin(image) }
+      if s.preview != nil, !s.comparing {
+        Glyph("pin", "Pin above other windows") { s.pinCurrent() }
       }
       if s.comparing {
         Button("Save both…") { s.exportPair(item, save: true) }

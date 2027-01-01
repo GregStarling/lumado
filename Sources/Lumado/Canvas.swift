@@ -147,6 +147,20 @@ struct EditorCanvas: NSViewRepresentable {
     studio.onFlushPendingEdit = { [weak self] in
       self?.flushPendingNudge()
     }
+    studio.onPendingMarkChanged = { [weak self] in
+      guard let self else { return }
+      if let pending = self.studio.pendingMarkOverride, pending.captureID == self.studio.selected {
+        if pending.mark.kind == .spotlight, self.underlay == nil,
+          let art = self.studio.current?.art, let base = self.studio.base
+        {
+          self.underlay = self.preSpotlightUnderlay(for: art, base: base)
+        }
+      } else if self.draft == nil {
+        self.underlay = nil
+      }
+      self.syncImageLayer()
+      self.invalidateOverlay()
+    }
 
     studio.$selected.dropFirst().sink { [weak self] newSelected in
       guard let self else { return }
@@ -209,7 +223,7 @@ struct EditorCanvas: NSViewRepresentable {
 
   override func viewWillMove(toWindow newWindow: NSWindow?) {
     if newWindow == nil {
-      flushPendingNudge()
+      studio.flushPendingEdit()
     }
     if let token = windowCloseObserver {
       NotificationCenter.default.removeObserver(token)
@@ -225,7 +239,7 @@ struct EditorCanvas: NSViewRepresentable {
         forName: NSWindow.willCloseNotification, object: window, queue: nil
       ) { [weak self] _ in
         MainActor.assumeIsolated {
-          self?.flushPendingNudge()
+          self?.studio.flushPendingEdit()
         }
       }
     }
@@ -238,7 +252,7 @@ struct EditorCanvas: NSViewRepresentable {
   }
 
   override func resignFirstResponder() -> Bool {
-    flushPendingNudge()
+    studio.flushPendingEdit()
     return super.resignFirstResponder()
   }
 
@@ -303,10 +317,18 @@ struct EditorCanvas: NSViewRepresentable {
     return rendered
   }
 
+  private var displayedDraft: Mark? {
+    if let draft { return draft }
+    if let pending = studio.pendingMarkOverride, pending.captureID == studio.selected {
+      return pending.mark
+    }
+    return nil
+  }
+
   private func syncImageLayer(previewOverride: CGImage?? = nil) {
     let previewImage = previewOverride ?? studio.preview
     let displayed: CGImage?
-    if let draft, draft.kind == .spotlight {
+    if let activeDraft = displayedDraft, activeDraft.kind == .spotlight {
       displayed = underlay ?? previewImage
     } else {
       displayed = previewImage
@@ -358,24 +380,27 @@ struct EditorCanvas: NSViewRepresentable {
   private func computeOverlayDirtyRect() -> CGRect {
     let f = imageFrame
     guard !f.isEmpty else { return .zero }
+    let activeDraft = displayedDraft
     var rect = CGRect.null
-    if let draft {
-      rect = rect.union(markOverlayRect(draft))
+    if let activeDraft {
+      rect = rect.union(markOverlayRect(activeDraft))
     }
     if tool == .select, let i = studio.activeMark,
       let marks = studio.current?.art.marks, marks.indices.contains(i)
     {
-      rect = rect.union(hitBox(draft ?? marks[i]).insetBy(dx: -14, dy: -14))
+      rect = rect.union(hitBox(activeDraft ?? marks[i]).insetBy(dx: -14, dy: -14))
     }
     if rect.isNull { return .zero }
     return rect.intersection(f).integral
   }
 
   private var isDrawingSpotlightOverlay: Bool {
-    guard let draft, draft.kind == .spotlight, let marks = studio.current?.art.marks else {
+    guard let activeDraft = displayedDraft, activeDraft.kind == .spotlight,
+      let marks = studio.current?.art.marks
+    else {
       return false
     }
-    if !draft.box.isEmpty { return true }
+    if !activeDraft.box.isEmpty { return true }
     return marks.contains { $0.kind == .spotlight && !$0.box.isEmpty }
   }
 
@@ -412,22 +437,23 @@ struct EditorCanvas: NSViewRepresentable {
     guard studio.preview != nil, let ctx = NSGraphicsContext.current?.cgContext else { return }
     let f = imageFrame
     guard !f.isEmpty else { return }
+    let activeDraft = displayedDraft
     ctx.saveGState()
     ctx.clip(to: f)
-    if let draft, draft.kind == .spotlight, var marks = studio.current?.art.marks {
+    if let activeDraft, activeDraft.kind == .spotlight, var marks = studio.current?.art.marks {
       if tool == .select, let i = studio.activeMark, marks.indices.contains(i) {
-        marks[i] = draft
+        marks[i] = activeDraft
       } else {
-        marks.append(draft)
+        marks.append(activeDraft)
       }
       Artwork.drawSpotlights(marks, in: originalFrame, visible: f, factor: factor)
     } else {
-      draft?.draw(originalFrame, factor: factor)
+      activeDraft?.draw(originalFrame, factor: factor)
     }
     if let i = studio.activeMark, let marks = studio.current?.art.marks, marks.indices.contains(i),
       tool == .select
     {
-      let box = hitBox(draft ?? marks[i])
+      let box = hitBox(activeDraft ?? marks[i])
       NSColor.controlAccentColor.set()
       let border = NSBezierPath(rect: box)
       border.setLineDash([5, 3], count: 2, phase: 0)
@@ -511,7 +537,7 @@ struct EditorCanvas: NSViewRepresentable {
   }
 
   override func mouseDown(with event: NSEvent) {
-    flushPendingNudge()
+    studio.flushPendingEdit()
     let p = convert(event.locationInWindow, from: nil)
     guard imageFrame.contains(p), let art = studio.current?.art else { return }
     window?.makeFirstResponder(self)
@@ -652,7 +678,7 @@ struct EditorCanvas: NSViewRepresentable {
 
   override func keyDown(with event: NSEvent) {
     guard event.modifierFlags.intersection([.command, .control]).isEmpty else {
-      flushPendingNudge()
+      studio.flushPendingEdit()
       super.keyDown(with: event)
       return
     }
@@ -662,7 +688,7 @@ struct EditorCanvas: NSViewRepresentable {
     if let key = event.charactersIgnoringModifiers, key == "[" || key == "]",
       let marks = studio.current?.art.marks, !marks.isEmpty
     {
-      flushPendingNudge()
+      studio.flushPendingEdit()
       let forward = key == "]"
       let current = studio.activeMark ?? (forward ? -1 : 0)
       draft = nil
@@ -676,6 +702,13 @@ struct EditorCanvas: NSViewRepresentable {
       let captureID = studio.selected, var art = studio.current?.art,
       let i = studio.activeMark, art.marks.indices.contains(i), let base = studio.base
     {
+      if studio.hasPendingRestyle {
+        studio.flushPendingEdit()
+        guard let refreshed = studio.current?.art, refreshed.marks.indices.contains(i) else {
+          return
+        }
+        art = refreshed
+      }
       if let pending = pendingNudge, pending.captureID != captureID || pending.index != i {
         flushPendingNudge()
         guard let refreshed = studio.current?.art, refreshed.marks.indices.contains(i) else {
