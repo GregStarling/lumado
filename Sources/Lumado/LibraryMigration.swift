@@ -152,7 +152,8 @@ struct LibraryMigration {
     let old = try Library(at: snapshot)
     let library = try Library(at: staged)
     let existing = Set(try library.load().map(\.id))
-    for item in try old.load() where !existing.contains(item.id) {
+    let toImport = try old.load().filter { !existing.contains($0.id) }
+    for item in toImport {
       guard UUID(uuidString: item.id) != nil, !item.suffix.contains("/"),
         !item.suffix.utf8.contains(0)
       else { throw Problem("Invalid capture filename.") }
@@ -161,8 +162,8 @@ struct LibraryMigration {
       if fm.fileExists(atPath: thumbnail.path) {
         try copyFile(thumbnail, to: library.thumb(item))
       }
-      try library.insertEarlier(item)
     }
+    try library.insertEarlierBatch(toImport)
   }
 
   private func importSharing(from snapshot: URL, into staged: URL) throws {

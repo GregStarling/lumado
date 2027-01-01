@@ -18,6 +18,7 @@ struct Capture: Codable, Identifiable, Equatable {
   var text = ""
   var indexed: Bool?
   var shared: URL?
+  var suggestions: [Suggestion]?
   var image: Bool { suffix == "png" }
   var movie: Bool { ["mp4", "mov", "m4v"].contains(suffix) }
   var filename: String { id + "." + suffix }
@@ -66,6 +67,7 @@ final class Library {
         db, "SELECT details FROM captures ORDER BY rowid DESC", -1, &statement, nil) == SQLITE_OK
     else { throw failure }
     defer { sqlite3_finalize(statement) }
+    let decoder = JSONDecoder()
     var result = [Capture]()
     while true {
       let status = sqlite3_step(statement)
@@ -74,7 +76,7 @@ final class Library {
         throw failure
       }
       let data = Data(bytes: pointer, count: Int(sqlite3_column_bytes(statement, 0)))
-      result.append(try JSONDecoder().decode(Capture.self, from: data))
+      result.append(try decoder.decode(Capture.self, from: data))
     }
   }
   func original(_ item: Capture) -> URL { directory.appendingPathComponent(item.filename) }
@@ -87,9 +89,47 @@ final class Library {
   // The library is shown in descending rowid order. Keep existing Lumado captures
   // first, then insert the older library in its original newest-first order.
   func insertEarlier(_ item: Capture) throws {
-    try execute(
-      "INSERT INTO captures(rowid,id,details) VALUES ((SELECT COALESCE(MIN(rowid),1)-1 FROM captures),?,?)",
-      id: item.id, details: try JSONEncoder().encode(item))
+    try insertEarlierBatch([item])
+  }
+  func insertEarlierBatch(_ items: [Capture]) throws {
+    guard !items.isEmpty else { return }
+    try execute("BEGIN IMMEDIATE")
+    do {
+      var minStatement: OpaquePointer?
+      guard
+        sqlite3_prepare_v2(db, "SELECT COALESCE(MIN(rowid), 1) FROM captures", -1, &minStatement, nil)
+          == SQLITE_OK
+      else { throw failure }
+      defer { sqlite3_finalize(minStatement) }
+      guard sqlite3_step(minStatement) == SQLITE_ROW else { throw failure }
+      var nextRowID = sqlite3_column_int64(minStatement, 0) - 1
+
+      var statement: OpaquePointer?
+      guard
+        sqlite3_prepare_v2(
+          db, "INSERT INTO captures(rowid,id,details) VALUES (?,?,?)", -1, &statement, nil)
+          == SQLITE_OK
+      else { throw failure }
+      defer { sqlite3_finalize(statement) }
+      let encoder = JSONEncoder()
+      let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+      for item in items {
+        let details = try encoder.encode(item)
+        sqlite3_reset(statement)
+        sqlite3_clear_bindings(statement)
+        sqlite3_bind_int64(statement, 1, nextRowID)
+        nextRowID -= 1
+        sqlite3_bind_text(statement, 2, item.id, -1, copy)
+        _ = details.withUnsafeBytes {
+          sqlite3_bind_blob(statement, 3, $0.baseAddress, Int32($0.count), copy)
+        }
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw failure }
+      }
+      try execute("COMMIT")
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
   }
   func store(_ item: Capture, data: Data? = nil, source: URL? = nil) throws {
     let dest = original(item)
@@ -106,6 +146,9 @@ final class Library {
     }
   }
   func thumbnail(_ item: Capture, image: CGImage) throws {
+    try Self.writeThumbnail(image: image, to: thumb(item))
+  }
+  static func writeThumbnail(image: CGImage, to url: URL) throws {
     let f = min(1, 160 / CGFloat(max(image.width, image.height)))
     let w = max(1, Int(CGFloat(image.width) * f))
     let h = max(1, Int(CGFloat(image.height) * f))
@@ -118,7 +161,7 @@ final class Library {
     ctx.interpolationQuality = .high
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
     if let result = ctx.makeImage() {
-      try Raster.encode(result).write(to: thumb(item), options: .atomic)
+      try Raster.encode(result).write(to: url, options: .atomic)
     }
   }
   func remove(_ item: Capture) throws {
@@ -126,5 +169,35 @@ final class Library {
       try fm.removeItem(at: file)
     }
     try execute("DELETE FROM captures WHERE id=?", id: item.id)
+  }
+  /// Removes multiple captures from SQLite in a single transaction and returns
+  /// their file URLs (originals and thumbnails) for caller-controlled unlinking.
+  func removeBatch(_ items: [Capture]) throws -> [URL] {
+    guard !items.isEmpty else { return [] }
+    try execute("BEGIN IMMEDIATE")
+    do {
+      var statement: OpaquePointer?
+      guard sqlite3_prepare_v2(db, "DELETE FROM captures WHERE id=?", -1, &statement, nil) == SQLITE_OK
+      else { throw failure }
+      defer { sqlite3_finalize(statement) }
+      let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+      for item in items {
+        sqlite3_reset(statement)
+        sqlite3_clear_bindings(statement)
+        sqlite3_bind_text(statement, 1, item.id, -1, copy)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw failure }
+      }
+      try execute("COMMIT")
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+    var files = [URL]()
+    files.reserveCapacity(items.count * 2)
+    for item in items {
+      files.append(original(item))
+      files.append(thumb(item))
+    }
+    return files
   }
 }

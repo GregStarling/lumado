@@ -1,11 +1,16 @@
 import SwiftUI
 import Vision
 
-struct Suggestion: Identifiable, Equatable {
-  let id = UUID()
+struct Suggestion: Identifiable, Codable, Equatable {
+  let id: UUID
   let category: String
   // Relative to the visible, already cropped raster, bottom-left.
   let rect: CGRect
+  init(id: UUID = UUID(), category: String, rect: CGRect) {
+    self.id = id
+    self.category = category
+    self.rect = rect
+  }
   func mark(crop: CGRect, base: CGImage) -> Mark {
     let pixels = crop.imagePixels(in: base)
     let viewport = CGRect(
@@ -49,17 +54,19 @@ struct PrivacyScan {
   }
 
   static func read(_ image: CGImage) throws -> PrivacyScan {
-    // Vision downsizes large inputs. Keep scrolling pages legible. Each
-    // core band owns the lines whose centers land inside it. The overlap
-    // gives the recognizer context without indexing boundary text twice.
-    if image.height <= 1500 && image.width <= 2000 {
+    // Vision downsizes wide (>2600 px) or tall (>2300 px) inputs, which can
+    // erode small glyphs like `@` in Retina UI/terminal fonts. Single-pass
+    // up to 2600×2300 (including 1440p), and tile larger Retina/5K/scrolling
+    // images with overlap so each core band owns the lines whose centers land
+    // inside it without indexing boundary text twice.
+    if image.height <= 2300 && image.width <= 2600 {
       return try tile(image, view: unitSquare, core: unitSquare)
     }
     var result = PrivacyScan()
     let h = CGFloat(image.height)
     let w = CGFloat(image.width)
-    let bands = image.height > 1500 ? 1200 : image.height
-    let columns = image.width > 2000 ? 1300 : image.width
+    let bands = image.height > 2300 ? 1500 : image.height
+    let columns = image.width > 2600 ? 2000 : image.width
     for first in stride(from: 0, to: image.height, by: bands) {
       let last = min(first + bands, image.height)
       let top = max(0, first - 140)

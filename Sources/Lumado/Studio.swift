@@ -6,7 +6,9 @@ private actor TextIndexer {
   static let shared = TextIndexer()
   func read(_ image: CGImage) -> PrivacyScan? {
     guard !Task.isCancelled else { return nil }
-    return try? PrivacyScan.read(image)
+    return autoreleasepool {
+      try? PrivacyScan.read(image)
+    }
   }
 }
 
@@ -53,7 +55,34 @@ private actor TextIndexer {
   var onOpen: () -> Void = {}
   var onPin: (CGImage) -> Void = { _ in }
   var onImport: () -> Void = {}
+  private struct IndexRequest {
+    let id: String
+    let art: Artwork
+    let originalURL: URL
+    let thumbURL: URL
+    let forceThumbnail: Bool
+    let debounce: Bool
+    let token: UUID
+    var image: CGImage?
+  }
+
   var indexingJobs = [String: Task<Void, Never>]()
+  private var indexQueue = [IndexRequest]()
+  private var indexTokens = [String: UUID]()
+  private var activeTokens = Set<UUID>()
+  private var indexWaiters = [UUID: CheckedContinuation<Void, Never>]()
+  private var indexWorker: Task<Void, Never>?
+  private var activeIndexToken: UUID?
+  private var activeIndexTask: Task<PrivacyScan?, Never>?
+  private var thumbnailJobs = [String: Task<Void, Never>]()
+  var cleanupTask: Task<Void, Never>?
+
+  deinit {
+    indexWorker?.cancel()
+    activeIndexTask?.cancel()
+    for task in thumbnailJobs.values { task.cancel() }
+    for continuation in indexWaiters.values { continuation.resume() }
+  }
   var current: Capture? { items.first { $0.id == selected } }
   var earlierVersions: [Capture] {
     guard let item = current, item.image else { return [] }
@@ -114,8 +143,10 @@ private actor TextIndexer {
     library = try Library(at: directory)
     items = try library.load()
     if let first = items.first { select(first) }
+    var firstBacklog = true
     for item in items where item.image && item.indexed != true {
-      index(item, nil)
+      index(item, nil, forceThumbnail: false, debounce: firstBacklog, prioritize: false)
+      firstBacklog = false
     }
   }
   func select(_ snapshot: Capture, source: CGImage? = nil) {
@@ -138,8 +169,16 @@ private actor TextIndexer {
       let image = try source ?? Raster.load(library.original(item))
       base = image
       preview = try item.art.render(image)
-      if item.indexed == true, scans[item.id] == nil, indexingJobs[item.id] == nil {
-        index(item, preview)
+      if item.indexed == true {
+        if let saved = item.suggestions {
+          scans[item.id] = saved
+        } else if scans[item.id] == nil, indexingJobs[item.id] == nil {
+          // Lazily migrate legacy indexed rows that predate persisted suggestions.
+          index(item, preview, forceThumbnail: false)
+        }
+      } else if let queuedIdx = indexQueue.firstIndex(where: { $0.id == item.id }), queuedIdx > 0 {
+        let promoted = indexQueue.remove(at: queuedIdx)
+        indexQueue.insert(promoted, at: 0)
       }
     } catch { failure = error.localizedDescription }
   }
@@ -217,45 +256,270 @@ private actor TextIndexer {
     } catch { failure = error.localizedDescription }
     onOpen()
   }
-  func index(_ item: Capture, _ image: CGImage?) {
-    scans[item.id] = nil
-    indexingJobs[item.id]?.cancel()
-    if let image { try? library.thumbnail(item, image: image) }
-    indexing = true
-    indexingJobs[item.id] = Task { [weak self] in
-      try? await Task.sleep(for: .milliseconds(350))
-      guard !Task.isCancelled else { return }
-      guard let frame = image ?? (try? self?.rendered(item)) else {
-        self?.indexingJobs[item.id] = nil
-        self?.indexing = self?.indexingJobs.isEmpty == false
-        return
+  private static func affectsTextOrPrivacy(_ old: Artwork, _ new: Artwork) -> Bool {
+    if old.crop != new.crop { return true }
+    let relevant: (Mark) -> Bool = { $0.kind.hides || $0.kind == .text }
+    return old.marks.filter(relevant) != new.marks.filter(relevant)
+  }
+
+  private func setIndexing(_ active: Bool) {
+    if indexing != active { indexing = active }
+  }
+
+  private func cancelIndexing(for id: String) {
+    thumbnailJobs[id]?.cancel()
+    thumbnailJobs[id] = nil
+    if let token = indexTokens.removeValue(forKey: id) {
+      cancelIndexToken(id: id, token: token)
+    } else if let job = indexingJobs.removeValue(forKey: id) {
+      job.cancel()
+    }
+    setIndexing(!indexingJobs.isEmpty)
+  }
+
+  private func cancelIndexingBatch(for ids: Set<String>) {
+    var removedTokens = Set<UUID>()
+    for id in ids {
+      if let thumbJob = thumbnailJobs.removeValue(forKey: id) {
+        thumbJob.cancel()
       }
-      if image == nil { try? self?.library.thumbnail(item, image: frame) }
-      let result = await TextIndexer.shared.read(frame)
-      guard !Task.isCancelled, let self else { return }
-      self.indexingJobs[item.id] = nil
-      self.indexing = !self.indexingJobs.isEmpty
-      if let i = self.items.firstIndex(where: { $0.id == item.id }), let result {
-        self.scans[item.id] = result.suggestions
-        self.items[i].text = result.text
-        self.items[i].indexed = true
-        try? self.library.save(self.items[i])
+      if let token = indexTokens.removeValue(forKey: id) {
+        removedTokens.insert(token)
+        activeTokens.remove(token)
+        if activeIndexToken == token {
+          activeIndexTask?.cancel()
+        }
+        if let waiter = indexWaiters.removeValue(forKey: token) {
+          waiter.resume()
+        }
+      }
+      if let job = indexingJobs.removeValue(forKey: id) {
+        job.cancel()
+      }
+      scans[id] = nil
+    }
+    if !removedTokens.isEmpty {
+      indexQueue.removeAll { removedTokens.contains($0.token) }
+    }
+    setIndexing(!indexingJobs.isEmpty)
+  }
+
+  private func cancelIndexToken(id: String, token: UUID) {
+    activeTokens.remove(token)
+    indexQueue.removeAll { $0.token == token }
+    if activeIndexToken == token {
+      activeIndexTask?.cancel()
+    }
+    if indexTokens[id] == token {
+      indexTokens[id] = nil
+    }
+    if let waiter = indexWaiters.removeValue(forKey: token) {
+      waiter.resume()
+    }
+    if indexTokens[id] == nil, let job = indexingJobs.removeValue(forKey: id) {
+      job.cancel()
+    }
+    setIndexing(!indexingJobs.isEmpty)
+  }
+
+  private func finishIndexToken(id: String, token: UUID) {
+    activeTokens.remove(token)
+    if indexTokens[id] == token {
+      indexTokens[id] = nil
+      indexingJobs[id] = nil
+    }
+    if let waiter = indexWaiters.removeValue(forKey: token) {
+      waiter.resume()
+    }
+    setIndexing(!indexingJobs.isEmpty)
+  }
+
+  private func startIndexWorkerIfNeeded() {
+    guard indexWorker == nil else { return }
+    indexWorker = Task { @MainActor [weak self] in
+      while let self, !Task.isCancelled, !self.indexQueue.isEmpty {
+        let request = self.indexQueue.removeFirst()
+        guard self.activeTokens.contains(request.token) else {
+          self.finishIndexToken(id: request.id, token: request.token)
+          continue
+        }
+        self.activeIndexToken = request.token
+
+        if request.debounce {
+          let sleepTask = Task<PrivacyScan?, Never> {
+            try? await Task.sleep(for: .milliseconds(350))
+            return nil
+          }
+          self.activeIndexTask = sleepTask
+          _ = await sleepTask.value
+          self.activeIndexTask = nil
+          guard !Task.isCancelled, self.activeTokens.contains(request.token) else {
+            self.activeIndexToken = nil
+            self.finishIndexToken(id: request.id, token: request.token)
+            continue
+          }
+        }
+
+        guard let currentItem = self.items.first(where: { $0.id == request.id }),
+          currentItem.art == request.art
+        else {
+          self.activeIndexToken = nil
+          self.finishIndexToken(id: request.id, token: request.token)
+          continue
+        }
+
+        let localImage = request.image
+        let originalURL = request.originalURL
+        let thumbURL = request.thumbURL
+        let art = request.art
+        let forceThumbnail = request.forceThumbnail
+
+        let work = Task.detached(priority: .utility) { () -> PrivacyScan? in
+          guard !Task.isCancelled else { return nil }
+          let frame: CGImage? = autoreleasepool {
+            guard !Task.isCancelled else { return nil }
+            let resolved: CGImage
+            if let localImage {
+              resolved = localImage
+            } else {
+              guard let loaded = try? Raster.load(originalURL),
+                let rendered = try? art.render(loaded)
+              else { return nil }
+              resolved = rendered
+            }
+            guard !Task.isCancelled else { return nil }
+            if forceThumbnail || !FileManager.default.fileExists(atPath: thumbURL.path) {
+              try? Library.writeThumbnail(image: resolved, to: thumbURL)
+            }
+            return resolved
+          }
+          guard let frame, !Task.isCancelled else { return nil }
+          return await TextIndexer.shared.read(frame)
+        }
+        self.activeIndexTask = work
+        let result = await work.value
+        self.activeIndexTask = nil
+        self.activeIndexToken = nil
+
+        if !Task.isCancelled, self.activeTokens.contains(request.token), let result,
+          let i = self.items.firstIndex(where: { $0.id == request.id }),
+          self.items[i].art == request.art
+        {
+          self.scans[request.id] = result.suggestions
+          self.items[i].text = result.text
+          self.items[i].suggestions = result.suggestions
+          self.items[i].indexed = true
+          try? self.library.save(self.items[i])
+        }
+        self.finishIndexToken(id: request.id, token: request.token)
+      }
+      self?.indexWorker = nil
+      self?.setIndexing(self?.indexingJobs.isEmpty == false)
+    }
+  }
+
+  private func scheduleThumbnailUpdate(for item: Capture, image: CGImage) {
+    thumbnailJobs[item.id]?.cancel()
+    let id = item.id
+    let art = item.art
+    let thumbURL = library.thumb(item)
+    thumbnailJobs[id] = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(350))
+      guard !Task.isCancelled, let self,
+        let current = self.items.first(where: { $0.id == id }),
+        current.art == art
+      else { return }
+      await Task.detached(priority: .utility) {
+        autoreleasepool {
+          guard !Task.isCancelled else { return }
+          try? Library.writeThumbnail(image: image, to: thumbURL)
+        }
+      }.value
+      if self.thumbnailJobs[id]?.isCancelled == false {
+        self.thumbnailJobs[id] = nil
       }
     }
+  }
+
+  func index(
+    _ item: Capture, _ image: CGImage?,
+    forceThumbnail: Bool = true, debounce: Bool = true, prioritize: Bool = true
+  ) {
+    scans[item.id] = nil
+    cancelIndexing(for: item.id)
+
+    // Never retain more than one CGImage across queued indexing requests.
+    if image != nil {
+      for idx in indexQueue.indices {
+        indexQueue[idx].image = nil
+      }
+    }
+
+    let token = UUID()
+    let request = IndexRequest(
+      id: item.id,
+      art: item.art,
+      originalURL: library.original(item),
+      thumbURL: library.thumb(item),
+      forceThumbnail: forceThumbnail,
+      debounce: debounce,
+      token: token,
+      image: image
+    )
+    if prioritize {
+      indexQueue.insert(request, at: 0)
+    } else {
+      indexQueue.append(request)
+    }
+    indexTokens[item.id] = token
+    activeTokens.insert(token)
+    setIndexing(true)
+
+    let itemID = item.id
+    let cancel: @Sendable () -> Void = { [weak self] in
+      Task { @MainActor in
+        self?.cancelIndexToken(id: itemID, token: token)
+      }
+    }
+    indexingJobs[itemID] = Task { @MainActor [weak self] in
+      await withTaskCancellationHandler {
+        guard let self, self.activeTokens.contains(token), !Task.isCancelled else {
+          cancel()
+          return
+        }
+        await withCheckedContinuation { continuation in
+          if !self.activeTokens.contains(token) || Task.isCancelled {
+            self.cancelIndexToken(id: itemID, token: token)
+            continuation.resume()
+          } else {
+            self.indexWaiters[token] = continuation
+          }
+        }
+      } onCancel: {
+        cancel()
+      }
+    }
+
+    startIndexWorkerIfNeeded()
   }
   func edit(_ art: Artwork, record: Bool = true) {
     guard let i = items.firstIndex(where: { $0.id == selected }), let base, art != items[i].art
     else { return }
     do {
       dismissPreview()
+      let previousArt = items[i].art
       let rendered = try art.render(base)
+      let needsRescan = Self.affectsTextOrPrivacy(previousArt, art)
       var item = items[i]
       item.art = art
-      item.text = ""
-      item.indexed = false
+      if needsRescan {
+        item.text = ""
+        item.indexed = false
+        item.suggestions = nil
+      }
       try library.save(item)
       if record {
-        undoList = Array(undoList.suffix(79)) + [items[i].art]
+        undoList = Array(undoList.suffix(79)) + [previousArt]
         redoList = []
       }
       outgoing = nil
@@ -263,7 +527,11 @@ private actor TextIndexer {
       items[i] = item
       activeMark = nil
       comparing = false
-      index(item, rendered)
+      if needsRescan || item.indexed != true || (item.suggestions == nil && scans[item.id] == nil) {
+        index(item, rendered)
+      } else {
+        scheduleThumbnailUpdate(for: item, image: rendered)
+      }
     } catch { failure = error.localizedDescription }
   }
   func undo() {
@@ -305,9 +573,7 @@ private actor TextIndexer {
     do {
       dismissPreview()
       try library.remove(item)
-      indexingJobs[item.id]?.cancel()
-      indexingJobs[item.id] = nil
-      indexing = !indexingJobs.isEmpty
+      cancelIndexing(for: item.id)
       let wasSelected = selected == item.id
       scans[item.id] = nil
       items.removeAll { $0.id == item.id }
@@ -351,25 +617,41 @@ private actor TextIndexer {
   @discardableResult
   func pruneExpiredCaptures(
     for policy: MediaRetention, now: Date = Date(),
-    protectedIDs: Set<String> = [], protectSelected: Bool = false
+    protectedIDs: Set<String> = [], protectSelected: Bool = false,
+    cleanTempExports: Bool = false
   ) -> Int {
     let expired = expiredCaptures(
       for: policy, now: now, protectedIDs: protectedIDs, protectSelected: protectSelected)
-    guard !expired.isEmpty else { return 0 }
+    guard !expired.isEmpty else {
+      if cleanTempExports {
+        let previous = cleanupTask
+        cleanupTask = Task.detached(priority: .utility) {
+          await previous?.value
+          _ = MediaRetention.cleanTemporaryExports(now: now)
+        }
+      }
+      return 0
+    }
     var removedIDs = Set<String>()
-    for item in expired {
-      do {
-        try library.remove(item)
-        indexingJobs[item.id]?.cancel()
-        indexingJobs[item.id] = nil
-        scans[item.id] = nil
-        removedIDs.insert(item.id)
-      } catch {
-        // Skip items that could not be removed and continue cleaning remaining ones.
+    var filesToDelete = [URL]()
+    do {
+      filesToDelete = try library.removeBatch(expired)
+      removedIDs = Set(expired.map(\.id))
+      cancelIndexingBatch(for: removedIDs)
+    } catch {
+      for item in expired {
+        do {
+          try library.remove(item)
+          removedIDs.insert(item.id)
+        } catch {
+          // Skip items that could not be removed and continue cleaning remaining ones.
+        }
+      }
+      if !removedIDs.isEmpty {
+        cancelIndexingBatch(for: removedIDs)
       }
     }
     guard !removedIDs.isEmpty else { return 0 }
-    indexing = !indexingJobs.isEmpty
     let wasSelected = selected.map { removedIDs.contains($0) } ?? false
     items.removeAll { removedIDs.contains($0.id) }
     if wasSelected {
@@ -382,6 +664,27 @@ private actor TextIndexer {
       undoList = []
       redoList = []
       if let first = items.first { select(first) }
+    }
+    if !filesToDelete.isEmpty || cleanTempExports {
+      if expired.count <= 8 && !cleanTempExports {
+        let fm = FileManager.default
+        for url in filesToDelete where fm.fileExists(atPath: url.path) {
+          try? fm.removeItem(at: url)
+        }
+      } else {
+        let previous = cleanupTask
+        let shouldCleanExports = cleanTempExports
+        cleanupTask = Task.detached(priority: .utility) {
+          await previous?.value
+          let fm = FileManager.default
+          for url in filesToDelete where fm.fileExists(atPath: url.path) {
+            try? fm.removeItem(at: url)
+          }
+          if shouldCleanExports {
+            _ = MediaRetention.cleanTemporaryExports(now: now)
+          }
+        }
+      }
     }
     return removedIDs.count
   }
