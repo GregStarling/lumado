@@ -1,8 +1,15 @@
 import express from 'express'
 import cookieParser from 'cookie-parser'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { mkdir, readFile } from 'node:fs/promises'
-import { constants as zlibConstants, createBrotliCompress, createGzip } from 'node:zlib'
+import {
+  brotliCompressSync,
+  constants as zlibConstants,
+  createBrotliCompress,
+  createGzip,
+  gzipSync,
+} from 'node:zlib'
 import { appURL, contentURL, db, migrate, Issue, driver, need } from './core.js'
 import { auth, identify, needsSetup } from './auth.js'
 import { items, files, previewURL } from './items.js'
@@ -16,6 +23,46 @@ if (process.env.TRUST_PROXY_HOPS) app.set('trust proxy', Number(process.env.TRUS
 app.disable('x-powered-by')
 const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8')
 const assets = new URL('../public/', import.meta.url)
+const staticCache = 'public, max-age=300, must-revalidate'
+type PrecompressedVariant = { body: Buffer; etag: string; encoding?: 'br' | 'gzip' }
+type PrecompressedAsset = {
+  contentType: string
+  raw: PrecompressedVariant
+  br: PrecompressedVariant
+  gzip: PrecompressedVariant
+}
+async function preloadAsset(url: URL, contentType: string): Promise<PrecompressedAsset> {
+  const raw = await readFile(url)
+  const br = brotliCompressSync(raw, {
+    params: {
+      [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
+      [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+    },
+  })
+  const gzip = gzipSync(raw, { level: 9 })
+  const tag = (buf: Buffer) => '"' + createHash('sha256').update(buf).digest('base64url').slice(0, 16) + '"'
+  return {
+    contentType,
+    raw: { body: raw, etag: tag(raw) },
+    br: { body: br, etag: tag(br), encoding: 'br' },
+    gzip: { body: gzip, etag: tag(gzip), encoding: 'gzip' },
+  }
+}
+const precompressedAssets = new Map<string, PrecompressedAsset>([
+  ['/app.js', await preloadAsset(new URL('./web/app.js', import.meta.url), 'text/javascript; charset=utf-8')],
+  ['/style.css', await preloadAsset(new URL('../public/style.css', import.meta.url), 'text/css; charset=utf-8')],
+  ['/mark.svg', await preloadAsset(new URL('../public/mark.svg', import.meta.url), 'image/svg+xml')],
+])
+function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false
+  const trimmed = header.trim()
+  if (trimmed === '*') return true
+  for (const part of trimmed.split(',')) {
+    const candidate = part.trim()
+    if (candidate === etag || candidate === 'W/' + etag) return true
+  }
+  return false
+}
 const escape = (x: string) =>
   x.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 app.use((req, res, next) => {
@@ -178,15 +225,30 @@ const compress: express.RequestHandler = (req, res, next) => {
   }) as typeof res.end
   next()
 }
+app.get(['/app.js', '/style.css', '/mark.svg'], (req, res) => {
+  const asset = precompressedAssets.get(req.path)!
+  const enc = chooseEncoding(req.headers['accept-encoding'])
+  const variant = enc === 'br' ? asset.br : enc === 'gzip' ? asset.gzip : asset.raw
+  res.setHeader('Content-Type', asset.contentType)
+  res.setHeader('Cache-Control', staticCache)
+  res.setHeader('Vary', 'Accept-Encoding')
+  res.setHeader('ETag', variant.etag)
+  if (variant.encoding) res.setHeader('Content-Encoding', variant.encoding)
+  if (etagMatches(req.headers['if-none-match'], variant.etag)) {
+    res.status(304).end()
+    return
+  }
+  res.setHeader('Content-Length', String(variant.body.length))
+  if (req.method === 'HEAD') {
+    res.status(200).end()
+    return
+  }
+  res.status(200).end(variant.body)
+})
 app.use(compress)
 app.get('/health', async (req, res) => {
   await db.query('select 1')
   res.json({ ready: true })
-})
-const staticCache = 'public, max-age=300, must-revalidate'
-app.get('/app.js', (req, res) => {
-  res.set('Cache-Control', staticCache)
-  res.sendFile(fileURLToPath(new URL('./web/app.js', import.meta.url)))
 })
 app.use(
   express.static(fileURLToPath(assets), {

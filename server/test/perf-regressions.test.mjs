@@ -248,21 +248,74 @@ test('performance & correctness regressions (analytics, compression, caching, st
     assert.equal(health.headers['content-encoding'], undefined)
     assert.equal(health.headers['cache-control'], 'no-store')
 
-    // Static assets get public cache-control + ETag + 304
+    // Pre-compressed in-memory static assets: br / gzip / identity, strong ETag + 304, Vary, HEAD
     for (const path of ['/app.js', '/style.css', '/mark.svg']) {
-      const r = await rawRequest(`${origin}${path}`, { headers: { 'Accept-Encoding': 'br, gzip' } })
-      assert.equal(r.status, 200)
-      assert.equal(r.headers['cache-control'], 'public, max-age=300, must-revalidate')
-      assert.ok(r.headers['etag'])
-      if (path === '/mark.svg') {
-        assert.equal(r.headers['content-encoding'], undefined)
-      } else {
-        assert.equal(r.headers['content-encoding'], 'br')
-      }
+      const rId = await rawRequest(`${origin}${path}`, { headers: { 'Accept-Encoding': 'br;q=0, gzip;q=0' } })
+      assert.equal(rId.status, 200)
+      assert.equal(rId.headers['content-encoding'], undefined)
+      assert.equal(rId.headers['cache-control'], 'public, max-age=300, must-revalidate')
+      assert.match(String(rId.headers['vary']), /accept-encoding/i)
+      assert.match(String(rId.headers['etag']), /^"[A-Za-z0-9_-]+"$/)
+      assert.equal(Number(rId.headers['content-length']), rId.body.length)
+
+      const rBr = await rawRequest(`${origin}${path}`, { headers: { 'Accept-Encoding': 'br, gzip' } })
+      assert.equal(rBr.status, 200)
+      assert.equal(rBr.headers['content-encoding'], 'br')
+      assert.equal(rBr.headers['cache-control'], 'public, max-age=300, must-revalidate')
+      assert.match(String(rBr.headers['vary']), /accept-encoding/i)
+      assert.match(String(rBr.headers['etag']), /^"[A-Za-z0-9_-]+"$/)
+      assert.notEqual(rBr.headers['etag'], rId.headers['etag'])
+      assert.equal(Number(rBr.headers['content-length']), rBr.body.length)
+      assert.ok(rBr.body.length < rId.body.length)
+      assert.deepEqual(brotliDecompressSync(rBr.body), rId.body)
+
+      const rGz = await rawRequest(`${origin}${path}`, { headers: { 'Accept-Encoding': 'gzip' } })
+      assert.equal(rGz.status, 200)
+      assert.equal(rGz.headers['content-encoding'], 'gzip')
+      assert.equal(rGz.headers['cache-control'], 'public, max-age=300, must-revalidate')
+      assert.match(String(rGz.headers['vary']), /accept-encoding/i)
+      assert.match(String(rGz.headers['etag']), /^"[A-Za-z0-9_-]+"$/)
+      assert.notEqual(rGz.headers['etag'], rBr.headers['etag'])
+      assert.equal(Number(rGz.headers['content-length']), rGz.body.length)
+      assert.ok(rGz.body.length < rId.body.length)
+      assert.deepEqual(gunzipSync(rGz.body), rId.body)
+
+      // 304 Not Modified for strong ETag match and weak-prefixed proxy match; 200 on mismatch
       const r304 = await rawRequest(`${origin}${path}`, {
-        headers: { 'Accept-Encoding': 'br, gzip', 'If-None-Match': r.headers['etag'] },
+        headers: { 'Accept-Encoding': 'br, gzip', 'If-None-Match': rBr.headers['etag'] },
       })
       assert.equal(r304.status, 304)
+      assert.equal(r304.body.length, 0)
+      assert.equal(r304.headers['etag'], rBr.headers['etag'])
+      assert.match(String(r304.headers['vary']), /accept-encoding/i)
+
+      const r304Weak = await rawRequest(`${origin}${path}`, {
+        headers: { 'Accept-Encoding': 'gzip', 'If-None-Match': 'W/' + rGz.headers['etag'] },
+      })
+      assert.equal(r304Weak.status, 304)
+
+      const rMismatch = await rawRequest(`${origin}${path}`, {
+        headers: { 'Accept-Encoding': 'br, gzip', 'If-None-Match': '"stale-etag"' },
+      })
+      assert.equal(rMismatch.status, 200)
+
+      // HEAD returns headers + Content-Length without body, and honors If-None-Match -> 304
+      const rHead = await rawRequest(`${origin}${path}`, {
+        method: 'HEAD',
+        headers: { 'Accept-Encoding': 'br, gzip' },
+      })
+      assert.equal(rHead.status, 200)
+      assert.equal(rHead.body.length, 0)
+      assert.equal(rHead.headers['content-encoding'], 'br')
+      assert.equal(rHead.headers['etag'], rBr.headers['etag'])
+      assert.equal(Number(rHead.headers['content-length']), rBr.body.length)
+
+      const rHead304 = await rawRequest(`${origin}${path}`, {
+        method: 'HEAD',
+        headers: { 'Accept-Encoding': 'br, gzip', 'If-None-Match': rBr.headers['etag'] },
+      })
+      assert.equal(rHead304.status, 304)
+      assert.equal(rHead304.body.length, 0)
     }
 
     // HTML strictly retains no-store
