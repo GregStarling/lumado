@@ -132,12 +132,16 @@ extension Studio {
       : "Review \(findings.count) possible private detail\(findings.count == 1 ? "" : "s")"
   }
   func review() {
-    guard let item = current, item.image, let preview else { return }
+    guard let item = current, item.image else { return }
+    if preview == nil { guard ensureSelectedLoaded() else { return } }
+    guard let preview else { return }
     if scans[item.id] == nil && indexingJobs[item.id] == nil { index(item, preview) }
     reviewing = true
   }
   func accept(_ selectedIDs: Set<UUID>) {
-    guard let item = current, let base else { return }
+    guard let item = current else { return }
+    if base == nil { guard ensureSelectedLoaded() else { return } }
+    guard let base else { return }
     let chosen = findings.filter { selectedIDs.contains($0.id) }
     guard !chosen.isEmpty else { return }
     var art = item.art

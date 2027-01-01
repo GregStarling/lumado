@@ -36,6 +36,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
     private var encoder: RecordEncoder?
     private var job: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
+    private var deviceWatcher: Task<Void, Never>?
     private var area: CGRect = .zero
     private var originalFrame: CGRect = .zero
     private var originalScale: CGFloat = 1
@@ -231,7 +232,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
                 privacyPane = "Microphone"
                 throw RecordProblem("Allow Microphone access or turn the microphone off.")
             }
-            guard AVCaptureDevice.default(for: .audio) != nil else {
+            guard await Self.hasDefaultAudioDevice() else {
                 throw RecordProblem("Connect a microphone or turn it off.")
             }
         }
@@ -319,9 +320,49 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
+    /// Queries default capture device IDs off `@MainActor` to avoid blocking the UI thread
+    /// on CoreMediaIO / CoreAudio IPC.
+    static func defaultDeviceIDs(audio: Bool, video: Bool) async -> (audio: String?, video: String?) {
+        await Task.detached(priority: .utility) {
+            let audioID = audio ? AVCaptureDevice.default(for: .audio)?.uniqueID : nil
+            let videoID = video ? AVCaptureDevice.default(for: .video)?.uniqueID : nil
+            return (audioID, videoID)
+        }.value
+    }
+
+    private static func hasDefaultAudioDevice() async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            AVCaptureDevice.default(for: .audio) != nil
+        }.value
+    }
+
     private func startClock() {
-        let microphone = options.microphone && !options.gif ? AVCaptureDevice.default(for: .audio)?.uniqueID : nil
-        let webcam = options.camera ? AVCaptureDevice.default(for: .video)?.uniqueID : nil
+        ticker?.cancel()
+        deviceWatcher?.cancel()
+        deviceWatcher = nil
+        let watchAudio = options.microphone && !options.gif
+        let watchVideo = options.camera
+        if watchAudio || watchVideo {
+            deviceWatcher = Task.detached(priority: .utility) { [weak self] in
+                let initialAudio = watchAudio ? AVCaptureDevice.default(for: .audio)?.uniqueID : nil
+                let initialVideo = watchVideo ? AVCaptureDevice.default(for: .video)?.uniqueID : nil
+                guard initialAudio != nil || initialVideo != nil else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled else { break }
+                    let audioChanged = initialAudio != nil && AVCaptureDevice.default(for: .audio)?.uniqueID != initialAudio
+                    let videoChanged = initialVideo != nil && AVCaptureDevice.default(for: .video)?.uniqueID != initialVideo
+                    if audioChanged || videoChanged {
+                        await MainActor.run { [weak self] in
+                            guard let self, self.phase == .recording else { return }
+                            self.warning = "Recording stopped because the display, microphone or camera changed."
+                            self.stop()
+                        }
+                        break
+                    }
+                }
+            }
+        }
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, phase == .recording else { break }
@@ -334,9 +375,7 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
                 let text = String(format: "%02d:%02d", Int(seconds)/60, Int(seconds)%60)
                 if timerText != text {
                     timerText = text
-                    if display?.frame != originalFrame || display?.backingScaleFactor != originalScale ||
-                       (microphone != nil && AVCaptureDevice.default(for: .audio)?.uniqueID != microphone) ||
-                       (webcam != nil && AVCaptureDevice.default(for: .video)?.uniqueID != webcam) {
+                    if display?.frame != originalFrame || display?.backingScaleFactor != originalScale {
                         warning = "Recording stopped because the display, microphone or camera changed."
                         stop()
                         break
@@ -353,6 +392,8 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
         phase = .pausing
         elapsed += ProcessInfo.processInfo.systemUptime - started
         ticker?.cancel()
+        deviceWatcher?.cancel()
+        deviceWatcher = nil
         status = stopRequested ? "Finishing…" : "Pausing…"
         job = Task {
             do {
@@ -381,6 +422,8 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
 
     private func failedRecording(_ error: Error) {
         ticker?.cancel()
+        deviceWatcher?.cancel()
+        deviceWatcher = nil
         segment = nil
         camera?.hide()
         camera = nil
@@ -503,6 +546,8 @@ final class RecordingController: NSObject, ObservableObject, NSWindowDelegate {
     @objc private func terminate() {
         job?.cancel()
         ticker?.cancel()
+        deviceWatcher?.cancel()
+        deviceWatcher = nil
         encoder?.cancel()
         camera?.hide()
     }

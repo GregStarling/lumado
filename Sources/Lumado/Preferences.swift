@@ -469,10 +469,33 @@ enum MediaRetention: Int, CaseIterable, Identifiable, Equatable {
     return item.created < limit
   }
 
+  /// Dedicated Lumado subdirectory inside `$TMPDIR` so temporary export cleanup
+  /// only enumerates Lumado's own export folders rather than scanning the entire
+  /// shared system `$TMPDIR`.
+  static var temporaryExportsRoot: URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent(
+      "Lumado-Exports", isDirectory: true)
+  }
+
+  /// Lazily creates `temporaryExportsRoot` with private `0o700` permissions and
+  /// creates a unique `Lumado-<UUID>` export folder inside it.
+  static func makeTemporaryExportDirectory() throws -> URL {
+    let fm = FileManager.default
+    let root = temporaryExportsRoot
+    if !fm.fileExists(atPath: root.path) {
+      try fm.createDirectory(
+        at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+    let dir = root.appendingPathComponent("Lumado-" + UUID().uuidString, isDirectory: true)
+    try fm.createDirectory(
+      at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    return dir
+  }
+
   /// Removes stale temporary `Lumado-<UUID>` export directories older than `maxAge`.
   @discardableResult
   static func cleanTemporaryExports(
-    in directory: URL = FileManager.default.temporaryDirectory,
+    in directory: URL = MediaRetention.temporaryExportsRoot,
     maxAge: TimeInterval = 86_400,
     now: Date = Date()
   ) -> Int {
@@ -507,7 +530,7 @@ struct PreferencesView: View {
   @ObservedObject var shortcuts: Shortcuts
   let sharing: () -> Void
   let update: () -> Void
-  @State var login = SMAppService.mainApp.status
+  @State var login: SMAppService.Status = .notRegistered
   @State var issue = ""
   @ObservedObject var access: MacAccess
   let setup: () -> Void
@@ -522,6 +545,15 @@ struct PreferencesView: View {
   @State private var expiredCount = 0
   @State private var cleanupMessage = ""
   @State private var keyMonitor: Any?
+  @State private var loginRefreshTask: Task<Void, Never>?
+
+  /// Reads `SMAppService.mainApp.status` off `@MainActor` so Settings polling
+  /// never stalls the UI thread on XPC round-trips to `smd`.
+  static func fetchLoginStatus() async -> SMAppService.Status {
+    await Task.detached(priority: .utility) {
+      SMAppService.mainApp.status
+    }.value
+  }
   private var retentionPolicy: MediaRetention {
     MediaRetention(rawValue: autoDeleteDays) ?? .never
   }
@@ -569,8 +601,9 @@ struct PreferencesView: View {
                 } else {
                   try SMAppService.mainApp.unregister()
                 }
-                login = SMAppService.mainApp.status
+                login = value ? .enabled : .notRegistered
                 issue = ""
+                refreshLoginStatus(force: true)
               } catch { issue = error.localizedDescription }
             })).toggleStyle(SkyCheckbox())
         if login == .requiresApproval {
@@ -821,13 +854,14 @@ struct PreferencesView: View {
       .frame(width: 510, height: 750).lumadoStage()
       .onAppear {
         expiredCount = countExpired(retentionPolicy)
+        refreshLoginStatus(force: true)
       }
       .onChange(of: autoDeleteDays) { _, _ in
         cleanupMessage = ""
         expiredCount = countExpired(retentionPolicy)
       }
       .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
-        login = SMAppService.mainApp.status
+        refreshLoginStatus()
         access.refresh()
         expiredCount = countExpired(retentionPolicy)
         if !shortcuts.systemConflicts.isEmpty && shortcuts.recordingIndex == nil {
@@ -836,7 +870,26 @@ struct PreferencesView: View {
           if shortcuts.systemConflicts != before { shortcuts.register() }
         }
       }
-      .onDisappear { stopRecording() }
+      .onDisappear {
+        stopRecording()
+        loginRefreshTask?.cancel()
+        loginRefreshTask = nil
+      }
+  }
+
+  private func refreshLoginStatus(force: Bool = false) {
+    if force {
+      loginRefreshTask?.cancel()
+      loginRefreshTask = nil
+    } else if loginRefreshTask != nil {
+      return
+    }
+    loginRefreshTask = Task {
+      let status = await Self.fetchLoginStatus()
+      guard !Task.isCancelled else { return }
+      loginRefreshTask = nil
+      if login != status { login = status }
+    }
   }
 
   private func startRecording(index: Int) {
@@ -1174,20 +1227,62 @@ struct QuickLookCard: View {
   var close: () -> Void
 
   /// Provide both a temporary PNG file URL (for chat/browser/Finder dropzones)
-  /// and raw PNG data (for image-only pasteboards/apps).
+  /// and raw PNG data (for image-only pasteboards/apps) lazily off `@MainActor`.
   @MainActor static func dragProvider(
-    for item: Capture, image: CGImage, exportURL: () throws -> URL
+    for item: Capture, image: CGImage, uneditedPNGURL: URL? = nil,
+    exportURL: @escaping @MainActor () throws -> URL
   ) -> NSItemProvider {
-    let provider: NSItemProvider
-    if let url = try? exportURL() {
-      provider = NSItemProvider(object: url as NSURL)
-    } else {
-      provider = NSItemProvider()
-    }
+    let provider = NSItemProvider()
     provider.suggestedName = item.title + ".png"
-    provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) {
-      completion in
-      do { completion(try Raster.encode(image), nil) } catch { completion(nil, error) }
+    let fastPNG = (item.image && item.art == Artwork()) ? uneditedPNGURL : nil
+    let version = item.version
+    provider.registerDataRepresentation(
+      forTypeIdentifier: UTType.fileURL.identifier, visibility: .all
+    ) { completion in
+      if let fastPNG, FastPNG.isValidPNGFile(at: fastPNG) {
+        Task.detached(priority: .userInitiated) {
+          do {
+            let dir = try MediaRetention.makeTemporaryExportDirectory()
+            let url = dir.appendingPathComponent("Lumado-v\(version).png")
+            do {
+              try FileManager.default.copyItem(at: fastPNG, to: url)
+              completion(url.dataRepresentation, nil)
+            } catch {
+              try? FileManager.default.removeItem(at: dir)
+              throw error
+            }
+          } catch {
+            completion(nil, error)
+          }
+        }
+      } else {
+        Task { @MainActor in
+          do {
+            let url = try exportURL()
+            completion(url.dataRepresentation, nil)
+          } catch {
+            completion(nil, error)
+          }
+        }
+      }
+      return nil
+    }
+    provider.registerDataRepresentation(
+      forTypeIdentifier: UTType.png.identifier, visibility: .all
+    ) { completion in
+      Task.detached(priority: .userInitiated) {
+        do {
+          if let fastPNG, FastPNG.isValidPNGFile(at: fastPNG),
+            let data = try? Data(contentsOf: fastPNG, options: .mappedIfSafe)
+          {
+            completion(data, nil)
+          } else {
+            completion(try Raster.encode(image), nil)
+          }
+        } catch {
+          completion(nil, error)
+        }
+      }
       return nil
     }
     return provider
@@ -1202,7 +1297,7 @@ struct QuickLookCard: View {
           .help("Drag into a chat or app, or click to edit")
           .onTapGesture { open() }
           .onDrag {
-            Self.dragProvider(for: item, image: image) { try s.exported(item) }
+            s.dragProvider(for: item)
           }
       }
       HStack(spacing: 4) {
@@ -1251,7 +1346,13 @@ struct QuickLookCard: View {
   }
   func open() {
     close()
-    s.select(item)
+    if s.selected != item.id {
+      s.selectAsync(item)
+    } else {
+      s.outgoing = nil
+      s.reviewing = false
+      s.comparing = false
+    }
     s.onOpen()
   }
 }

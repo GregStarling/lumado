@@ -392,7 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     case .importFile: choose()
     case .quit: NSApp.terminate(nil)
     case .open(let item):
-      if item.id != studio.selected { studio.select(item) }
+      if item.id != studio.selected { studio.selectAsync(item) }
       studio.comparing = false
       open()
     case .save(let item):
@@ -565,17 +565,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     cleanTempExports: Bool = true
   ) -> Int {
     guard let studio else { return 0 }
+    if cleanTempExports {
+      let cleanupNow = now
+      Task.detached(priority: .utility) {
+        _ = MediaRetention.cleanTemporaryExports(now: cleanupNow)
+      }
+    }
     let activePolicy = policy ?? MediaRetention.current(defaults: defaults)
     guard activePolicy != .never else { return 0 }
-    let removed = studio.pruneExpiredCaptures(
+    return studio.pruneExpiredCaptures(
       for: activePolicy,
       now: now,
       protectedIDs: pendingShareCaptureIDs(),
       protectSelected: window?.isVisible == true)
-    if cleanTempExports {
-      _ = MediaRetention.cleanTemporaryExports(now: now)
-    }
-    return removed
   }
 
   func returnFromSettings() {

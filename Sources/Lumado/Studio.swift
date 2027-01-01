@@ -10,6 +10,58 @@ private actor TextIndexer {
   }
 }
 
+enum FastPNG {
+  private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+  private static let pngIEND: [UInt8] = [
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  ]
+
+  /// Fast O(1) structural check that `url` is a readable regular file with a valid PNG
+  /// signature and IEND trailer, without decoding pixels or reading the full file.
+  static func isValidPNGFile(at url: URL) -> Bool {
+    let fm = FileManager.default
+    guard fm.isReadableFile(atPath: url.path),
+      let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+      values.isRegularFile == true,
+      let size = values.fileSize, size >= 33
+    else { return false }
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+    defer { try? handle.close() }
+    guard let head = try? handle.read(upToCount: 8), head.count == 8,
+      head.elementsEqual(pngSignature)
+    else { return false }
+    guard (try? handle.seek(toOffset: UInt64(size - 12))) != nil,
+      let tail = try? handle.read(upToCount: 12), tail.count == 12,
+      tail.elementsEqual(pngIEND)
+    else { return false }
+    return true
+  }
+
+  /// Atomically clones/copies `source` to `destination` using APFS copy-on-write
+  /// (staging sibling + `moveItem`/`replaceItemAt`) with an atomic fallback for
+  /// cross-volume or non-APFS destinations.
+  static func atomicCopy(from source: URL, to destination: URL) throws {
+    let fm = FileManager.default
+    let destDir = destination.deletingLastPathComponent()
+    let staging = destDir.appendingPathComponent(".lumado-copy-\(UUID().uuidString).tmp")
+    do {
+      try fm.copyItem(at: source, to: staging)
+      if fm.fileExists(atPath: destination.path) {
+        _ = try fm.replaceItemAt(destination, withItemAt: staging)
+      } else {
+        do {
+          try fm.moveItem(at: staging, to: destination)
+        } catch {
+          _ = try fm.replaceItemAt(destination, withItemAt: staging)
+        }
+      }
+    } catch {
+      try? fm.removeItem(at: staging)
+      try Data(contentsOf: source, options: .mappedIfSafe).write(to: destination, options: .atomic)
+    }
+  }
+}
+
 @MainActor final class Studio: ObservableObject {
   let library: Library
   @Published var items: [Capture]
@@ -54,6 +106,10 @@ private actor TextIndexer {
   var onPin: (CGImage) -> Void = { _ in }
   var onImport: () -> Void = {}
   var indexingJobs = [String: Task<Void, Never>]()
+  private var recentEncodedPNG: (id: String, data: Data)?
+  private var selectionGeneration: UInt64 = 0
+  private var selectionTask: Task<Void, Never>?
+  var decodeImage: @Sendable (URL) throws -> CGImage = { try Raster.load($0) }
   var current: Capture? { items.first { $0.id == selected } }
   var earlierVersions: [Capture] {
     guard let item = current, item.image else { return [] }
@@ -120,6 +176,9 @@ private actor TextIndexer {
   }
   func select(_ snapshot: Capture, source: CGImage? = nil) {
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
+    selectionTask?.cancel()
+    selectionTask = nil
+    selectionGeneration &+= 1
     dismissPreview()
     outgoing = nil
     reviewing = false
@@ -135,13 +194,127 @@ private actor TextIndexer {
     notice = ""
     guard item.image else { return }
     do {
-      let image = try source ?? Raster.load(library.original(item))
+      let image = try source ?? decodeImage(library.original(item))
       base = image
       preview = try item.art.render(image)
       if item.indexed == true, scans[item.id] == nil, indexingJobs[item.id] == nil {
         index(item, preview)
       }
     } catch { failure = error.localizedDescription }
+  }
+
+  /// Interactive selection that updates `selected` immediately on `@MainActor`
+  /// and decodes + renders the image off `@MainActor`. Rapid selections cancel
+  /// prior in-flight decodes via a monotonic generation counter so stale
+  /// completions can never clobber a newer selection.
+  func selectAsync(_ snapshot: Capture) {
+    guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
+    selectionTask?.cancel()
+    selectionTask = nil
+    selectionGeneration &+= 1
+    let generation = selectionGeneration
+    dismissPreview()
+    outgoing = nil
+    reviewing = false
+    baselineID = nil
+    activeMark = nil
+    comparing = false
+    undoList = []
+    redoList = []
+    zoom = 1
+    selected = item.id
+    preview = nil
+    base = nil
+    notice = ""
+    guard item.image else { return }
+    let itemID = item.id
+    let originalURL = library.original(item)
+    let art = item.art
+    let decode = decodeImage
+    selectionTask = Task.detached(priority: .userInitiated) { [weak self] in
+      guard !Task.isCancelled else { return }
+      do {
+        let decoded = try decode(originalURL)
+        guard !Task.isCancelled else { return }
+        let rendered = try art.render(decoded)
+        guard !Task.isCancelled else { return }
+        await MainActor.run { [weak self] in
+          guard let self,
+            self.selectionGeneration == generation,
+            self.selected == itemID,
+            let latest = self.items.first(where: { $0.id == itemID })
+          else { return }
+          self.selectionTask = nil
+          if self.base != nil && self.preview != nil { return }
+          self.base = decoded
+          if latest.art == art {
+            self.preview = rendered
+          } else {
+            self.preview = try? latest.art.render(decoded)
+          }
+          if latest.indexed == true, self.scans[latest.id] == nil,
+            self.indexingJobs[latest.id] == nil
+          {
+            self.index(latest, self.preview)
+          }
+        }
+      } catch {
+        guard !Task.isCancelled else { return }
+        await MainActor.run { [weak self] in
+          guard let self, self.selectionGeneration == generation, self.selected == itemID else {
+            return
+          }
+          self.selectionTask = nil
+          self.failure = error.localizedDescription
+        }
+      }
+    }
+  }
+
+  /// Awaits any in-flight `selectAsync` load (used in tests and benchmarks).
+  func waitForSelectionLoad() async {
+    while let task = selectionTask {
+      await task.value
+      if selectionTask == nil { break }
+    }
+  }
+
+  /// Synchronously materializes `base` and `preview` for the selected image if an
+  /// async selection load is still in flight so user/test actions never fail or drop edits.
+  @discardableResult
+  func ensureSelectedLoaded() -> Bool {
+    guard let item = current, item.image else { return false }
+    if base != nil && preview != nil { return true }
+    selectionTask?.cancel()
+    selectionTask = nil
+    selectionGeneration &+= 1
+    do {
+      let decoded = try base ?? decodeImage(library.original(item))
+      base = decoded
+      preview = try item.art.render(decoded)
+      return true
+    } catch {
+      failure = error.localizedDescription
+      return false
+    }
+  }
+
+  /// Returns the readable original PNG file URL when `item` is an unedited PNG capture.
+  func uneditedOriginalPNGURL(for item: Capture) -> URL? {
+    guard item.image, item.suffix.lowercased() == "png", item.art == Artwork() else { return nil }
+    let url = library.original(item)
+    guard FastPNG.isValidPNGFile(at: url) else { return nil }
+    return url
+  }
+
+  /// Returns raw PNG bytes directly (without re-encoding) when `item` is an unedited PNG capture.
+  func uneditedOriginalPNGData(for item: Capture) -> Data? {
+    guard item.image, item.suffix.lowercased() == "png", item.art == Artwork() else { return nil }
+    if let cached = recentEncodedPNG, cached.id == item.id {
+      return cached.data
+    }
+    guard let url = uneditedOriginalPNGURL(for: item) else { return nil }
+    return try? Data(contentsOf: url, options: .mappedIfSafe)
   }
   func notify(_ message: String) {
     notice = message
@@ -159,12 +332,17 @@ private actor TextIndexer {
       let version = max(items.first { $0.group == group }?.version ?? 0, prior?.version ?? 0) + 1
       let item = Capture(
         group: group, version: version, title: prior?.title ?? title, suffix: "png", region: region)
-      try library.store(item, data: Raster.encode(image))
+      let encoded = try Raster.encode(image)
+      try library.store(item, data: encoded)
       items.insert(item, at: 0)
       query = ""
       select(item, source: image)
       index(item, image)
-      if showPreview { onPreview(item) }
+      if showPreview {
+        recentEncodedPNG = (item.id, encoded)
+        defer { recentEncodedPNG = nil }
+        onPreview(item)
+      }
     } catch {
       failure = error.localizedDescription
       onOpen()
@@ -244,9 +422,12 @@ private actor TextIndexer {
     }
   }
   func edit(_ art: Artwork, record: Bool = true) {
-    guard let i = items.firstIndex(where: { $0.id == selected }), let base, art != items[i].art
+    guard let i = items.firstIndex(where: { $0.id == selected }), art != items[i].art
     else { return }
+    if base == nil { guard ensureSelectedLoaded() else { return } }
+    guard let base else { return }
     do {
+      recentEncodedPNG = nil
       dismissPreview()
       let rendered = try art.render(base)
       var item = items[i]
@@ -309,9 +490,13 @@ private actor TextIndexer {
       indexingJobs[item.id] = nil
       indexing = !indexingJobs.isEmpty
       let wasSelected = selected == item.id
+      if recentEncodedPNG?.id == item.id { recentEncodedPNG = nil }
       scans[item.id] = nil
       items.removeAll { $0.id == item.id }
       if wasSelected {
+        selectionTask?.cancel()
+        selectionTask = nil
+        selectionGeneration &+= 1
         outgoing = nil
         reviewing = false
         selected = nil
@@ -371,8 +556,12 @@ private actor TextIndexer {
     guard !removedIDs.isEmpty else { return 0 }
     indexing = !indexingJobs.isEmpty
     let wasSelected = selected.map { removedIDs.contains($0) } ?? false
+    if let cached = recentEncodedPNG, removedIDs.contains(cached.id) { recentEncodedPNG = nil }
     items.removeAll { removedIDs.contains($0.id) }
     if wasSelected {
+      selectionTask?.cancel()
+      selectionTask = nil
+      selectionGeneration &+= 1
       dismissPreview()
       outgoing = nil
       reviewing = false
@@ -385,7 +574,10 @@ private actor TextIndexer {
     }
     return removedIDs.count
   }
-  func exported(_ item: Capture) throws -> URL {
+  func exported(_ snapshot: Capture) throws -> URL {
+    guard let item = items.first(where: { $0.id == snapshot.id }) else {
+      throw Problem("This version was deleted.")
+    }
     if !item.image {
       let file = library.original(item)
       guard FileManager.default.isReadableFile(atPath: file.path),
@@ -393,42 +585,104 @@ private actor TextIndexer {
       else { throw Problem("Lumado can’t read the original file. Restore it or import it again.") }
       return file
     }
+    if let rawURL = uneditedOriginalPNGURL(for: item) {
+      let dir = try MediaRetention.makeTemporaryExportDirectory()
+      let url = dir.appendingPathComponent("Lumado-v\(item.version).png")
+      do {
+        try FileManager.default.copyItem(at: rawURL, to: url)
+        return url
+      } catch {
+        try? FileManager.default.removeItem(at: dir)
+      }
+    }
     guard let img = try rendered(item) else { throw Problem("Reopen the image to try again.") }
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
-      "Lumado-" + UUID().uuidString)
-    try FileManager.default.createDirectory(
-      at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let dir = try MediaRetention.makeTemporaryExportDirectory()
     let url = dir.appendingPathComponent("Lumado-v\(item.version).png")
-    try Raster.encode(img).write(to: url, options: .atomic)
-    return url
+    do {
+      try Raster.encode(img).write(to: url, options: .atomic)
+      return url
+    } catch {
+      try? FileManager.default.removeItem(at: dir)
+      throw error
+    }
   }
 
   /// Build an NSItemProvider suitable for dragging a capture (rendered PNG with
   /// edits/redactions, or original MP4/GIF file) into chat windows, browsers, or Finder.
-  func dragProvider(for item: Capture) -> NSItemProvider {
-    let provider: NSItemProvider
-    if let url = try? exported(item) {
-      provider = NSItemProvider(object: url as NSURL)
-    } else {
-      provider = NSItemProvider()
-    }
+  /// File cloning, rendering, and PNG encoding are deferred off `@MainActor` until drop.
+  func dragProvider(for snapshot: Capture) -> NSItemProvider {
+    let item = items.first(where: { $0.id == snapshot.id }) ?? snapshot
+    let provider = NSItemProvider()
     provider.suggestedName = "\(item.title).\(item.image ? "png" : item.suffix)"
-    if item.image {
-      let renderedImage = try? rendered(item)
-      provider.registerDataRepresentation(
-        forTypeIdentifier: UTType.png.identifier, visibility: .all
-      ) { completion in
+    let originalURL = library.original(item)
+    if !item.image {
+      let isReadable = FileManager.default.isReadableFile(atPath: originalURL.path)
+        && ((try? originalURL.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true)
+      if isReadable {
+        provider.registerDataRepresentation(
+          forTypeIdentifier: UTType.fileURL.identifier, visibility: .all
+        ) { completion in
+          completion(originalURL.dataRepresentation, nil)
+          return nil
+        }
+      }
+      return provider
+    }
+    let fastPNG = uneditedOriginalPNGURL(for: item)
+    let cachedPreview = (item.id == selected) ? preview : nil
+    let art = item.art
+    let version = item.version
+    let decode = decodeImage
+    provider.registerDataRepresentation(
+      forTypeIdentifier: UTType.fileURL.identifier, visibility: .all
+    ) { completion in
+      Task.detached(priority: .userInitiated) {
         do {
-          if let renderedImage {
-            completion(try Raster.encode(renderedImage), nil)
-          } else {
-            completion(nil, Problem("Could not render image."))
+          if let fastPNG, FastPNG.isValidPNGFile(at: fastPNG) {
+            let dir = try MediaRetention.makeTemporaryExportDirectory()
+            let url = dir.appendingPathComponent("Lumado-v\(version).png")
+            do {
+              try FileManager.default.copyItem(at: fastPNG, to: url)
+              completion(url.dataRepresentation, nil)
+              return
+            } catch {
+              try? FileManager.default.removeItem(at: dir)
+            }
+          }
+          let img = try cachedPreview ?? art.render(decode(originalURL))
+          let dir = try MediaRetention.makeTemporaryExportDirectory()
+          let url = dir.appendingPathComponent("Lumado-v\(version).png")
+          do {
+            try Raster.encode(img).write(to: url, options: .atomic)
+            completion(url.dataRepresentation, nil)
+          } catch {
+            try? FileManager.default.removeItem(at: dir)
+            throw error
           }
         } catch {
           completion(nil, error)
         }
-        return nil
       }
+      return nil
+    }
+    provider.registerDataRepresentation(
+      forTypeIdentifier: UTType.png.identifier, visibility: .all
+    ) { completion in
+      Task.detached(priority: .userInitiated) {
+        do {
+          if let fastPNG, FastPNG.isValidPNGFile(at: fastPNG),
+            let data = try? Data(contentsOf: fastPNG, options: .mappedIfSafe)
+          {
+            completion(data, nil)
+            return
+          }
+          let img = try cachedPreview ?? art.render(decode(originalURL))
+          completion(try Raster.encode(img), nil)
+        } catch {
+          completion(nil, error)
+        }
+      }
+      return nil
     }
     return provider
   }
@@ -437,7 +691,7 @@ private actor TextIndexer {
       throw Problem("This version was deleted.")
     }
     if item.id == selected, let preview { return preview }
-    return try item.art.render(Raster.load(library.original(item)))
+    return try item.art.render(decodeImage(library.original(item)))
   }
   var copyIncludesBoth: Bool {
     if let outgoing { return outgoing.earlier != nil }
@@ -471,9 +725,7 @@ private actor TextIndexer {
     let composite = Capture(
       group: UUID().uuidString, version: 1, title: "Before and After", suffix: "png")
     do {
-      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-      try FileManager.default.createDirectory(
-        at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      let folder = try MediaRetention.makeTemporaryExportDirectory()
       defer { try? FileManager.default.removeItem(at: folder) }
       let url = folder.appendingPathComponent("Before-and-After.png")
       try Raster.encode(image).write(to: url)
@@ -502,8 +754,15 @@ private actor TextIndexer {
     if notice == "Copied to clipboard" { notice = "" }
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
     do {
-      if item.image, let img = try rendered(item) {
-        let data = try Raster.encode(img)
+      if item.image {
+        let data: Data
+        if let fast = uneditedOriginalPNGData(for: item) {
+          data = fast
+        } else if let img = try rendered(item) {
+          data = try Raster.encode(img)
+        } else {
+          throw Problem("Reopen the image to try again.")
+        }
         pasteboard.clearContents()
         guard pasteboard.setData(data, forType: .png) else {
           throw Problem("Couldn’t copy the image to the clipboard.")
@@ -526,6 +785,23 @@ private actor TextIndexer {
     NSPasteboard.general.setString(value, forType: .string)
     notify("Copied to clipboard")
   }
+  func writeExport(of snapshot: Capture, to dest: URL, jpegQuality: CGFloat? = nil) throws {
+    guard let item = items.first(where: { $0.id == snapshot.id }) else {
+      throw Problem("This version was deleted.")
+    }
+    if item.image {
+      if jpegQuality == nil, let rawURL = uneditedOriginalPNGURL(for: item) {
+        try FastPNG.atomicCopy(from: rawURL, to: dest)
+        return
+      }
+      guard let img = try rendered(item) else {
+        throw Problem("Reopen the image to try again.")
+      }
+      try Raster.encode(img, jpeg: jpegQuality).write(to: dest, options: .atomic)
+    } else {
+      try FastPNG.atomicCopy(from: library.original(item), to: dest)
+    }
+  }
   func save(_ snapshot: Capture, jpeg: Bool = false) {
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }
     let panel = NSSavePanel()
@@ -540,13 +816,7 @@ private actor TextIndexer {
     }
     guard panel.runModal() == .OK, let dest = panel.url else { return }
     do {
-      if item.image, let img = try rendered(item) {
-        try Raster.encode(img, jpeg: jpeg ? quality.doubleValue : nil).write(
-          to: dest, options: .atomic)
-      } else {
-        try Data(contentsOf: library.original(item), options: .mappedIfSafe).write(
-          to: dest, options: .atomic)
-      }
+      try writeExport(of: item, to: dest, jpegQuality: jpeg ? quality.doubleValue : nil)
       notify("Saved " + dest.lastPathComponent)
     } catch {
       failure = error.localizedDescription

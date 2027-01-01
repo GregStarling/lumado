@@ -256,7 +256,7 @@ struct Workspace: View {
       selected: s.selected == item.id,
       compact: compact,
       onSelect: {
-        s.select(item)
+        s.selectAsync(item)
         search = false
       },
       onDelete: {
@@ -420,6 +420,10 @@ struct Workspace: View {
           }.frame(height: 58)
         }
       }
+    } else if item.image {
+      ProgressView()
+        .controlSize(.regular)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else if item.movie {
       MoviePlayer(url: s.library.original(item)).id(item.id)
     } else if item.suffix == "gif" {

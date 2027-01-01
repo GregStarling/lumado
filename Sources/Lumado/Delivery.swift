@@ -77,12 +77,40 @@ struct Delivery: Identifiable {
   let earlier: Capture?
   let image: CGImage?
   let file: URL?
+  let uneditedPNGURL: URL?
   var name: String { earlier == nil ? "Lumado-v\(item.version)" : "Before-and-After" }
   var label: String { image == nil ? "file" : "image" }
+
+  func pngData() throws -> Data {
+    if earlier == nil, let uneditedPNGURL, FastPNG.isValidPNGFile(at: uneditedPNGURL),
+      let data = try? Data(contentsOf: uneditedPNGURL, options: .mappedIfSafe)
+    {
+      return data
+    }
+    guard let image else { throw Problem("Reopen the capture and try again.") }
+    return try Raster.encode(image)
+  }
+
+  /// Prepare `SharedPNG` off `@MainActor`, using the unedited PNG fast-path when available.
+  func prepareSharedPNG() async throws -> SharedPNG {
+    let fastURL = earlier == nil ? uneditedPNGURL : nil
+    let renderedImage = image
+    return try await Task.detached(priority: .userInitiated) {
+      try Task.checkCancellation()
+      if let fastURL, FastPNG.isValidPNGFile(at: fastURL),
+        let data = try? Data(contentsOf: fastURL, options: .mappedIfSafe)
+      {
+        return SharedPNG(data: data)
+      }
+      guard let renderedImage else { throw Problem("Reopen the capture and try again.") }
+      return SharedPNG(data: try Raster.encode(renderedImage))
+    }.value
+  }
+
   func copy(to board: NSPasteboard) throws {
     let success: Bool
-    if let image {
-      let bytes = try Raster.encode(image)
+    if image != nil {
+      let bytes = try pngData()
       board.clearContents()
       success = board.setData(bytes, forType: .png)
     } else if let file, FileManager.default.isReadableFile(atPath: file.path) {
@@ -93,16 +121,23 @@ struct Delivery: Identifiable {
     }
     if !success { throw Problem("Couldn’t copy the \(label).") }
   }
+
+  func write(to url: URL) throws {
+    if earlier == nil, let uneditedPNGURL, FastPNG.isValidPNGFile(at: uneditedPNGURL) {
+      try FastPNG.atomicCopy(from: uneditedPNGURL, to: url)
+    } else if let image {
+      try Raster.encode(image).write(to: url, options: .atomic)
+    } else if let file {
+      try FastPNG.atomicCopy(from: file, to: url)
+    }
+  }
+
   func save() throws {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = name + "." + item.suffix
     panel.allowedContentTypes = [UTType(filenameExtension: item.suffix) ?? .data]
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    if let image {
-      try Raster.encode(image).write(to: url, options: .atomic)
-    } else if let file {
-      try Data(contentsOf: file, options: .mappedIfSafe).write(to: url, options: .atomic)
-    }
+    try write(to: url)
   }
 }
 
@@ -124,9 +159,11 @@ extension Studio {
     } else {
       output = item.image ? try rendered(item) : nil
     }
+    let uneditedPNGURL: URL? =
+      (earlier == nil && item.image) ? uneditedOriginalPNGURL(for: item) : nil
     return Delivery(
       item: item, destination: destination(), earlier: earlier, image: output,
-      file: item.image ? nil : try exported(item))
+      file: item.image ? nil : try exported(item), uneditedPNGURL: uneditedPNGURL)
   }
   func presentDelivery(_ item: Capture, pair: Bool = false) {
     outgoing = nil
@@ -253,11 +290,16 @@ struct DeliveryView: View {
       Text(export.linkSummary)
         .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
     }.padding(22).frame(width: 620)
-      .task {
-        if let image = export.image {
-          do { png = SharedPNG(data: try Raster.encode(image)) } catch {
-            issue = error.localizedDescription
-          }
+      .task(id: export.id) {
+        guard export.image != nil else { return }
+        do {
+          let prepared = try await export.prepareSharedPNG()
+          guard !Task.isCancelled else { return }
+          png = prepared
+        } catch is CancellationError {
+          return
+        } catch {
+          issue = error.localizedDescription
         }
       }
   }
