@@ -282,7 +282,8 @@ final class RecordTests: XCTestCase {
 
     private func cancelGIF(waitForOutput: Bool) async throws {
         let root = try folder()
-        let session = try RecordSession.create(in: root, options: RecordOptions(gif: true))
+        // Downscale 800px -> 640px routes through the FFmpeg fallback so this test verifies child-process reaping.
+        let session = try RecordSession.create(in: root, options: RecordOptions(gif: true, width: 640))
         try fixture(session.part(0), seconds: 5, sound: false, size: "800x450")
         let encoder = try RecordEncoder()
         let operation = Task { try await encoder.finish(session, parts: session.parts) }

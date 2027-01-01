@@ -134,6 +134,8 @@ final class RecordEncoder: @unchecked Sendable {
 
     var isRunning: Bool { runningProcessID != nil }
 
+    private var isCancelled: Bool { lock.withLock { cancelled } }
+
     func cancel() {
         lock.withLock {
             cancelled = true
@@ -224,15 +226,30 @@ final class RecordEncoder: @unchecked Sendable {
         let options = session.options
         return try await Task.detached(priority: .userInitiated) { [self] in
             let id = UUID().uuidString
-            let paths = parts.map { "file '\($0.lastPathComponent)'\n" }.joined()
-            let list = directory.appendingPathComponent(id + ".txt")
-            try paths.write(to: list, atomically: true, encoding: .utf8)
-            defer { try? FileManager.default.removeItem(at: list) }
-            // All parts of a take share codec parameters. Keep native MP4 H.264
-            // packets instead of needlessly round-tripping through Annex B.
-            let source = ["-f", "concat", "-safe", "1", "-auto_convert", "0", "-i", list.path]
             let output = directory.appendingPathComponent(id + (options.gif ? ".gif" : ".mp4"))
             do {
+                if options.gif {
+                    if isCancelled || Task.isCancelled { throw CancellationError() }
+                    let outcome = try await FastGIF.encode(
+                        parts: parts,
+                        outputURL: output,
+                        options: options,
+                        maxDuration: RecordOptions.gifLimit,
+                        isCancelled: { [self] in self.isCancelled || Task.isCancelled }
+                    )
+                    if outcome == .encoded {
+                        return output
+                    }
+                    if isCancelled || Task.isCancelled { throw CancellationError() }
+                }
+
+                let paths = parts.map { "file '\($0.lastPathComponent)'\n" }.joined()
+                let list = directory.appendingPathComponent(id + ".txt")
+                try paths.write(to: list, atomically: true, encoding: .utf8)
+                defer { try? FileManager.default.removeItem(at: list) }
+                // All parts of a take share codec parameters. Keep native MP4 H.264
+                // packets instead of needlessly round-tripping through Annex B.
+                let source = ["-f", "concat", "-safe", "1", "-auto_convert", "0", "-i", list.path]
                 if options.gif {
                     let palette = directory.appendingPathComponent(id + ".png")
                     defer { try? FileManager.default.removeItem(at: palette) }
