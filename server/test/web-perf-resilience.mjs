@@ -203,6 +203,10 @@ function createMockServer(config = {}) {
       if (aborted || res.destroyed) return
       if (state.injectFail) {
         const act = state.injectFail(partNum, attempt)
+        if (act === 'blackhole') {
+          // Hold socket open forever without replying or closing until client aborts or server closes
+          return
+        }
         if (act === 'drop') {
           req.socket.destroy()
           return
@@ -252,7 +256,11 @@ function createMockServer(config = {}) {
       resolve({
         origin: `http://127.0.0.1:${server.address().port}`,
         state,
-        close: () => new Promise((r) => server.close(r)),
+        close: () =>
+          new Promise((r) => {
+            server.closeAllConnections?.()
+            server.close(r)
+          }),
       })
     })
   })
@@ -519,6 +527,91 @@ try {
       await srv.close()
     }
     console.log('PASS user cancel aborts all 4 in-flight upload parts cleanly')
+  }
+
+  // 5. Blackholed TCP socket on part 2 triggers sliding inactivity timeout -> retries on healthy socket -> exact SHA-256
+  {
+    const srv = await createMockServer({
+      partDelayMs: 20,
+      injectFail: (partNum, attempt) => (partNum === 2 && attempt === 1 ? 'blackhole' : null),
+    })
+    try {
+      const page = await browser.newPage()
+      const pageErrors = []
+      page.on('pageerror', (e) => pageErrors.push(e.message))
+      await page.addInitScript(() => {
+        window.__LUMADO_PART_TIMEOUT_MS = 1500
+      })
+      await page.goto(`${srv.origin}/`)
+      await page.getByRole('button', { name: 'Upload capture' }).click()
+      await page.getByRole('dialog').waitFor()
+      await attachSyntheticMultipartFile(page, 'blackhole.mp4')
+      const startedAt = Date.now()
+      await Promise.all([
+        page.waitForURL('**/UPLOADED99', { timeout: 15000 }),
+        page.locator('dialog button[type=submit]').click(),
+      ])
+      const elapsedMs = Date.now() - startedAt
+      const up = [...srv.state.uploads.values()][0]
+      assert.equal(up.completed, true)
+      assert.ok(up.verifiedSha256)
+      assert.equal(srv.state.partAttempts.get(2), 2, 'Blackholed part 2 must abort on inactivity timeout and succeed on retry #2')
+      assert.ok(srv.state.abortedParts >= 1, 'Blackholed socket must be aborted by sliding inactivity timer')
+      assert.ok(elapsedMs >= 1400 && elapsedMs < 10000, `Blackhole recovery should finish promptly after 1.5s timeout (took ${elapsedMs}ms)`)
+      assert.deepEqual(pageErrors, [])
+      await page.close()
+      console.log(`PASS blackholed TCP socket recovered via sliding inactivity timeout & retry (${elapsedMs}ms, exact SHA-256)`)
+    } finally {
+      await srv.close()
+    }
+  }
+
+  // 6. Slow-but-making-progress chunk exceeding timeoutMs wall time must NOT falsely abort
+  {
+    const srv = await createMockServer({
+      partSize: 1536 * 1024, // 1.5 MiB -> 4 parts uploaded concurrently
+      partDelayMs: 0,
+    })
+    try {
+      const context = await browser.newContext()
+      const page = await context.newPage()
+      const pageErrors = []
+      page.on('pageerror', (e) => pageErrors.push(e.message))
+      await page.addInitScript(() => {
+        window.__LUMADO_PART_TIMEOUT_MS = 1000
+      })
+      await page.goto(`${srv.origin}/`)
+      await page.getByRole('button', { name: 'Upload capture' }).click()
+      await page.getByRole('dialog').waitFor()
+      await attachSyntheticMultipartFile(page, 'slow-progress.mp4')
+      // Throttle upload throughput to 1.6 MiB/s across 4 concurrent 1.5 MiB parts (~3.2s wall time > 1.0s timeoutMs)
+      const cdp = await context.newCDPSession(page)
+      await cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 20,
+        downloadThroughput: -1,
+        uploadThroughput: 1600 * 1024,
+      })
+      const startedAt = Date.now()
+      await Promise.all([
+        page.waitForURL('**/UPLOADED99', { timeout: 20000 }),
+        page.locator('dialog button[type=submit]').click(),
+      ])
+      const elapsedMs = Date.now() - startedAt
+      const up = [...srv.state.uploads.values()][0]
+      assert.equal(up.completed, true)
+      assert.ok(up.verifiedSha256)
+      assert.ok(elapsedMs > 1800, `Slow upload must exceed 1000ms timeoutMs wall time (took ${elapsedMs}ms)`)
+      for (let n = 1; n <= up.total_parts; n++) {
+        assert.equal(srv.state.partAttempts.get(n), 1, `Part ${n} should complete on attempt 1 without false timeout`)
+      }
+      assert.equal(srv.state.abortedParts, 0, 'Active slow upload must have zero false aborts')
+      assert.deepEqual(pageErrors, [])
+      await context.close()
+      console.log(`PASS slow-but-progressing upload (${elapsedMs}ms > 1000ms timeoutMs) completed on attempt 1 with 0 false aborts`)
+    } finally {
+      await srv.close()
+    }
   }
 } finally {
   await browser.close()

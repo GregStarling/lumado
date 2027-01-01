@@ -148,6 +148,11 @@ function librarySearch(query: string, type: string, cursor?: string) {
 }
 const UPLOAD_CONCURRENCY = 4
 const UPLOAD_MAX_RETRIES = 3
+const UPLOAD_PART_INACTIVITY_MS = 30_000
+function partInactivityMs() {
+  const override = (globalThis as any).__LUMADO_PART_TIMEOUT_MS
+  return typeof override === 'number' && override > 0 ? override : UPLOAD_PART_INACTIVITY_MS
+}
 function sleepAbortable(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
@@ -168,33 +173,66 @@ function putPart(
   sameOrigin: boolean,
   signal: AbortSignal,
   onProgress: (loaded: number) => void,
+  timeoutMs = partInactivityMs(),
 ): Promise<{ status: number; etag: string | null }> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
     const xhr = new XMLHttpRequest()
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const cleanup = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+    }
+    const fail = (err: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(err)
+    }
+    const resetTimer = () => {
+      if (settled) return
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        cleanup()
+        xhr.abort()
+        reject(Object.assign(new Error('Upload timed out. Try again.'), { transient: true }))
+      }, timeoutMs)
+    }
     const onAbort = () => {
+      if (settled) return
+      settled = true
+      cleanup()
       xhr.abort()
       reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
     }
-    const cleanup = () => signal.removeEventListener('abort', onAbort)
     signal.addEventListener('abort', onAbort, { once: true })
     xhr.open('PUT', url)
     if (sameOrigin && state?.csrf) xhr.setRequestHeader('X-CSRF-Token', state.csrf)
+    let lastLoaded = 0
     xhr.upload.onprogress = (e) => {
+      if (e.loaded > lastLoaded) {
+        lastLoaded = e.loaded
+        resetTimer()
+      }
       if (e.lengthComputable) onProgress(Math.min(e.loaded, body.size))
     }
+    xhr.upload.onload = () => resetTimer()
     xhr.onload = () => {
+      if (settled) return
+      settled = true
       cleanup()
       resolve({ status: xhr.status, etag: xhr.getResponseHeader('etag') })
     }
     xhr.onerror = () => {
-      cleanup()
-      reject(Object.assign(new Error('Upload interrupted. Try again.'), { transient: true }))
+      fail(Object.assign(new Error('Upload interrupted. Try again.'), { transient: true }))
     }
     xhr.onabort = () => {
-      cleanup()
-      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+      fail(signal.reason ?? new DOMException('Aborted', 'AbortError'))
     }
+    resetTimer()
     xhr.send(body)
   })
 }
