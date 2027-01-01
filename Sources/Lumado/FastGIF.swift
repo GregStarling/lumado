@@ -8,8 +8,9 @@ import Foundation
 /// Zero-dependency native Swift + AVFoundation/VideoToolbox parallel GIF89a encoder.
 ///
 /// Designed as a drop-in fast path for `RecordEncoder.finish` when `options.gif == true`.
-/// Any ineligible input (e.g. downscale needed, non-identity video transform, >100 MP, or
-/// decode failure) returns `.fallback` so `RecordEncoder` transparently uses FFmpeg.
+/// Any ineligible input (e.g. downscale needed, non-identity video transform, >100 MP,
+/// HDR/BT.2020/>8-bit color format, or decode failure) returns `.fallback` so
+/// `RecordEncoder` transparently uses FFmpeg.
 enum FastGIF {
     enum Outcome: Equatable {
         case encoded
@@ -205,14 +206,21 @@ enum FastGIF {
                 return .fallback("Source width \(w) exceeds target width \(options.width); downscale via FFmpeg")
             }
 
+            for format in formats {
+                switch colorFormatEligibility(formatDescription: format) {
+                case .eligible(let matrix, let fullRange):
+                    if expectedWidth == 0 {
+                        if detectedMatrix == nil { detectedMatrix = matrix }
+                        if fullRange { preferFullRange = true }
+                    }
+                case .fallback(let reason):
+                    return .fallback(reason)
+                }
+            }
+
             if expectedWidth == 0 {
                 expectedWidth = w
                 expectedHeight = h
-                if let format = formats.first {
-                    let meta = inspectColorMetadata(formatDescription: format)
-                    detectedMatrix = meta.matrix
-                    preferFullRange = meta.fullRange
-                }
             } else if w != expectedWidth || h != expectedHeight {
                 return .fallback("Mismatched segment dimensions")
             }
@@ -269,16 +277,42 @@ enum FastGIF {
         case bt601
     }
 
-    private static func inspectColorMetadata(formatDescription: CMFormatDescription) -> (matrix: YCbCrMatrix?, fullRange: Bool) {
+    enum ColorFormatEligibility: Equatable {
+        case eligible(matrix: YCbCrMatrix?, fullRange: Bool)
+        case fallback(String)
+    }
+
+    /// Evaluates whether a track's `CMFormatDescription` is standard 8-bit SDR supported
+    /// by `FastGIF`'s YCbCr -> RGB tables, or requires FFmpeg color conversion / tone-mapping.
+    static func colorFormatEligibility(formatDescription: CMFormatDescription) -> ColorFormatEligibility {
         guard let ext = CMFormatDescriptionGetExtensions(formatDescription) as? [CFString: Any] else {
-            return (nil, false)
+            return .eligible(matrix: nil, fullRange: false)
         }
         var matrix: YCbCrMatrix?
         if let rawMatrix = ext[kCMFormatDescriptionExtension_YCbCrMatrix] as? String {
-            matrix = parseMatrix(rawMatrix)
+            if rawMatrix == (kCVImageBufferYCbCrMatrix_ITU_R_2020 as String) {
+                return .fallback("BT.2020 YCbCr matrix requires FFmpeg color conversion")
+            }
+            guard let parsed = parseMatrix(rawMatrix) else {
+                return .fallback("Unsupported YCbCr matrix (\(rawMatrix)) requires FFmpeg")
+            }
+            matrix = parsed
+        }
+        if let primaries = ext[kCMFormatDescriptionExtension_ColorPrimaries] as? String,
+           primaries == (kCVImageBufferColorPrimaries_ITU_R_2020 as String) {
+            return .fallback("BT.2020 color primaries require FFmpeg color conversion")
+        }
+        if let transfer = ext[kCMFormatDescriptionExtension_TransferFunction] as? String,
+           transfer == (kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String) ||
+           transfer == (kCVImageBufferTransferFunction_ITU_R_2100_HLG as String) ||
+           transfer == (kCVImageBufferTransferFunction_ITU_R_2020 as String) {
+            return .fallback("HDR/BT.2020 transfer function (\(transfer)) requires FFmpeg tone-mapping")
+        }
+        if let bpc = (ext[kCMFormatDescriptionExtension_BitsPerComponent] as? NSNumber)?.intValue, bpc > 8 {
+            return .fallback("\(bpc)-bit video requires FFmpeg tone-mapping")
         }
         let fullRange = (ext[kCMFormatDescriptionExtension_FullRangeVideo] as? Bool) ?? false
-        return (matrix, fullRange)
+        return .eligible(matrix: matrix, fullRange: fullRange)
     }
 
     private static func parseMatrix(_ value: String) -> YCbCrMatrix? {

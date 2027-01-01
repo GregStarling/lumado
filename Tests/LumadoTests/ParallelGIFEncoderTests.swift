@@ -1,5 +1,7 @@
 import AVFoundation
 import CoreGraphics
+import CoreMedia
+import CoreVideo
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
@@ -315,6 +317,123 @@ final class ParallelGIFEncoderTests: XCTestCase {
         XCTAssertEqual(outFull, .encoded)
         let psnrFull = try measureFrame0PSNR(sourceMP4: fullMP4, gifURL: fullGIF)
         XCTAssertGreaterThan(psnrFull, 34.0, "BT.709 full-range color accuracy too low: \(psnrFull) dB")
+    }
+
+    private func makeVideoFormatDescription(
+        extensions: [CFString: Any]? = nil,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws -> CMFormatDescription {
+        var desc: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(
+            allocator: kCFAllocatorDefault,
+            codecType: kCMVideoCodecType_H264,
+            width: 1920,
+            height: 1080,
+            extensions: extensions as CFDictionary?,
+            formatDescriptionOut: &desc
+        )
+        XCTAssertEqual(status, noErr, "Failed to create CMVideoFormatDescription: \(status)", file: file, line: line)
+        return try XCTUnwrap(desc, file: file, line: line)
+    }
+
+    func testColorFormatEligibilityAcceptsSDRAndFallsBackForHDRAndBT2020() async throws {
+        // 1. Standard SDR formats stay on the native FastGIF fast path.
+        let untagged = try makeVideoFormatDescription(extensions: nil)
+        XCTAssertEqual(FastGIF.colorFormatEligibility(formatDescription: untagged), .eligible(matrix: nil, fullRange: false))
+
+        let bt709 = try makeVideoFormatDescription(extensions: [
+            kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+            kCMFormatDescriptionExtension_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_709_2,
+            kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_ITU_R_709_2,
+            kCMFormatDescriptionExtension_BitsPerComponent: 8,
+            kCMFormatDescriptionExtension_FullRangeVideo: false
+        ])
+        XCTAssertEqual(FastGIF.colorFormatEligibility(formatDescription: bt709), .eligible(matrix: .bt709, fullRange: false))
+
+        let bt709FullRangeP3 = try makeVideoFormatDescription(extensions: [
+            kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+            kCMFormatDescriptionExtension_ColorPrimaries: kCVImageBufferColorPrimaries_P3_D65,
+            kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_sRGB,
+            kCMFormatDescriptionExtension_BitsPerComponent: 8,
+            kCMFormatDescriptionExtension_FullRangeVideo: true
+        ])
+        XCTAssertEqual(FastGIF.colorFormatEligibility(formatDescription: bt709FullRangeP3), .eligible(matrix: .bt709, fullRange: true))
+
+        let bt601 = try makeVideoFormatDescription(extensions: [
+            kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_601_4,
+            kCMFormatDescriptionExtension_BitsPerComponent: 8
+        ])
+        XCTAssertEqual(FastGIF.colorFormatEligibility(formatDescription: bt601), .eligible(matrix: .bt601, fullRange: false))
+
+        // 2. BT.2020, PQ, HLG, >8-bit HDR, and unknown YCbCr matrices route cleanly to .fallback.
+        let ineligibleCases: [(String, [CFString: Any])] = [
+            ("BT.2020 matrix", [
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_2020
+            ]),
+            ("Unknown matrix", [
+                kCMFormatDescriptionExtension_YCbCrMatrix: "CustomMatrix"
+            ]),
+            ("BT.2020 primaries", [
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                kCMFormatDescriptionExtension_ColorPrimaries: kCVImageBufferColorPrimaries_ITU_R_2020
+            ]),
+            ("PQ HDR transfer", [
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ
+            ]),
+            ("HLG HDR transfer", [
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_ITU_R_2100_HLG
+            ]),
+            ("BT.2020 transfer", [
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_ITU_R_2020
+            ]),
+            ("10-bit HDR", [
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                kCMFormatDescriptionExtension_BitsPerComponent: 10
+            ]),
+            ("12-bit HDR", [
+                kCMFormatDescriptionExtension_BitsPerComponent: 12
+            ])
+        ]
+
+        for (label, ext) in ineligibleCases {
+            let desc = try makeVideoFormatDescription(extensions: ext)
+            let result = FastGIF.colorFormatEligibility(formatDescription: desc)
+            guard case .fallback = result else {
+                XCTFail("Expected .fallback for \(label), got \(result)")
+                continue
+            }
+        }
+
+        // 3. End-to-end check: a real BT.2020 PQ HDR MP4 falls back cleanly without writing a GIF.
+        let dir = try tempDir()
+        let hdrMP4 = dir.appendingPathComponent("hdr-bt2020-pq.mp4")
+        let hdrGIF = dir.appendingPathComponent("hdr-bt2020-pq.gif")
+        try makeFixture(
+            hdrMP4,
+            size: "320x180",
+            fps: 15,
+            seconds: 1.0,
+            extraArgs: [
+                "-colorspace", "bt2020nc",
+                "-color_primaries", "bt2020",
+                "-color_trc", "smpte2084",
+                "-color_range", "tv"
+            ]
+        )
+        let outcome = try await FastGIF.encode(
+            parts: [hdrMP4],
+            outputURL: hdrGIF,
+            options: RecordOptions(gif: true, width: 320, fps: 15)
+        )
+        if case .fallback = outcome {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: hdrGIF.path))
+        } else {
+            XCTFail("Expected .fallback for BT.2020 PQ HDR MP4, got \(outcome)")
+        }
     }
 
     func testMidExportCancellationCleansUpPartialFiles() async throws {
