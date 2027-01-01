@@ -298,11 +298,13 @@ items.post('/items/:id/comments', limiter(60), async (req, res) => {
       'INVALID_PARENT',
     )
   const id = randomUUID()
-  await db.query(
-    'insert into comments(id,item_id,version_no,author_id,author_name,parent_id,body,timestamp_ms) values($1,$2,$3,$4,$5,$6,$7,$8)',
-    [id, i.id, version, user?.id, user?.display_name || 'Guest', b.parent_id, text, stamp],
-  )
-  res.status(201).json({ id })
+  const created = (
+    await db.query(
+      'insert into comments(id,item_id,version_no,author_id,author_name,parent_id,body,timestamp_ms) values($1,$2,$3,$4,$5,$6,$7,$8) returning id,parent_id,body,author_name,version_no,timestamp_ms,resolved,created_at',
+      [id, i.id, version, user?.id, user?.display_name || 'Guest', b.parent_id, text, stamp],
+    )
+  ).rows[0]
+  res.status(201).json({ id, comment: created })
 })
 items.patch('/items/:id/comments/:comment', async (req, res) => {
   const i = await getOwner(req),

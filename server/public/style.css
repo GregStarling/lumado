@@ -87,6 +87,9 @@ nav {
   color: var(--ink);
   gap: 9px;
 }
+.brand svg {
+  flex-shrink: 0;
+}
 .brand:hover {
   text-decoration: none;
 }
@@ -533,7 +536,8 @@ details[open] summary {
     font-size: 19px;
     gap: 6px;
   }
-  .brand img {
+  .brand img,
+  .brand svg {
     width: 26px;
     height: 26px;
   }
