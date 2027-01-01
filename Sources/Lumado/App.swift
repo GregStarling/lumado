@@ -30,7 +30,8 @@ import SwiftUI
         try delegate.bootstrap(at: root, isolated: true)
         withExtendedLifetime(delegate) {
           if accessibility {
-            let window = delegate.window!
+            delegate.studio.ensureInitialSelection()
+            let window = delegate.ensureLibraryWindow()
             let fixture = NSHostingController(
               rootView: QuickCapture(
                 studio: delegate.studio, recorder: delegate.recorder, access: delegate.access
@@ -97,7 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   var sharing: SharingController!
   var shortcuts: Shortcuts!
   var status: NSStatusItem!
-  var window: NSWindow!
+  private var isIsolated = false
+  private var libraryWindow: NSWindow?
+  var hasLibraryWindow: Bool { libraryWindow != nil }
+  var window: NSWindow! { ensureLibraryWindow() }
   var launcher: NSWindow?
   let quickPopover = NSPopover()
   private var statusMenu: NSMenu?
@@ -145,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
           return
         }
       }
-      try bootstrap(at: root)
+      try bootstrap(at: root, eagerSelect: false)
       let openingFiles = openPendingFiles()
       if !loginLaunch && !openingFiles { showLauncher() }
       recorder.offerRecovery()
@@ -156,11 +160,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   // The idle benchmark starts the same local controllers and empty library
   // in a fresh directory without touching global shortcuts, login or the menu bar.
-  func bootstrap(at root: URL, isolated: Bool = false) throws {
+  func bootstrap(at root: URL, isolated: Bool = false, eagerSelect: Bool = false) throws {
+    isIsolated = isolated
     access =
       isolated
       ? MacAccess(read: { AccessState() }, request: { _ in }, open: { _ in false }) : MacAccess()
-    studio = try Studio(at: root)
+    studio = try Studio(at: root, eagerSelect: eagerSelect)
     let s = studio!
     recorder = RecordingController(directory: root.appendingPathComponent("recordings")) { url in
       let old = s.selected
@@ -174,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     sharing = SharingController(directory: root) { id, url in s.shared(id, url: url) }
     capturer = Screenshot(s)
+    quickPopover.appearance = NSAppearance(named: .aqua)
     if !isolated {
       recorder.onShowSetup = { [weak self] in
         guard let self, !quickPopover.isShown else { return }
@@ -181,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       }
       recorder.onLeaveSetup = { [weak self] in self?.hideLauncher() }
       capturer.onCancelTimer = { [weak self] in self?.showLauncher() }
-      capturer.onScrollStart = { [weak self] in self?.window.orderOut(nil) }
+      capturer.onScrollStart = { [weak self] in self?.libraryWindow?.orderOut(nil) }
       capturer.onSettings = { [weak self] in self?.showAccessGuide() }
       recorder.onScreenSetup = { [weak self] in self?.showAccessGuide() }
       s.onCapture = { [weak self] region, prior in self?.shoot(.area(region, prior)) }
@@ -207,26 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       s.onSettings = { [weak self] in self?.openSettings(returningTo: .library) }
       s.onOpen = { [weak self] in self?.open() }
     }
-    window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1120, height: 700),
-      styleMask: [.titled, .resizable, .closable, .miniaturizable], backing: .buffered,
-      defer: false)
-    window.title = "Lumado"
-    window.appearance = NSAppearance(named: .aqua)
-    quickPopover.appearance = window.appearance
-    window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(
-      rootView: Workspace(s: s, window: window).frame(minWidth: 820, minHeight: 520))
-    window.contentMinSize = NSSize(width: 820, height: 520)
-    window.setContentSize(NSSize(width: 1120, height: 700))
-    window.center()
-    if isolated {
-      window.contentView?.layoutSubtreeIfNeeded()
-      return
-    }
+    if isolated { return }
     shortcuts = Shortcuts()
     shortcuts.trigger = { [weak self] index in self?.performCommand(index) }
-    window.setFrameAutosaveName("Lumado Library")
     menus()
     _ = runRetentionCleanup()
     retentionTimer?.invalidate()
@@ -235,6 +224,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         _ = self?.runRetentionCleanup()
       }
     }
+  }
+  @discardableResult
+  func ensureLibraryWindow() -> NSWindow {
+    if let existing = libraryWindow { return existing }
+    let win = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1120, height: 700),
+      styleMask: [.titled, .resizable, .closable, .miniaturizable], backing: .buffered,
+      defer: false)
+    win.title = "Lumado"
+    win.appearance = NSAppearance(named: .aqua)
+    win.isReleasedWhenClosed = false
+    win.contentView = NSHostingView(
+      rootView: Workspace(s: studio, window: win).frame(minWidth: 820, minHeight: 520))
+    win.contentMinSize = NSSize(width: 820, height: 520)
+    win.setContentSize(NSSize(width: 1120, height: 700))
+    win.center()
+    if isIsolated {
+      win.contentView?.layoutSubtreeIfNeeded()
+    } else {
+      win.setFrameAutosaveName("Lumado Library")
+    }
+    libraryWindow = win
+    return win
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if recorder?.deferQuit() == true { return .terminateLater }
@@ -415,6 +427,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     capturer.countdown.cancel()
     hideLauncher()
     flyout?.orderOut(nil)
+    studio.ensureInitialSelection()
+    let window = ensureLibraryWindow()
     NSApp.activate(ignoringOtherApps: true)
     if window.isMiniaturized { window.deminiaturize(nil) }
     window.makeKeyAndOrderFront(nil)
@@ -477,8 +491,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   func windowWillClose(_ notification: Notification) {
     if let closed = notification.object as? NSWindow, let prefs, closed === prefs {
-      if settingsReturnTarget == .library, window?.isVisible == true {
-        window.makeKeyAndOrderFront(nil)
+      if settingsReturnTarget == .library, let libraryWindow, libraryWindow.isVisible {
+        libraryWindow.makeKeyAndOrderFront(nil)
       } else if launcher?.isVisible == true {
         launcher?.makeKeyAndOrderFront(nil)
       }
@@ -553,7 +567,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     guard let studio else { return 0 }
     return studio.expiredCaptures(
       for: policy, now: now, protectedIDs: pendingShareCaptureIDs(),
-      protectSelected: window?.isVisible == true
+      protectSelected: libraryWindow?.isVisible == true
     ).count
   }
 
@@ -571,7 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       for: activePolicy,
       now: now,
       protectedIDs: pendingShareCaptureIDs(),
-      protectSelected: window?.isVisible == true)
+      protectSelected: libraryWindow?.isVisible == true)
     if cleanTempExports {
       _ = MediaRetention.cleanTemporaryExports(now: now)
     }
@@ -594,7 +608,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   func openSettings(returningTo target: SettingsReturnTarget? = nil) {
     if let target {
       settingsReturnTarget = target
-    } else if window?.isKeyWindow == true {
+    } else if libraryWindow?.isKeyWindow == true {
       settingsReturnTarget = .library
     } else {
       settingsReturnTarget = .launcher

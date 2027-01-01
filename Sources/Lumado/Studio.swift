@@ -110,13 +110,16 @@ private actor TextIndexer {
       if selectedMark != nil { restyle { $0.width = newValue } } else { stroke = newValue }
     }
   }
-  init(at directory: URL) throws {
+  init(at directory: URL, eagerSelect: Bool = true) throws {
     library = try Library(at: directory)
     items = try library.load()
-    if let first = items.first { select(first) }
+    if eagerSelect, let first = items.first { select(first) }
     for item in items where item.image && item.indexed != true {
       index(item, nil)
     }
+  }
+  func ensureInitialSelection() {
+    if selected == nil, let first = items.first { select(first) }
   }
   func select(_ snapshot: Capture, source: CGImage? = nil) {
     guard let item = items.first(where: { $0.id == snapshot.id }) else { return }

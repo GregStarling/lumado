@@ -141,12 +141,18 @@ final class RecordEncoder: @unchecked Sendable {
         }
     }
 
-    private func run(_ arguments: [String], in directory: URL) throws {
+    private static var trimThreadCount: Int {
+        max(1, min(ProcessInfo.processInfo.activeProcessorCount, 8))
+    }
+
+    private func run(_ arguments: [String], in directory: URL, threads: Int = 3) throws {
         let task = Process()
         task.executableURL = executable
         task.currentDirectoryURL = directory
-        task.arguments = ["-nostdin", "-hide_banner", "-loglevel", "error", "-n",
-                          "-filter_threads", "2", "-filter_complex_threads", "2", "-threads", "3"] + arguments
+        var base = ["-nostdin", "-hide_banner", "-loglevel", "error", "-n",
+                    "-filter_threads", "2", "-filter_complex_threads", "2"]
+        if threads > 0 { base += ["-threads", String(threads)] }
+        task.arguments = base + arguments
         task.standardOutput = FileHandle.nullDevice
         let diagnostic = Pipe()
         task.standardError = diagnostic
@@ -267,17 +273,462 @@ final class RecordEncoder: @unchecked Sendable {
         }.value
     }
 
-    /// Re-encode from the selected start. No frames from before the cut are copied.
+    enum TrimStrategy: Equatable, Sendable {
+        case smartCutStreamCopy
+        case smartCutSplice
+        case fullReencode
+    }
+
+    private struct SmartCutPlan: Sendable {
+        let effectiveStart: Double
+        let effectiveEnd: Double
+        let keyframeTime: Double
+        let isExactKeyframe: Bool
+        let hasAudio: Bool
+        let hasBFrames: Bool
+        let profile: String
+        let level: String?
+        let timeScale: CMTimeScale
+        let fps: Double
+        let fpsRational: String
+        let sar: String?
+
+        var headDuration: Double { isExactKeyframe ? 0 : (keyframeTime - effectiveStart) }
+        var tailDuration: Double { effectiveEnd - keyframeTime }
+        var expectedDuration: Double { effectiveEnd - effectiveStart }
+    }
+
+    private static func formatTimestamp(_ seconds: Double) -> String {
+        String(format: "%.6f", max(0, seconds))
+    }
+
+    private func checkCancelled() throws {
+        try Task.checkCancellation()
+        try lock.withLock {
+            if cancelled { throw CancellationError() }
+        }
+    }
+
+    /// Probe the source file natively via AVFoundation (no external ffprobe required)
+    /// to determine whether a privacy-safe Smart-Cut is eligible.
+    private static func planSmartCut(for file: URL, start: Double, end: Double) async -> SmartCutPlan? {
+        let asset = AVURLAsset(url: file)
+        do {
+            guard try await asset.load(.isPlayable) else { return nil }
+            let assetDuration = try await asset.load(.duration).seconds
+            guard assetDuration.isFinite, assetDuration > start else { return nil }
+            let effectiveEnd = min(end, assetDuration)
+            guard effectiveEnd > start else { return nil }
+
+            let videoTracks = try await asset.loadTracks(withMediaType: .video)
+            let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+            guard videoTracks.count == 1, audioTracks.count <= 1 else { return nil }
+            let videoTrack = videoTracks[0]
+            guard try await videoTrack.load(.canProvideSampleCursors) else { return nil }
+
+            let (formats, timeScale, nominalFPS, transform, segments) = try await videoTrack.load(
+                .formatDescriptions, .naturalTimeScale, .nominalFrameRate, .preferredTransform, .segments
+            )
+            guard transform.isIdentity, timeScale > 0 else { return nil }
+            let fps = Double(nominalFPS)
+            guard fps.isFinite, fps >= 1.0, fps <= 240.0 else { return nil }
+
+            let activeSegments = segments.filter { !$0.isEmpty }
+            guard activeSegments.count == 1, let segment = activeSegments.first else { return nil }
+            let srcDur = segment.timeMapping.source.duration.seconds
+            let tgtDur = segment.timeMapping.target.duration.seconds
+            guard abs(srcDur - tgtDur) < 0.01 else { return nil }
+
+            guard formats.count == 1, let desc = formats.first,
+                  CMFormatDescriptionGetMediaSubType(desc) == kCMVideoCodecType_H264 else {
+                return nil
+            }
+            let dims = CMVideoFormatDescriptionGetDimensions(desc)
+            guard dims.width > 0, dims.height > 0, dims.width % 2 == 0, dims.height % 2 == 0 else {
+                return nil
+            }
+
+            guard let atoms = CMFormatDescriptionGetExtension(
+                desc, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms
+            ) as? [String: Any],
+            let avcC = atoms["avcC"] as? Data, avcC.count >= 4, avcC[0] == 1 else {
+                return nil
+            }
+            let profile: String
+            switch avcC[1] {
+            case 66: profile = "baseline"
+            case 77: profile = "main"
+            case 100: profile = "high"
+            default: return nil  // High10/High422/High444 etc. -> fallback to full re-encode
+            }
+            let levelNum = Int(avcC[3])
+            let level: String? = (10...62).contains(levelNum) ? "\(levelNum / 10).\(levelNum % 10)" : nil
+
+            var sar: String?
+            if let par = CMFormatDescriptionGetExtension(
+                desc, extensionKey: kCMFormatDescriptionExtension_PixelAspectRatio
+            ) as? [String: Any],
+               let h = par[kCMFormatDescriptionKey_PixelAspectRatioHorizontalSpacing as String] as? Int,
+               let v = par[kCMFormatDescriptionKey_PixelAspectRatioVerticalSpacing as String] as? Int,
+               h > 0, v > 0, h != v {
+                sar = "\(h)/\(v)"
+            }
+
+            let sourceRange = segment.timeMapping.source
+            let targetRange = segment.timeMapping.target
+            func movieTime(_ samplePTS: CMTime) -> Double {
+                CMTimeMapTimeFromRangeToRange(samplePTS, fromRange: sourceRange, toRange: targetRange).seconds
+            }
+
+            let startMovie = CMTime(seconds: start, preferredTimescale: timeScale)
+            let startSource = CMTimeMapTimeFromRangeToRange(startMovie, fromRange: targetRange, toRange: sourceRange)
+            guard let cursor = videoTrack.makeSampleCursor(presentationTimeStamp: startSource) else { return nil }
+
+            // Step back slightly in decode order so B-frame reordering never skips a keyframe at `start`.
+            for _ in 0..<4 where movieTime(cursor.presentationTimeStamp) > start + 0.0005 {
+                if cursor.stepInDecodeOrder(byCount: -1) == 0 { break }
+            }
+
+            let nominalFrameDuration = 1.0 / fps
+            var hasBFrames = false
+            var sampleDuration: CMTime?
+            var keyframeTime: Double?
+            var scanned = 0
+            let maxScanFrames = 600
+
+            while scanned < maxScanFrames {
+                let pts = cursor.presentationTimeStamp
+                let dts = cursor.decodeTimeStamp
+                let dur = cursor.currentSampleDuration
+                let mPTS = movieTime(pts)
+                if dts.isNumeric, abs(pts.seconds - dts.seconds) > 0.0005 {
+                    hasBFrames = true
+                }
+                if dur.isNumeric, dur.value > 0, dur.timescale > 0 {
+                    let durSec = dur.seconds
+                    if durSec < nominalFrameDuration * 0.70 || durSec > nominalFrameDuration * 1.35 {
+                        return nil  // Variable frame rate -> safe full re-encode fallback
+                    }
+                    if sampleDuration == nil { sampleDuration = dur }
+                }
+                if cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue, mPTS >= start - 0.001 {
+                    keyframeTime = max(0, mPTS)
+                    break
+                }
+                scanned += 1
+                if cursor.stepInDecodeOrder(byCount: 1) == 0 { break }
+            }
+
+            guard let foundK = keyframeTime, foundK < effectiveEnd else { return nil }
+
+            // Verify no Open-GOP leading B-frames decoded after K have PTS < K.
+            for _ in 0..<16 {
+                if cursor.stepInDecodeOrder(byCount: 1) == 0 { break }
+                let pts = cursor.presentationTimeStamp
+                let dts = cursor.decodeTimeStamp
+                let dur = cursor.currentSampleDuration
+                let mPTS = movieTime(pts)
+                if mPTS < foundK - 0.0005 { return nil }  // Open GOP -> safe fallback
+                if dts.isNumeric, abs(pts.seconds - dts.seconds) > 0.0005 { hasBFrames = true }
+                if dur.isNumeric, dur.value > 0, dur.timescale > 0 {
+                    let durSec = dur.seconds
+                    if durSec < nominalFrameDuration * 0.70 || durSec > nominalFrameDuration * 1.35 {
+                        return nil
+                    }
+                }
+            }
+
+            let tailDuration = effectiveEnd - foundK
+            // Smart-Cut only pays off when there is a meaningful stream-copied tail (>= 2s).
+            guard tailDuration >= 2.0 else { return nil }
+
+            let isExactKeyframe = (foundK - start) <= max(0.002, nominalFrameDuration * 0.45)
+            if !isExactKeyframe {
+                let headDuration = foundK - start
+                guard headDuration >= nominalFrameDuration * 0.45, headDuration <= 15.0 else { return nil }
+            }
+
+            let fpsRational: String
+            if let dur = sampleDuration, dur.value > 0, dur.timescale > 0 {
+                fpsRational = "\(dur.timescale)/\(dur.value)"
+            } else {
+                fpsRational = String(format: "%.6f", fps)
+            }
+
+            return SmartCutPlan(
+                effectiveStart: isExactKeyframe ? foundK : start,
+                effectiveEnd: effectiveEnd,
+                keyframeTime: foundK,
+                isExactKeyframe: isExactKeyframe,
+                hasAudio: !audioTracks.isEmpty,
+                hasBFrames: profile == "baseline" ? false : hasBFrames,
+                profile: profile,
+                level: level,
+                timeScale: timeScale,
+                fps: fps,
+                fpsRational: fpsRational,
+                sar: sar
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    /// Strict native verification: confirms zero pre-cut frames (no elst pre-roll / no negative PTS),
+    /// sync keyframe at packet 0, monotonic DTS, accurate duration, and clean AVAssetReader decode
+    /// across the start and splice boundary.
+    private static func verifyVideoTrackPrivacyAndTiming(
+        at url: URL,
+        expectedDuration: Double,
+        fps: Double,
+        requireAudio: Bool,
+        spliceTime: Double?
+    ) async -> Bool {
+        let fm = FileManager.default
+        guard let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int), size > 0 else {
+            return false
+        }
+        let asset = AVURLAsset(url: url)
+        do {
+            guard try await asset.load(.isPlayable) else { return false }
+            let duration = try await asset.load(.duration).seconds
+            let durationTolerance = max(0.20, 3.0 / max(1.0, fps))
+            guard duration.isFinite, abs(duration - expectedDuration) <= durationTolerance else {
+                return false
+            }
+
+            let videoTracks = try await asset.loadTracks(withMediaType: .video)
+            guard videoTracks.count == 1, let videoTrack = videoTracks.first,
+                  try await videoTrack.load(.canProvideSampleCursors) else {
+                return false
+            }
+
+            if requireAudio {
+                let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+                guard !audioTracks.isEmpty, let audioTrack = audioTracks.first else { return false }
+                let audioRange = try await audioTrack.load(.timeRange)
+                guard abs(audioRange.duration.seconds - expectedDuration) <= 0.40 else { return false }
+            }
+
+            let segments = try await videoTrack.load(.segments).filter { !$0.isEmpty }
+            guard segments.count == 1, let seg = segments.first else { return false }
+            let sourceStart = seg.timeMapping.source.start.seconds
+            let targetStart = seg.timeMapping.target.start.seconds
+            guard targetStart >= -0.002, targetStart <= 0.015 else { return false }
+
+            guard let cursor = videoTrack.makeSampleCursorAtFirstSampleInDecodeOrder() else { return false }
+            // Packet 0 MUST be a full sync keyframe displayed at t = 0 (no hidden pre-cut frames!).
+            guard cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue else { return false }
+            let firstPTS = cursor.presentationTimeStamp.seconds
+            guard abs(firstPTS - sourceStart) <= 0.005 else { return false }
+
+            // Scan initial samples covering start + splice window for negative movie PTS or DTS regression.
+            var lastDTS = -Double.infinity
+            let scanLimit = max(90, Int(((spliceTime ?? 0) + 1.0) * fps) + 15)
+            for _ in 0..<scanLimit {
+                let pts = cursor.presentationTimeStamp.seconds
+                let dts = cursor.decodeTimeStamp.seconds
+                if pts < sourceStart - 0.002 { return false }
+                if dts.isFinite {
+                    if dts < lastDTS - 0.0005 { return false }
+                    lastDTS = dts
+                }
+                if cursor.stepInDecodeOrder(byCount: 1) == 0 { break }
+            }
+
+            // Smoke-decode frames spanning the splice boundary (or start) with Apple's AVAssetReader
+            // to guarantee hardware/QuickTime compatibility across the H.264 stream transition.
+            let reader = try AVAssetReader(asset: asset)
+            let checkStart = max(0, (spliceTime ?? 0) - 0.12)
+            let checkLength = min(duration - checkStart, 0.30)
+            if checkLength > 0.01 {
+                reader.timeRange = CMTimeRange(
+                    start: CMTime(seconds: checkStart, preferredTimescale: 600),
+                    duration: CMTime(seconds: checkLength, preferredTimescale: 600)
+                )
+            }
+            let output = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            ])
+            output.alwaysCopiesSampleData = false
+            guard reader.canAdd(output) else { return false }
+            reader.add(output)
+            guard reader.startReading() else { return false }
+            var decodedFrames = 0
+            while decodedFrames < 10, output.copyNextSampleBuffer() != nil {
+                decodedFrames += 1
+            }
+            if reader.status == .failed || decodedFrames == 0 {
+                reader.cancelReading()
+                return false
+            }
+            reader.cancelReading()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Execute Smart-Cut into a temporary work directory and atomically move into `output`
+    /// only after passing strict privacy and decode verification.
+    private func attemptSmartCut(_ file: URL, plan: SmartCutPlan, to output: URL) async throws -> TrimStrategy? {
+        let parent = output.deletingLastPathComponent()
+        let workDir = parent.appendingPathComponent(".lumado-trim-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: workDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+        )
+        defer { try? FileManager.default.removeItem(at: workDir) }
+
+        let candidate = workDir.appendingPathComponent("candidate.mp4")
+        let threads = Self.trimThreadCount
+        let strategy: TrimStrategy
+
+        if plan.isExactKeyframe {
+            try checkCancelled()
+            var args = [
+                "-ss", Self.formatTimestamp(plan.keyframeTime), "-i", file.path,
+                "-t", Self.formatTimestamp(plan.tailDuration),
+                "-map", "0:v:0",
+            ]
+            if plan.hasAudio {
+                args += ["-map", "0:a:0", "-c:a", "aac"]
+            } else {
+                args += ["-an"]
+            }
+            args += [
+                "-c:v", "copy", "-map_metadata", "-1", "-map_chapters", "-1",
+                "-movflags", "+faststart", candidate.path,
+            ]
+            try run(args, in: workDir, threads: threads)
+            strategy = .smartCutStreamCopy
+        } else {
+            let head = workDir.appendingPathComponent("head.mp4")
+            let tail = workDir.appendingPathComponent("tail.mp4")
+            let list = workDir.appendingPathComponent("list.txt")
+
+            // 1. Re-encode ONLY the short head segment [start, K) with matching H.264 parameters.
+            try checkCancelled()
+            var headArgs = [
+                "-ss", Self.formatTimestamp(plan.effectiveStart), "-i", file.path,
+                "-t", Self.formatTimestamp(plan.headDuration),
+                "-an", "-map", "0:v:0",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
+                "-threads", String(threads),
+                "-profile:v", plan.profile,
+            ]
+            if let level = plan.level {
+                headArgs += ["-level:v", level]
+            }
+            if !plan.hasBFrames {
+                headArgs += ["-bf", "0"]
+            }
+            if let sar = plan.sar {
+                headArgs += ["-vf", "setsar=\(sar)"]
+            }
+            headArgs += [
+                "-r", plan.fpsRational,
+                "-video_track_timescale", String(plan.timeScale),
+                "-map_metadata", "-1", "-map_chapters", "-1",
+                head.path,
+            ]
+            try run(headArgs, in: workDir, threads: threads)
+
+            // 2. Stream-copy the long tail [K, end] starting strictly at keyframe K.
+            try checkCancelled()
+            let tailArgs = [
+                "-ss", Self.formatTimestamp(plan.keyframeTime), "-i", file.path,
+                "-t", Self.formatTimestamp(plan.tailDuration),
+                "-an", "-map", "0:v:0",
+                "-c:v", "copy",
+                "-video_track_timescale", String(plan.timeScale),
+                "-map_metadata", "-1", "-map_chapters", "-1",
+                tail.path,
+            ]
+            try run(tailArgs, in: workDir, threads: threads)
+
+            // Verify tail has zero pre-cut frames before splicing.
+            try checkCancelled()
+            guard await Self.verifyVideoTrackPrivacyAndTiming(
+                at: tail, expectedDuration: plan.tailDuration, fps: plan.fps,
+                requireAudio: false, spliceTime: nil
+            ) else {
+                return nil
+            }
+
+            // 3. Concatenate head + tail (default auto_convert=1 injects SPS/PPS cleanly across
+            //    libx264 + VideoToolbox boundaries) and mux cleanly trimmed AAC audio.
+            try checkCancelled()
+            try "file 'head.mp4'\nfile 'tail.mp4'\n".write(to: list, atomically: true, encoding: .utf8)
+            var concatArgs = ["-f", "concat", "-safe", "1", "-i", list.path]
+            if plan.hasAudio {
+                concatArgs += [
+                    "-ss", Self.formatTimestamp(plan.effectiveStart),
+                    "-t", Self.formatTimestamp(plan.expectedDuration),
+                    "-i", file.path,
+                    "-map", "0:v:0", "-map", "1:a:0",
+                    "-c:v", "copy", "-c:a", "aac",
+                ]
+            } else {
+                concatArgs += ["-map", "0:v:0", "-c:v", "copy", "-an"]
+            }
+            concatArgs += [
+                "-map_metadata", "-1", "-map_chapters", "-1",
+                "-movflags", "+faststart", candidate.path,
+            ]
+            try run(concatArgs, in: workDir, threads: threads)
+            strategy = .smartCutSplice
+        }
+
+        // Strict post-splice privacy, timing, and decode verification.
+        try checkCancelled()
+        guard await Self.verifyVideoTrackPrivacyAndTiming(
+            at: candidate,
+            expectedDuration: plan.expectedDuration,
+            fps: plan.fps,
+            requireAudio: plan.hasAudio,
+            spliceTime: plan.isExactKeyframe ? nil : plan.headDuration
+        ) else {
+            return nil
+        }
+
+        try FileManager.default.moveItem(at: candidate, to: output)
+        return strategy
+    }
+
+    /// Privacy-safe trim: no frames from before the cut are ever copied.
+    /// Uses Smart-Cut (re-encode only the partial head GOP + stream-copy from the first sync
+    /// keyframe >= start) with strict post-splice verification and automatic full re-encode fallback.
     func trim(_ file: URL, start: Double, end: Double, to output: URL) async throws {
+        _ = try await trimWithStrategy(file, start: start, end: end, to: output)
+    }
+
+    @discardableResult
+    func trimWithStrategy(_ file: URL, start: Double, end: Double, to output: URL) async throws -> TrimStrategy {
         guard start >= 0, start.isFinite, end.isFinite, end > start else {
             throw RecordProblem("Choose an end time later than the start time.")
         }
-        try await Task.detached(priority: .userInitiated) { [self] in
+        return try await Task.detached(priority: .userInitiated) { [self] in
+            try checkCancelled()
+            if let plan = await Self.planSmartCut(for: file, start: start, end: end) {
+                do {
+                    if let strategy = try await attemptSmartCut(file, plan: plan, to: output) {
+                        return strategy
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // Any Smart-Cut failure falls back transparently to unthrottled full re-encode.
+                }
+            }
+            try checkCancelled()
+            let threads = Self.trimThreadCount
             let arguments = ["-ss", String(start), "-i", file.path, "-t", String(end - start),
                              "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                             "-preset", "veryfast", "-threads", "4", "-c:a", "aac", "-map_metadata", "-1",
-                             "-map_chapters", "-1", "-movflags", "+faststart", output.path]
-            try run(arguments, in: output.deletingLastPathComponent())
+                             "-preset", "veryfast", "-threads", String(threads), "-c:a", "aac",
+                             "-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart",
+                             output.path]
+            try run(arguments, in: output.deletingLastPathComponent(), threads: threads)
+            return .fullReencode
         }.value
     }
 }
