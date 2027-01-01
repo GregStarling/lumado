@@ -331,6 +331,32 @@ enum Raster {
     return false
   }
 
+  private static let allowedDirectCopyExifKeys: Set<CFString> = [
+    kCGImagePropertyExifColorSpace,
+    kCGImagePropertyExifPixelXDimension,
+    kCGImagePropertyExifPixelYDimension,
+  ]
+
+  private static let allowedDirectCopyTIFFKeys: Set<CFString> = [
+    kCGImagePropertyTIFFOrientation,
+    kCGImagePropertyTIFFResolutionUnit,
+    kCGImagePropertyTIFFXResolution,
+    kCGImagePropertyTIFFYResolution,
+  ]
+
+  private static let forbiddenDirectCopyPNGKeys: Set<CFString> = [
+    kCGImagePropertyPNGAuthor,
+    kCGImagePropertyPNGComment,
+    kCGImagePropertyPNGCopyright,
+    kCGImagePropertyPNGCreationTime,
+    kCGImagePropertyPNGDescription,
+    kCGImagePropertyPNGDisclaimer,
+    kCGImagePropertyPNGSoftware,
+    kCGImagePropertyPNGSource,
+    kCGImagePropertyPNGTitle,
+    kCGImagePropertyPNGWarning,
+  ]
+
   private static func validateDirectCopyablePNGSource(_ source: CGImageSource) -> Bool {
     guard CGImageSourceGetType(source) == UTType.png.identifier as CFString,
       CGImageSourceGetCount(source) == 1,
@@ -343,8 +369,33 @@ enum Raster {
     if let orientation = props[kCGImagePropertyOrientation] as? Int, orientation != 1 {
       return false
     }
-    if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any],
-      let orientation = tiff[kCGImagePropertyTIFFOrientation] as? Int, orientation != 1
+    // Reject PNGs carrying private/identifying metadata so ingest falls back to
+    // Raster.load + Raster.encode, which strips GPS/EXIF/TIFF/IPTC/text metadata.
+    // Note: macOS ImageIO synthesizes basic geometry keys into {Exif} (ColorSpace,
+    // PixelX/YDimension) and pHYs DPI keys into {TIFF} (X/YResolution, ResolutionUnit)
+    // for ordinary PNGs; allow only those benign synthesized keys.
+    if props[kCGImagePropertyGPSDictionary] != nil
+      || props[kCGImagePropertyIPTCDictionary] != nil
+      || props[kCGImagePropertyExifAuxDictionary] != nil
+      || props[kCGImagePropertyMakerAppleDictionary] != nil
+    {
+      return false
+    }
+    if let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+      exif.keys.contains(where: { !allowedDirectCopyExifKeys.contains($0) })
+    {
+      return false
+    }
+    if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+      if let orientation = tiff[kCGImagePropertyTIFFOrientation] as? Int, orientation != 1 {
+        return false
+      }
+      if tiff.keys.contains(where: { !allowedDirectCopyTIFFKeys.contains($0) }) {
+        return false
+      }
+    }
+    if let png = props[kCGImagePropertyPNGDictionary] as? [CFString: Any],
+      png.keys.contains(where: { forbiddenDirectCopyPNGKeys.contains($0) })
     {
       return false
     }

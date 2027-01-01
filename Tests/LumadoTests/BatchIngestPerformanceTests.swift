@@ -145,6 +145,117 @@ final class BatchIngestPerformanceTests: XCTestCase {
     XCTAssertFalse(Raster.isDirectCopyablePNG(folderPNG))
   }
 
+  private func makePNGWithProperties(_ image: CGImage, properties: [CFString: Any]) throws -> Data {
+    let data = NSMutableData()
+    guard
+      let dest = CGImageDestinationCreateWithData(
+        data, UTType.png.identifier as CFString, 1, nil)
+    else { throw Problem("Cannot create PNG destination.") }
+    CGImageDestinationAddImage(dest, image, properties as CFDictionary)
+    guard CGImageDestinationFinalize(dest) else { throw Problem("Cannot finalize PNG.") }
+    return data as Data
+  }
+
+  @MainActor func testDirectCopyablePNGStripsPrivateGPSExifTIFFMetadata() async throws {
+    let dir = try freshFolder()
+    let libDir = try freshFolder()
+    let studio = try Studio(at: libDir)
+    defer { for job in studio.indexingJobs.values { job.cancel() } }
+
+    let card = Fixture.card(width: 320, height: 180)
+
+    // Benign 144 DPI Retina PNG (ImageIO synthesizes {Exif} geometry + {TIFF} DPI keys) still uses APFS fast-path.
+    let retinaPNG = try makePNGWithProperties(
+      card, properties: [kCGImagePropertyDPIWidth: 144, kCGImagePropertyDPIHeight: 144])
+    let retinaURL = dir.appendingPathComponent("retina.png")
+    try retinaPNG.write(to: retinaURL)
+    XCTAssertTrue(Raster.isDirectCopyablePNG(retinaURL))
+    XCTAssertTrue(Raster.isDirectCopyablePNG(retinaPNG))
+
+    // 1. PNG with GPS + EXIF + TIFF metadata must bypass direct copy on file ingest AND strip metadata.
+    let privatePNG = try makePNGWithProperties(
+      card,
+      properties: [
+        kCGImagePropertyGPSDictionary: [
+          kCGImagePropertyGPSLatitude: 37.7749,
+          kCGImagePropertyGPSLongitude: 122.4194,
+        ],
+        kCGImagePropertyExifDictionary: [
+          kCGImagePropertyExifUserComment: "private-user-comment",
+          kCGImagePropertyExifDateTimeOriginal: "2026:01:01 12:00:00",
+        ],
+        kCGImagePropertyTIFFDictionary: [
+          kCGImagePropertyTIFFMake: "Apple",
+          kCGImagePropertyTIFFModel: "iPhone 16 Pro",
+        ],
+      ])
+    let privateURL = dir.appendingPathComponent("private-gps-exif.png")
+    try privatePNG.write(to: privateURL)
+    XCTAssertFalse(Raster.isDirectCopyablePNG(privateURL))
+    XCTAssertFalse(Raster.isDirectCopyablePNG(privatePNG))
+
+    studio.ingest(privateURL)
+    XCTAssertNil(studio.failure)
+    let ingested = try XCTUnwrap(studio.current)
+    let storedURL = studio.library.original(ingested)
+    let storedSource = try XCTUnwrap(CGImageSourceCreateWithURL(storedURL as CFURL, nil))
+    let storedProps = try XCTUnwrap(
+      CGImageSourceCopyPropertiesAtIndex(storedSource, 0, nil) as? [CFString: Any])
+    XCTAssertNil(storedProps[kCGImagePropertyGPSDictionary])
+    XCTAssertNil(storedProps[kCGImagePropertyTIFFDictionary])
+    let storedExif = storedProps[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+    XCTAssertNil(storedExif[kCGImagePropertyExifUserComment])
+    XCTAssertNil(storedExif[kCGImagePropertyExifDateTimeOriginal])
+    XCTAssertTrue(Raster.isDirectCopyablePNG(storedURL))
+
+    // 2. Individual metadata families (EXIF-only, TIFF-only, GPS-only, PNG text) all reject direct copy.
+    let gpsOnly = try makePNGWithProperties(
+      card,
+      properties: [
+        kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 40.7128]
+      ])
+    XCTAssertFalse(Raster.isDirectCopyablePNG(gpsOnly))
+
+    let exifOnly = try makePNGWithProperties(
+      card,
+      properties: [
+        kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: "secret"]
+      ])
+    XCTAssertFalse(Raster.isDirectCopyablePNG(exifOnly))
+
+    let tiffOnly = try makePNGWithProperties(
+      card,
+      properties: [
+        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "Canon"]
+      ])
+    XCTAssertFalse(Raster.isDirectCopyablePNG(tiffOnly))
+
+    let pngTextOnly = try makePNGWithProperties(
+      card,
+      properties: [
+        kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGAuthor: "Alice"]
+      ])
+    XCTAssertFalse(Raster.isDirectCopyablePNG(pngTextOnly))
+
+    // 3. Pasting raw PNG bytes containing GPS/EXIF/TIFF also bypasses direct copy and strips metadata.
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    board.clearContents()
+    board.setData(privatePNG, forType: .png)
+    studio.paste(board)
+    XCTAssertNil(studio.failure)
+    let pasted = try XCTUnwrap(studio.current)
+    let pastedURL = studio.library.original(pasted)
+    let pastedSource = try XCTUnwrap(CGImageSourceCreateWithURL(pastedURL as CFURL, nil))
+    let pastedProps = try XCTUnwrap(
+      CGImageSourceCopyPropertiesAtIndex(pastedSource, 0, nil) as? [CFString: Any])
+    XCTAssertNil(pastedProps[kCGImagePropertyGPSDictionary])
+    XCTAssertNil(pastedProps[kCGImagePropertyTIFFDictionary])
+    let pastedExif = pastedProps[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+    XCTAssertNil(pastedExif[kCGImagePropertyExifUserComment])
+    XCTAssertNil(pastedExif[kCGImagePropertyExifDateTimeOriginal])
+  }
+
   @MainActor func testAPFSPNGFastPathPreservesBytesIsolatesSourceAndPaste() async throws {
     let dir = try freshFolder()
     let libDir = try freshFolder()
