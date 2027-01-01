@@ -123,16 +123,12 @@ async function processFile(v: any, cwd: string) {
       await image.gif({ keepDuplicateFrames: true }).toFile(join(cwd, output))
     } else {
       const baseImage = first.rotate()
-      const results = await Promise.allSettled([
-        baseImage
-          .clone()
-          .resize({ width: 400, withoutEnlargement: true })
-          .webp()
-          .toFile(join(cwd, 'thumb.webp')),
-        baseImage.clone().toFile(join(cwd, output)),
-      ])
-      const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
-      if (failed) throw failed.reason
+      await baseImage
+        .clone()
+        .resize({ width: 400, withoutEnlargement: true })
+        .webp()
+        .toFile(join(cwd, 'thumb.webp'))
+      await baseImage.clone().toFile(join(cwd, output))
     }
     thumb = await save('thumb', 'thumb.webp', 'image/webp')
     await save('view', output, mime)
