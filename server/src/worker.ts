@@ -28,12 +28,52 @@ const ffmpeg = (path: string, ...out: string[]) =>
     killSignal: 'SIGKILL',
   })
 const maxPixels = 100000000
+export const SHARP_LARGE_PIXELS = 16_000_000
 const CLEANUP_CONCURRENCY = 16
 const DEFAULT_LEASE_MS = Number(process.env.WORKER_LEASE_MS || 15 * 60 * 1000)
 const DEFAULT_HEARTBEAT_MS = Number(process.env.WORKER_HEARTBEAT_MS || 30_000)
 
 sharp.cache(false)
 sharp.concurrency(2)
+
+/**
+ * Weighted FIFO concurrency gate for Sharp native decodes/encodes:
+ * - Images <= 16 MP acquire 1 of 2 permits (max 2 concurrent, leaving >=2 libuv threads free for HTTP in ROLE=all).
+ * - Images > 16 MP acquire both permits (max 1 concurrent, strictly bounding peak native RSS on huge images).
+ */
+export function createSharpGate(capacity = 2, largePixels = SHARP_LARGE_PIXELS) {
+  let available = capacity
+  const queue: Array<{ cost: number; grant: () => void }> = []
+
+  function drain() {
+    while (queue.length > 0 && available >= queue[0].cost) {
+      const next = queue.shift()!
+      available -= next.cost
+      next.grant()
+    }
+  }
+
+  return {
+    async run<T>(pixels: number, fn: () => Promise<T>): Promise<T> {
+      const cost = pixels > largePixels ? capacity : 1
+      if (queue.length === 0 && available >= cost) {
+        available -= cost
+      } else {
+        await new Promise<void>((resolve) => {
+          queue.push({ cost, grant: resolve })
+        })
+      }
+      try {
+        return await fn()
+      } finally {
+        available += cost
+        drain()
+      }
+    },
+  }
+}
+
+const sharpGate = createSharpGate()
 
 async function processFile(v: any, cwd: string) {
   const file = join(cwd, 'source'),
@@ -77,12 +117,7 @@ async function processFile(v: any, cwd: string) {
     height = m.pageHeight || m.height
     if ([5, 6, 7, 8].includes(m.orientation || 0)) [width, height] = [height, width]
     if (animated) duration = m.delay?.reduce((a, b) => a + b, 0)
-    await sharp(file, { limitInputPixels: maxPixels })
-      .rotate()
-      .resize({ width: 400, withoutEnlargement: true })
-      .webp()
-      .toFile(join(cwd, 'thumb.webp'))
-    thumb = await save('thumb', 'thumb.webp', 'image/webp')
+    const pixels = (m.width || 0) * (m.pageHeight || m.height || 0) * (animated ? m.pages || 1 : 1)
     const output = animated
       ? 'view.gif'
       : mime === 'image/jpeg'
@@ -90,7 +125,15 @@ async function processFile(v: any, cwd: string) {
         : mime === 'image/webp'
           ? 'view.webp'
           : 'view.png'
-    await (animated ? image.gif({ keepDuplicateFrames: true }) : image.rotate()).toFile(join(cwd, output))
+    await sharpGate.run(pixels, async () => {
+      await sharp(file, { limitInputPixels: maxPixels })
+        .rotate()
+        .resize({ width: 400, withoutEnlargement: true })
+        .webp()
+        .toFile(join(cwd, 'thumb.webp'))
+      await (animated ? image.gif({ keepDuplicateFrames: true }) : image.rotate()).toFile(join(cwd, output))
+    })
+    thumb = await save('thumb', 'thumb.webp', 'image/webp')
     await save('view', output, mime)
   } else if (mime && ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-matroska'].includes(mime)) {
     type = 'video'

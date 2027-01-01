@@ -12,7 +12,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import EmbeddedPostgres from 'embedded-postgres'
 import pg from 'pg'
 import sharp from 'sharp'
-import { S3Client } from '@aws-sdk/client-s3'
+import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 
@@ -1210,4 +1210,185 @@ test('Worker claim queries use idx_jobs_poll + idx_jobs_running (no Seq Scan) wi
       `${name} should use idx_jobs_running; saw indexes: ${stats.indexNames.join(', ')}`,
     )
   }
+})
+
+test('S3Client requestHandler enforces S3_SOCKET_TIMEOUT_MS on stalled sockets and prevents worker lane deadlock', async (t) => {
+  // 1. Direct unit test: stalled HTTP server accepts TCP + request but never replies
+  const openSockets = new Set()
+  const stallServer = http.createServer((_req, _res) => {
+    // Intentionally never write headers or end response to simulate a stalled S3 socket.
+  })
+  stallServer.on('connection', (sock) => {
+    openSockets.add(sock)
+    sock.on('close', () => openSockets.delete(sock))
+  })
+  await new Promise((r) => stallServer.listen(0, '127.0.0.1', r))
+  const stallPort = stallServer.address().port
+  t.after(async () => {
+    for (const sock of openSockets) sock.destroy()
+    await new Promise((r) => stallServer.close(r))
+  })
+
+  process.env.APP_ORIGIN ||= 'http://127.0.0.1:49999'
+  process.env.CONTENT_ORIGIN ||= 'http://localhost:49999'
+  process.env.APP_SECRET ||= '0'.repeat(64)
+  process.env.DATABASE_URL ||= 'postgres://postgres:unused@127.0.0.1:1/postgres'
+  process.env.S3_SOCKET_TIMEOUT_MS = '500'
+  process.env.S3_CONNECT_TIMEOUT_MS = '500'
+  const { createS3RequestHandler, envMs } = await import('../dist/storage.js')
+  assert.equal(envMs('S3_SOCKET_TIMEOUT_MS', 30_000), 500)
+
+  const client = new S3Client({
+    endpoint: `http://127.0.0.1:${stallPort}`,
+    region: 'us-east-1',
+    forcePathStyle: true,
+    maxAttempts: 1,
+    credentials: { accessKeyId: 'testkey', secretAccessKey: 'testsecret' },
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    requestHandler: createS3RequestHandler(),
+  })
+
+  const t0 = performance.now()
+  await assert.rejects(
+    () => client.send(new GetObjectCommand({ Bucket: 'test-bucket', Key: 'stalled.bin' })),
+    (err) => {
+      assert.ok(err instanceof Error)
+      return true
+    },
+  )
+  const elapsedMs = performance.now() - t0
+  assert.ok(elapsedMs >= 400 && elapsedMs < 2500, `Expected socket timeout near 500ms, got ${Math.round(elapsedMs)}ms`)
+  client.destroy()
+
+  // 2. End-to-end worker test: stalled S3 GET must time out and release the worker lane (not deadlock under heartbeat!)
+  const env = await launchServer({
+    s3: { origin: `http://127.0.0.1:${stallPort}` },
+    extraEnv: {
+      ROLE: 'all',
+      S3_CONNECT_TIMEOUT_MS: '400',
+      S3_SOCKET_TIMEOUT_MS: '400',
+      WORKER_HEARTBEAT_MS: '150',
+      AWS_MAX_ATTEMPTS: '1',
+    },
+  })
+  t.after(() => env.close())
+
+  // Pause cleanup_uploads so only our stalled process_media job runs
+  await env.db.query("update jobs set run_after = now() + interval '1 hour' where kind = 'cleanup_uploads'")
+  const itemId = randomUUID()
+  const mediaId = randomUUID()
+  await env.db.query(
+    `insert into items(id,owner_id,short_code,type,title,status,visibility)
+     values($1,$2,'STALL12345','image','Stalled S3','processing','public')`,
+    [itemId, env.ownerId],
+  )
+  await env.db.query(
+    `insert into media_versions(id,item_id,version_no,storage_key,mime_type,size_bytes,sha256,processing_state)
+     values($1,$2,1,'stalled/original.png','image/png',100,'0','pending')`,
+    [mediaId, itemId],
+  )
+  const tJob0 = performance.now()
+  await env.db.query(
+    `insert into jobs(kind,payload,state,attempts,max_attempts)
+     values('process_media',$1,'queued',0,1)`,
+    [{ mediaId }],
+  )
+
+  let jobState = 'queued'
+  for (let i = 0; i < 120; i++) {
+    const row = (await env.db.query("select state, last_error from jobs where payload->>'mediaId'=$1", [mediaId]))
+      .rows[0]
+    jobState = row.state
+    if (jobState === 'failed') break
+    await wait(50)
+  }
+  const jobElapsedMs = performance.now() - tJob0
+  assert.equal(jobState, 'failed', 'Stalled S3 job must time out and fail cleanly instead of hanging in running')
+  assert.ok(jobElapsedMs < 5000, `Worker lane took too long (${Math.round(jobElapsedMs)}ms) to fail stalled S3 job`)
+})
+
+test('Sharp concurrency gate allows 2 concurrent <=16MP ops, serializes >16MP ops, preserves FIFO fairness, and recovers on errors', async () => {
+  process.env.APP_ORIGIN ||= 'http://127.0.0.1:49999'
+  process.env.CONTENT_ORIGIN ||= 'http://localhost:49999'
+  process.env.APP_SECRET ||= '0'.repeat(64)
+  process.env.DATABASE_URL ||= 'postgres://postgres:unused@127.0.0.1:1/postgres'
+  const { createSharpGate, SHARP_LARGE_PIXELS } = await import('../dist/worker.js')
+
+  assert.equal(SHARP_LARGE_PIXELS, 16_000_000)
+  const gate = createSharpGate(2, SHARP_LARGE_PIXELS)
+
+  // 1. <= 16 MP ops run up to 2 concurrently (never 3)
+  let active = 0
+  let maxActive = 0
+  await Promise.all(
+    Array.from({ length: 4 }, () =>
+      gate.run(12_000_000, async () => {
+        active++
+        maxActive = Math.max(maxActive, active)
+        await wait(35)
+        active--
+      }),
+    ),
+  )
+  assert.equal(maxActive, 2, 'Should allow 2 concurrent <=16MP Sharp ops')
+
+  // 2. > 16 MP ops strictly serialize (maxActive === 1)
+  active = 0
+  maxActive = 0
+  await Promise.all(
+    Array.from({ length: 3 }, () =>
+      gate.run(51_000_000, async () => {
+        active++
+        maxActive = Math.max(maxActive, active)
+        await wait(30)
+        active--
+      }),
+    ),
+  )
+  assert.equal(maxActive, 1, 'Should serialize >16MP Sharp ops to max 1 concurrent')
+
+  // 3. Mixed workload: >16MP op acquires exclusive access (never overlaps with <=16MP ops) and FIFO prevents starvation
+  const events = []
+  active = 0
+  let largeOverlapped = false
+  const small1 = gate.run(4_000_000, async () => {
+    active++
+    events.push('s1:start')
+    await wait(40)
+    events.push('s1:end')
+    active--
+  })
+  const large1 = gate.run(51_000_000, async () => {
+    active++
+    if (active > 1) largeOverlapped = true
+    events.push('L1:start')
+    await wait(40)
+    if (active > 1) largeOverlapped = true
+    events.push('L1:end')
+    active--
+  })
+  const small2 = gate.run(4_000_000, async () => {
+    active++
+    events.push('s2:start')
+    await wait(20)
+    events.push('s2:end')
+    active--
+  })
+  await Promise.all([small1, large1, small2])
+  assert.equal(largeOverlapped, false, '>16MP op must never overlap with another Sharp op')
+  assert.ok(events.indexOf('L1:start') > events.indexOf('s1:end'), 'L1 must wait for s1 to finish')
+  assert.ok(events.indexOf('L1:start') < events.indexOf('s2:start'), 'FIFO queue must prevent s2 from starving L1')
+  assert.ok(events.indexOf('s2:start') > events.indexOf('L1:end'), 's2 must wait for L1 to finish')
+
+  // 4. Errors inside gate.run release permits cleanly
+  await assert.rejects(() =>
+    gate.run(51_000_000, async () => {
+      throw new Error('boom')
+    }),
+  )
+  let recovered = false
+  await gate.run(51_000_000, async () => {
+    recovered = true
+  })
+  assert.equal(recovered, true)
 })

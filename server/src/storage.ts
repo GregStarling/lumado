@@ -12,6 +12,7 @@ import {
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { NodeHttpHandler } from '@smithy/node-http-handler'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, copyFile, rm, stat, rename } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
@@ -22,6 +23,18 @@ import { tmpdir } from 'node:os'
 import { appURL, check, driver, need } from './core.js'
 export const stage = resolve(process.env.LUMADO_TMP || join(tmpdir(), 'lumado-processing'))
 export const root = resolve(process.env.LOCAL_STORAGE_PATH || 'data/media')
+export function envMs(name: string, fallback: number): number {
+  const n = Number(process.env[name])
+  return Number.isSafeInteger(n) && n > 0 ? n : fallback
+}
+export function createS3RequestHandler(opts?: { connectionTimeout?: number; socketTimeout?: number }) {
+  return new NodeHttpHandler({
+    connectionTimeout: opts?.connectionTimeout ?? envMs('S3_CONNECT_TIMEOUT_MS', 10_000),
+    socketTimeout: opts?.socketTimeout ?? envMs('S3_SOCKET_TIMEOUT_MS', 30_000),
+    httpAgent: { keepAlive: true, maxSockets: 128 },
+    httpsAgent: { keepAlive: true, maxSockets: 128 },
+  })
+}
 const s3 =
   driver === 's3'
     ? new S3Client({
@@ -30,6 +43,7 @@ const s3 =
         forcePathStyle: true,
         credentials: { accessKeyId: need('S3_ACCESS_KEY_ID'), secretAccessKey: need('S3_SECRET_ACCESS_KEY') },
         requestChecksumCalculation: 'WHEN_REQUIRED',
+        requestHandler: createS3RequestHandler(),
       })
     : null
 const Bucket = s3 ? need('S3_BUCKET') : ''
