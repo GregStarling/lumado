@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 
@@ -578,5 +579,229 @@ extension ShareTests {
     XCTAssertNil(shared.configuration.httpCookieStorage)
     XCTAssertNil(shared.configuration.urlCache)
     XCTAssertNil(shared.configuration.urlCredentialStorage)
+  }
+
+  private func readAllBytes(from stream: InputStream) -> Data {
+    stream.open()
+    defer { stream.close() }
+    var out = Data()
+    var buffer = [UInt8](repeating: 0, count: 1024)
+    while true {
+      let n = stream.read(&buffer, maxLength: buffer.count)
+      if n > 0 {
+        out.append(contentsOf: buffer[0..<n])
+      } else {
+        break
+      }
+    }
+    return out
+  }
+
+  func testShareNoRedirectNeedNewBodyStreamRewindsAndCleansUp() throws {
+    let dir = try folder()
+    let file = dir.appendingPathComponent("slice.bin")
+    let payload = Data((0..<16384).map { UInt8(($0 * 37 + 13) & 0xFF) })
+    try payload.write(to: file)
+
+    let sliceOffset: Int64 = 4096
+    let sliceLength: Int64 = 6144
+    let expected = payload.subdata(in: Int(sliceOffset)..<Int(sliceOffset + sliceLength))
+
+    let delegate = ShareNoRedirect()
+    let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    let task = session.dataTask(with: URL(string: "https://lumado.example.com/part/1")!)
+
+    var factoryCalls = 0
+    delegate.registerBodyStream(forTaskIdentifier: task.taskIdentifier) {
+      factoryCalls += 1
+      return try? ShareFileSliceStream(url: file, offset: sliceOffset, length: sliceLength)
+    }
+    XCTAssertEqual(delegate.registeredBodyStreamCount, 1)
+
+    var firstStream: InputStream?
+    delegate.urlSession(session, task: task) { firstStream = $0 }
+    let stream1 = try XCTUnwrap(firstStream)
+    XCTAssertEqual(readAllBytes(from: stream1), expected)
+
+    var secondStream: InputStream?
+    delegate.urlSession(session, task: task) { secondStream = $0 }
+    let stream2 = try XCTUnwrap(secondStream)
+    XCTAssertFalse(stream1 === stream2)
+    XCTAssertEqual(readAllBytes(from: stream2), expected)
+    XCTAssertEqual(factoryCalls, 2)
+
+    delegate.urlSession(session, task: task, didCompleteWithError: nil)
+    XCTAssertEqual(delegate.registeredBodyStreamCount, 0)
+
+    var afterCleanup: InputStream?
+    delegate.urlSession(session, task: task) { afterCleanup = $0 }
+    XCTAssertNil(afterCleanup)
+    XCTAssertEqual(factoryCalls, 2)
+  }
+
+  func testStreamedUploadRecoversFromClosedKeepAliveConnection() async throws {
+    let dir = try folder()
+    let file = dir.appendingPathComponent("payload.bin")
+    let totalBytes = 128 * 1024
+    let fullData = Data((0..<totalBytes).map { UInt8(($0 * 53 + 7) & 0xFF) })
+    try fullData.write(to: file)
+
+    let sliceOffset: Int64 = 16 * 1024
+    let sliceLength: Int64 = 64 * 1024
+    let expectedSlice = fullData.subdata(in: Int(sliceOffset)..<Int(sliceOffset + sliceLength))
+
+    // Bind a minimal HTTP/1.1 loopback server on an ephemeral port.
+    let listenFD = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    XCTAssertGreaterThanOrEqual(listenFD, 0)
+    var yes: Int32 = 1
+    setsockopt(listenFD, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+    var addr = sockaddr_in()
+    addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = 0
+    addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+    let bindRes = withUnsafePointer(to: &addr) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        Darwin.bind(listenFD, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+      }
+    }
+    XCTAssertEqual(bindRes, 0)
+    XCTAssertEqual(Darwin.listen(listenFD, 8), 0)
+
+    var boundAddr = sockaddr_in()
+    var boundLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+    _ = withUnsafeMutablePointer(to: &boundAddr) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        Darwin.getsockname(listenFD, $0, &boundLen)
+      }
+    }
+    let port = UInt16(bigEndian: boundAddr.sin_port)
+
+    final class ServerState: @unchecked Sendable {
+      let lock = NSLock()
+      var receivedBody = Data()
+      var acceptedConnections = 0
+      var droppedKeepAlivePut = false
+    }
+    let state = ServerState()
+
+    func readRequest(_ fd: Int32, readBody: Bool) -> (headers: String, body: Data)? {
+      var buf = Data()
+      var tmp = [UInt8](repeating: 0, count: 8192)
+      var headerEnd: Data.Index?
+      while headerEnd == nil {
+        let n = Darwin.read(fd, &tmp, tmp.count)
+        if n <= 0 { return nil }
+        buf.append(contentsOf: tmp[0..<n])
+        if let range = buf.range(of: Data("\r\n\r\n".utf8)) {
+          headerEnd = range.upperBound
+        }
+      }
+      guard let end = headerEnd else { return nil }
+      let headerStr = String(decoding: buf[..<end], as: UTF8.self)
+      var body = Data(buf[end...])
+      if !readBody { return (headerStr, body) }
+      var contentLength = 0
+      for line in headerStr.components(separatedBy: "\r\n") {
+        let parts = line.split(separator: ":", maxSplits: 1)
+        if parts.count == 2, parts[0].lowercased() == "content-length",
+          let len = Int(parts[1].trimmingCharacters(in: .whitespaces))
+        {
+          contentLength = len
+        }
+      }
+      while body.count < contentLength {
+        let n = Darwin.read(fd, &tmp, tmp.count)
+        if n <= 0 { break }
+        body.append(contentsOf: tmp[0..<n])
+      }
+      return (headerStr, body)
+    }
+
+    func sendAll(_ fd: Int32, _ text: String) {
+      let bytes = Array(text.utf8)
+      bytes.withUnsafeBytes { raw in
+        guard let base = raw.baseAddress else { return }
+        var sent = 0
+        while sent < raw.count {
+          let n = Darwin.write(fd, base.advanced(by: sent), raw.count - sent)
+          if n <= 0 { break }
+          sent += n
+        }
+      }
+    }
+
+    let serverTask = Task.detached {
+      defer { Darwin.close(listenFD) }
+      // Connection 1: answer GET /prime with keep-alive, then close the idle socket cleanly
+      // (simulating a server keep-alive timeout right before the client sends PUT /part).
+      let c1 = Darwin.accept(listenFD, nil, nil)
+      guard c1 >= 0 else { return }
+      state.lock.withLock { state.acceptedConnections += 1 }
+      if readRequest(c1, readBody: false) != nil {
+        sendAll(c1, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nOK")
+        // Give the client a brief moment to return the socket to its keep-alive pool,
+        // then cleanly close the server end (FIN) while the client starts the PUT.
+        usleep(10_000)
+        Darwin.shutdown(c1, SHUT_WR)
+        state.lock.withLock { state.droppedKeepAlivePut = true }
+      }
+      Darwin.close(c1)
+
+      // Connection 2: client retries PUT on a fresh connection via needNewBodyStream.
+      let c2 = Darwin.accept(listenFD, nil, nil)
+      guard c2 >= 0 else { return }
+      state.lock.withLock { state.acceptedConnections += 1 }
+      if let req = readRequest(c2, readBody: true) {
+        state.lock.withLock { state.receivedBody = req.body }
+        sendAll(
+          c2,
+          "HTTP/1.1 200 OK\r\nETag: \"rewound-ok\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+      }
+      Darwin.close(c2)
+    }
+
+    let session = ShareTransfer.makeSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    let delegate = try XCTUnwrap(session.delegate as? ShareNoRedirect)
+    let job = ShareJob(captureID: "ka", file: file, title: "KeepAlive", settings: settings(.server))
+    let transfer = ShareTransfer(
+      job: job, file: file, credentials: credentials, session: session)
+
+    // Request 1: prime the HTTP/1.1 keep-alive connection.
+    let primeReq = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/prime")!)
+    let (primeData, primeRes) = try await transfer.send(primeReq, body: nil)
+    XCTAssertEqual(primeRes.statusCode, 200)
+    XCTAssertEqual(primeData, Data("OK".utf8))
+
+    // Wait briefly so the server's FIN lands on the pooled keep-alive socket before PUT begins.
+    try await Task.sleep(for: .milliseconds(25))
+
+    // Request 2: streamed PUT encounters the closed keep-alive socket and completes on a fresh connection.
+    var putReq = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/part")!)
+    putReq.httpMethod = "PUT"
+    putReq.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+    putReq.setValue(String(sliceLength), forHTTPHeaderField: "Content-Length")
+
+    let counterLock = NSLock()
+    var factoryCalls = 0
+    let (_, putRes) = try await transfer.sendStreamed(putReq) {
+      counterLock.withLock { factoryCalls += 1 }
+      return try? ShareFileSliceStream(url: file, offset: sliceOffset, length: sliceLength)
+    }
+
+    await serverTask.value
+    XCTAssertEqual(putRes.statusCode, 200)
+    XCTAssertEqual(putRes.value(forHTTPHeaderField: "ETag"), "\"rewound-ok\"")
+    let snapshot = state.lock.withLock {
+      (state.acceptedConnections, state.droppedKeepAlivePut, state.receivedBody)
+    }
+    XCTAssertEqual(snapshot.0, 2)
+    XCTAssertTrue(snapshot.1)
+    XCTAssertEqual(snapshot.2, expectedSlice)
+    XCTAssertGreaterThanOrEqual(counterLock.withLock { factoryCalls }, 1)
+    XCTAssertEqual(delegate.registeredBodyStreamCount, 0)
   }
 }

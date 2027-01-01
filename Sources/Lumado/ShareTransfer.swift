@@ -3,13 +3,99 @@ import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
-final class ShareNoRedirect: NSObject, URLSessionTaskDelegate {
+final class ShareNoRedirect: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+  private struct StreamedState {
+    var response: URLResponse?
+    var data = Data()
+    let completion: (Result<(Data, URLResponse), Error>) -> Void
+  }
+
+  private let lock = NSLock()
+  private var bodyStreamFactories: [Int: () -> InputStream?] = [:]
+  private var streamedTasks: [Int: StreamedState] = [:]
+
+  var registeredBodyStreamCount: Int {
+    lock.withLock { bodyStreamFactories.count }
+  }
+
+  func registerBodyStream(
+    forTaskIdentifier id: Int, factory: @escaping () -> InputStream?
+  ) {
+    lock.withLock {
+      bodyStreamFactories[id] = factory
+    }
+  }
+
+  func unregisterBodyStream(forTaskIdentifier id: Int) {
+    lock.withLock {
+      _ = bodyStreamFactories.removeValue(forKey: id)
+    }
+  }
+
+  fileprivate func registerStreamedTask(
+    _ id: Int,
+    bodyStreamFactory: @escaping () -> InputStream?,
+    completion: @escaping (Result<(Data, URLResponse), Error>) -> Void
+  ) {
+    lock.withLock {
+      bodyStreamFactories[id] = bodyStreamFactory
+      streamedTasks[id] = StreamedState(completion: completion)
+    }
+  }
+
+  fileprivate func unregisterStreamedTask(_ id: Int) {
+    lock.withLock {
+      bodyStreamFactories.removeValue(forKey: id)
+      streamedTasks.removeValue(forKey: id)
+    }
+  }
+
   func urlSession(
     _ session: URLSession, task: URLSessionTask,
     willPerformHTTPRedirection response: HTTPURLResponse,
     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
   ) {
     completionHandler(nil)
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    needNewBodyStream completionHandler: @escaping (InputStream?) -> Void
+  ) {
+    let factory = lock.withLock { bodyStreamFactories[task.taskIdentifier] }
+    completionHandler(factory?())
+  }
+
+  func urlSession(
+    _ session: URLSession, dataTask: URLSessionDataTask,
+    didReceive response: URLResponse,
+    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+  ) {
+    lock.withLock {
+      streamedTasks[dataTask.taskIdentifier]?.response = response
+    }
+    completionHandler(.allow)
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    lock.withLock {
+      streamedTasks[dataTask.taskIdentifier]?.data.append(data)
+    }
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    let state = lock.withLock { () -> StreamedState? in
+      bodyStreamFactories.removeValue(forKey: task.taskIdentifier)
+      return streamedTasks.removeValue(forKey: task.taskIdentifier)
+    }
+    guard let state else { return }
+    if let error {
+      state.completion(.failure(error))
+    } else if let response = state.response {
+      state.completion(.success((state.data, response)))
+    } else {
+      state.completion(.failure(URLError(.badServerResponse)))
+    }
   }
 }
 
@@ -30,7 +116,7 @@ struct ShareHTTPFailure: LocalizedError {
   var errorDescription: String? { problem.message }
 }
 
-private final class ShareFileSliceStream: InputStream {
+final class ShareFileSliceStream: InputStream {
   private var fd: Int32
   private let startOffset: Int64
   private let length: Int64
@@ -39,10 +125,13 @@ private final class ShareFileSliceStream: InputStream {
   private var _error: Error?
   private weak var _delegate: StreamDelegate?
 
-  init(fd sourceFD: Int32, offset: Int64, length: Int64) throws {
-    let dupFD = dup(sourceFD)
-    guard dupFD >= 0 else { throw ShareProblem("Could not read the entire capture.") }
-    self.fd = dupFD
+  init(url: URL, offset: Int64, length: Int64) throws {
+    let openedFD = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+      guard let path else { return -1 }
+      return Darwin.open(path, O_RDONLY | O_CLOEXEC)
+    }
+    guard openedFD >= 0 else { throw ShareProblem("Could not read the entire capture.") }
+    self.fd = openedFD
     self.startOffset = offset
     self.length = length
     super.init(data: Data())
@@ -112,6 +201,10 @@ private final class ShareTaskHolder: @unchecked Sendable {
   private let lock = NSLock()
   private var task: URLSessionTask?
   private var cancelled = false
+
+  var taskIdentifier: Int? {
+    lock.withLock { task?.taskIdentifier }
+  }
 
   func set(_ newTask: URLSessionTask) {
     let shouldCancel = lock.withLock { () -> Bool in
@@ -206,6 +299,55 @@ final class ShareTransfer {
               } else {
                 continuation.resume(throwing: URLError(.badServerResponse))
               }
+            }
+          }
+          holder.set(task)
+          task.resume()
+        }
+      }
+    } onCancel: {
+      holder.cancel()
+    }
+    guard let response = urlResponse as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    guard (200..<300).contains(response.statusCode) else {
+      throw ShareHTTPFailure(code: response.statusCode)
+    }
+    return (data, response)
+  }
+
+  func sendStreamed(
+    _ request: URLRequest,
+    bodyStreamFactory: @escaping () -> InputStream?
+  ) async throws -> (Data, HTTPURLResponse) {
+    try Task.checkCancellation()
+    guard let delegate = session.delegate as? ShareNoRedirect else {
+      var req = request
+      guard let stream = bodyStreamFactory() else {
+        throw ShareProblem("Could not read the entire capture.")
+      }
+      req.httpBodyStream = stream
+      return try await send(req, body: nil)
+    }
+    let holder = ShareTaskHolder()
+    defer {
+      if let id = holder.taskIdentifier {
+        delegate.unregisterStreamedTask(id)
+      }
+    }
+    let (data, urlResponse): (Data, URLResponse) = try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        autoreleasepool {
+          var streamedRequest = request
+          streamedRequest.httpBody = nil
+          streamedRequest.httpBodyStream = nil
+          let task = session.uploadTask(withStreamedRequest: streamedRequest)
+          delegate.registerStreamedTask(
+            task.taskIdentifier,
+            bodyStreamFactory: bodyStreamFactory
+          ) { result in
+            switch result {
+            case .success(let pair): continuation.resume(returning: pair)
+            case .failure(let error): continuation.resume(throwing: error)
             }
           }
           holder.set(task)
@@ -513,13 +655,14 @@ extension ShareTransfer {
         req.httpMethod = "PUT"
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         req.setValue(String(length), forHTTPHeaderField: "Content-Length")
-        req.httpBodyStream = try ShareFileSliceStream(
-          fd: handle.fileDescriptor, offset: offset, length: length)
         let localPart = base.appendingPathComponent("api/v1/uploads/\(id)/parts/\(num)")
         if url == localPart {
           req.setValue("Bearer " + credentials.secret, forHTTPHeaderField: "Authorization")
         }
-        let (_, res) = try await send(req, body: nil)
+        let sourceURL = self.file
+        let (_, res) = try await sendStreamed(req) {
+          try? ShareFileSliceStream(url: sourceURL, offset: offset, length: length)
+        }
         try await saveETag(res, number: num)
       }
       guard job.etags.count > before else {
