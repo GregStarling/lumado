@@ -56,9 +56,9 @@ unpack pkg pkgconf-2.4.3.tar.xz
       --enable-static --disable-shared --disable-autodetect --disable-x86asm --disable-debug \
       --disable-doc --disable-ffprobe --disable-ffplay --disable-network --disable-everything \
       --enable-gpl --enable-version3 --enable-libx264 --enable-zlib --enable-videotoolbox \
-      --enable-protocol=file --enable-demuxer=mov,concat,image2,png_pipe,gif \
-      --enable-bsf=h264_mp4toannexb --enable-parser=h264,hevc,aac,png --enable-decoder=h264,hevc,aac,png,gif,alac,pcm_s16le,pcm_f32le,pcm_s16be,pcm_s24le,pcm_s32le \
-      --enable-encoder=libx264,aac,png,gif --enable-muxer=mp4,gif,image2 \
+      --enable-protocol=file --enable-demuxer=mov,concat,image2,png_pipe,gif,srt \
+      --enable-bsf=h264_mp4toannexb --enable-parser=h264,hevc,aac,png --enable-decoder=h264,hevc,aac,png,gif,alac,pcm_s16le,pcm_f32le,pcm_s16be,pcm_s24le,pcm_s32le,subrip \
+      --enable-encoder=libx264,aac,png,gif,movtext --enable-muxer=mp4,gif,image2 \
       --enable-filter=scale,fps,palettegen,paletteuse,aresample,amix,format,aformat,setsar
     make -j"$jobs" ffmpeg
     cp ffmpeg "$prefix/ffmpeg"

@@ -188,7 +188,7 @@ enum CaptionExporter {
         task.arguments = [
           "-nostdin", "-hide_banner", "-loglevel", "error", "-n",
           "-i", file.path,
-          "-sub_charenc", "UTF-8", "-i", srtURL.path,
+          "-i", srtURL.path,
           "-map", "0:v:0", "-map", "0:a?", "-map", "1:0",
           "-c:v", "copy", "-c:a", "copy", "-c:s", "mov_text",
           "-metadata:s:s:0", "language=eng",
