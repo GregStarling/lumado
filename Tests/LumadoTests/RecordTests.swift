@@ -88,6 +88,47 @@ final class RecordTests: XCTestCase {
         XCTAssertEqual(large.width % 2, 0)
     }
 
+    func testGIFCaptureDimensionsAndFrameInterval() {
+        let screen4K = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        // GIF with width=800 downscales in GPU hardware at capture time with even axes & target fps.
+        let gif800 = RecordOptions(gif: true, width: 800, fps: 15)
+        let scaled = gif800.capturePixels(area: screen4K, scale: 2)
+        XCTAssertEqual(scaled.width, 800)
+        XCTAssertEqual(scaled.height, 450)
+        XCTAssertEqual(scaled.width % 2, 0)
+        XCTAssertEqual(scaled.height % 2, 0)
+        XCTAssertEqual(gif800.captureFrameInterval, CMTime(value: 1, timescale: 15))
+
+        // Small region smaller than target width is never upscaled.
+        let small = gif800.capturePixels(area: CGRect(x: 0, y: 0, width: 200, height: 150), scale: 2)
+        XCTAssertEqual(small.width, 400)
+        XCTAssertEqual(small.height, 300)
+
+        // Odd target width is even-aligned for H.264 4:2:0.
+        let oddGif = RecordOptions(gif: true, width: 799, fps: 10)
+        let oddScaled = oddGif.capturePixels(area: screen4K, scale: 2)
+        XCTAssertEqual(oddScaled.width, 798)
+        XCTAssertEqual(oddScaled.height % 2, 0)
+        XCTAssertEqual(oddGif.captureFrameInterval, CMTime(value: 1, timescale: 10))
+
+        // width == 0 preserves native capture resolution while still honoring target GIF fps.
+        let nativeGif = RecordOptions(gif: true, width: 0, fps: 12)
+        let nativeSize = nativeGif.capturePixels(area: screen4K, scale: 2)
+        XCTAssertEqual(nativeSize.width, 3840)
+        XCTAssertEqual(nativeSize.height, 2160)
+        XCTAssertEqual(nativeGif.captureFrameInterval, CMTime(value: 1, timescale: 12))
+
+        // Non-GIF MP4 capture preserves full resolution and 30fps regardless of gif width/fps.
+        let mp4 = RecordOptions(gif: false, width: 800, fps: 15)
+        let mp4Size = mp4.capturePixels(area: screen4K, scale: 2)
+        XCTAssertEqual(mp4Size.width, 3840)
+        XCTAssertEqual(mp4Size.height, 2160)
+        XCTAssertEqual(mp4.captureFrameInterval, CMTime(value: 1, timescale: 30))
+
+        XCTAssertGreaterThanOrEqual(RecordEncoder.exportThreads, 2)
+        XCTAssertLessThanOrEqual(RecordEncoder.exportThreads, 8)
+    }
+
     func testPauseResumeMixFastStartAndTrim() async throws {
         let root = try folder()
         let session = try RecordSession.create(in: root, options: RecordOptions(systemAudio: true, microphone: true))
@@ -235,7 +276,8 @@ final class RecordTests: XCTestCase {
 
     func testNoCompleteSegmentsAreRetainedForManualRecovery() async throws {
         let root = try folder()
-        let session = try RecordSession.create(in: root, options: RecordOptions(gif: true))
+        // Downscale 800px -> 640px routes through the FFmpeg fallback so this test verifies child-process reaping.
+        let session = try RecordSession.create(in: root, options: RecordOptions(gif: true, width: 640))
         try Data([0, 1, 2]).write(to: session.part(0))
         let encoder = try RecordEncoder()
         do {
@@ -282,7 +324,8 @@ final class RecordTests: XCTestCase {
 
     private func cancelGIF(waitForOutput: Bool) async throws {
         let root = try folder()
-        let session = try RecordSession.create(in: root, options: RecordOptions(gif: true))
+        // Downscale 800px -> 640px routes through the FFmpeg fallback so this test verifies child-process reaping.
+        let session = try RecordSession.create(in: root, options: RecordOptions(gif: true, width: 640))
         try fixture(session.part(0), seconds: 5, sound: false, size: "800x450")
         let encoder = try RecordEncoder()
         let operation = Task { try await encoder.finish(session, parts: session.parts) }

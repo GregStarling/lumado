@@ -411,4 +411,90 @@ final class ScrollTests: XCTestCase {
       try join.append(render(scrollTop: 440, activeTint: true, showScrollbar: true)), .appended(220))
     XCTAssertEqual(join.count, 3)
   }
+
+  func testDeferredJoinPixelExactParityWithEagerComposite() throws {
+    // Reference implementation of the original eager CGContext stitch.
+    func eagerStitch(first: CGImage, steps: [(frame: CGImage, shift: Int, cut: Int)]) throws -> CGImage {
+      var image = first
+      for step in steps {
+        let w = image.width
+        let h = image.height + step.shift
+        let ctx = try XCTUnwrap(
+          CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.interpolationQuality = .none
+        ctx.draw(image, in: CGRect(x: 0, y: step.shift, width: w, height: image.height))
+        ctx.clip(to: CGRect(x: 0, y: 0, width: w, height: step.frame.height - step.cut))
+        ctx.draw(step.frame, in: CGRect(x: 0, y: 0, width: w, height: step.frame.height))
+        image = try XCTUnwrap(ctx.makeImage())
+      }
+      return image
+    }
+
+    let source = page()
+    let pointer = [CGRect(x: 300, y: 262, width: 15, height: 18)]
+    let f0 = frame(source, 0)
+    let tops = [150, 300, 450, 600, 750, 900]
+    var join = try ScrollJoin(f0)
+    for top in tops {
+      XCTAssertEqual(try join.append(overlay(frame(source, top), pointer)), .appended(150))
+    }
+    let outputPNG = try Raster.encode(join.output)
+    let cleanArea = CGRect(x: 0, y: 0, width: 400, height: 1150)
+    XCTAssertEqual(
+      try Raster.encode(XCTUnwrap(join.output.cropping(to: cleanArea))),
+      try Raster.encode(XCTUnwrap(source.cropping(to: cleanArea))))
+    // Verify takeOutput() produces identical bytes to non-mutating output.
+    var consumed = join
+    XCTAssertEqual(try Raster.encode(consumed.takeOutput()), outputPNG)
+
+    // Verify exact parity on unobstructed variable-shift scroll vs eager CGContext composite.
+    let varTops = [150, 310, 490, 660, 840, 1020]
+    var exactJoin = try ScrollJoin(f0)
+    var eagerSteps: [(frame: CGImage, shift: Int, cut: Int)] = []
+    var prev = 0
+    for top in varTops {
+      let next = frame(source, top)
+      let shift = top - prev
+      XCTAssertEqual(try exactJoin.append(next), .appended(shift))
+      eagerSteps.append((next, shift, (400 - shift + 1) / 2))
+      prev = top
+    }
+    let eagerRef = try eagerStitch(first: f0, steps: eagerSteps)
+    let expectedClean = try Raster.encode(
+      XCTUnwrap(source.cropping(to: CGRect(x: 0, y: 0, width: 400, height: 1420))))
+    XCTAssertEqual(try Raster.encode(exactJoin.output), try Raster.encode(eagerRef))
+    XCTAssertEqual(try Raster.encode(exactJoin.output), expectedClean)
+  }
+
+  @MainActor func testScrollSessionOffMainAlignmentAndOverlapRecovery() async throws {
+    let source = page()
+    var results = [CGImage?]()
+    let session = try ScrollSession(first: frame(source, 0)) { results.append($0) }
+    defer { session.finish(false) }
+
+    // Sequence: progress -> gap (warning) -> scroll back to match (recover) -> progress -> done.
+    let sequence = [160, 960, 160, 320]
+    var index = 0
+    session.start {
+      let top = sequence[min(index, sequence.count - 1)]
+      index += 1
+      if index == sequence.count { session.requestFinish() }
+      return self.frame(source, top)
+    }
+
+    for _ in 0..<120 where results.isEmpty {
+      try await Task.sleep(for: .milliseconds(40))
+    }
+    let finalImage = try XCTUnwrap(results.first ?? nil)
+    XCTAssertEqual(finalImage.height, 720)
+    XCTAssertEqual(session.sectionCount, 3)
+    XCTAssertFalse(session.warning)
+    XCTAssertLessThanOrEqual(session.liveStrip.width, 240)
+    XCTAssertEqual(
+      try Raster.encode(finalImage),
+      try Raster.encode(XCTUnwrap(source.cropping(to: CGRect(x: 0, y: 0, width: 400, height: 720)))))
+  }
 }
