@@ -87,6 +87,9 @@ nav {
   color: var(--ink);
   gap: 9px;
 }
+.brand svg {
+  flex-shrink: 0;
+}
 .brand:hover {
   text-decoration: none;
 }
@@ -297,6 +300,8 @@ details {
 .tile {
   overflow: hidden;
   color: var(--ink);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
 }
 .tile:hover {
   border-color: var(--accent);
@@ -416,6 +421,10 @@ dialog::backdrop {
   width: 100%;
   background: #10181c;
 }
+.stage video.gif {
+  width: auto;
+  background: transparent;
+}
 .stage img {
   cursor: zoom-in;
 }
@@ -459,6 +468,9 @@ details[open] summary {
 .note {
   display: grid;
   gap: 6px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+  overflow-clip-margin: 8px;
 }
 .note .actions {
   gap: 3px;
@@ -533,7 +545,8 @@ details[open] summary {
     font-size: 19px;
     gap: 6px;
   }
-  .brand img {
+  .brand img,
+  .brand svg {
     width: 26px;
     height: 26px;
   }
