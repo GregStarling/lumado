@@ -16,11 +16,20 @@ private actor TextIndexer {
     let art: Artwork
     let image: CGImage
   }
+  private struct SearchCache {
+    let query: String
+    let revision: UInt64
+    let canBeNarrowed: Bool
+    let matchedIndices: [Int]
+    let unmatchedSpecialIndices: [Int]
+    let results: [Capture]
+  }
   let library: Library
   @Published var items: [Capture] {
     didSet {
       itemsRevision &+= 1
       indexesValid = false
+      filteredSearchCache = nil
       quickQueryCache = nil
       recomputeFilteredItems()
       if items.isEmpty { comparedBaseline = nil }
@@ -35,7 +44,8 @@ private actor TextIndexer {
   }
   private(set) var filteredItems: [Capture]
   private var itemsRevision: UInt64 = 0
-  private var quickQueryCache: (query: String, revision: UInt64, results: [Capture])?
+  private var filteredSearchCache: SearchCache?
+  private var quickQueryCache: SearchCache?
   private var indexesValid = false
   private var indexByID = [String: Int]()
   private var groupIndices = [String: [Int]]()
@@ -92,18 +102,84 @@ private actor TextIndexer {
   var onImport: () -> Void = {}
   var exportTempDirectory: URL = FileManager.default.temporaryDirectory
   var indexingJobs = [String: Task<Void, Never>]()
+  private func runSearch(_ searchQuery: String, previous: SearchCache?) -> SearchCache {
+    if let prev = previous, prev.revision == itemsRevision, prev.query == searchQuery {
+      return prev
+    }
+    let compiled = Capture.SearchQuery(searchQuery)
+    var matchedIndices = [Int]()
+    var unmatchedSpecialIndices = [Int]()
+    var results = [Capture]()
+
+    if let prev = previous, prev.revision == itemsRevision, prev.canBeNarrowed,
+      compiled.canNarrow(from: prev.query)
+    {
+      matchedIndices.reserveCapacity(prev.matchedIndices.count)
+      results.reserveCapacity(prev.matchedIndices.count)
+      unmatchedSpecialIndices.reserveCapacity(prev.unmatchedSpecialIndices.count)
+      // Two-pointer merge preserves exact `items` ordering while re-checking both
+      // prior matches and any unmatched captures containing special non-ASCII bytes
+      // (e.g. `"baß"` entering results when extending `"s"` -> `"ss"` or `"bas"` -> `"bass"`).
+      let m = prev.matchedIndices
+      let s = prev.unmatchedSpecialIndices
+      var mi = 0
+      var si = 0
+      while mi < m.count || si < s.count {
+        let idx: Int
+        if si >= s.count || (mi < m.count && m[mi] < s[si]) {
+          idx = m[mi]
+          mi &+= 1
+        } else {
+          idx = s[si]
+          si &+= 1
+        }
+        let item = items[idx]
+        let outcome = compiled.evaluate(item)
+        if outcome.matched {
+          matchedIndices.append(idx)
+          results.append(item)
+        } else if outcome.hasSpecialNonASCII {
+          unmatchedSpecialIndices.append(idx)
+        }
+      }
+    } else {
+      for idx in items.indices {
+        let item = items[idx]
+        let outcome = compiled.evaluate(item)
+        if outcome.matched {
+          matchedIndices.append(idx)
+          results.append(item)
+        } else if outcome.hasSpecialNonASCII {
+          unmatchedSpecialIndices.append(idx)
+        }
+      }
+    }
+
+    return SearchCache(
+      query: searchQuery,
+      revision: itemsRevision,
+      canBeNarrowed: compiled.usesASCIIFastPath,
+      matchedIndices: matchedIndices,
+      unmatchedSpecialIndices: unmatchedSpecialIndices,
+      results: results
+    )
+  }
   private func recomputeFilteredItems() {
-    filteredItems = query.isEmpty ? items : items.filter { $0.matches(query) }
+    if query.isEmpty {
+      filteredSearchCache = nil
+      filteredItems = items
+      return
+    }
+    let cache = runSearch(query, previous: filteredSearchCache)
+    filteredSearchCache = cache
+    filteredItems = cache.results
   }
   func matching(_ searchQuery: String) -> [Capture] {
     if searchQuery.isEmpty { return items }
     if searchQuery == query { return filteredItems }
-    if let cached = quickQueryCache, cached.query == searchQuery, cached.revision == itemsRevision {
-      return cached.results
-    }
-    let results = items.filter { $0.matches(searchQuery) }
-    quickQueryCache = (searchQuery, itemsRevision, results)
-    return results
+    let cache = runSearch(searchQuery, previous: quickQueryCache)
+    quickQueryCache = cache
+    return cache.results
   }
   private func ensureIndexes() {
     guard !indexesValid else { return }

@@ -425,4 +425,122 @@ final class UIResponsivenessTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: dest4), Data("keep-intact".utf8))
     try? fm.removeItem(at: temp4)
   }
+
+  func testUnicodeSafeUTF8SearchFastPathParity() {
+    let samples: [(title: String, text: String)] = [
+      ("Invoice #1042", "Quarterly billing summary for ACME Corp"),
+      ("Lumado’s — Release Notes", "Compare mode • faster search → zero lag…"),
+      ("café receipt", "espresso and croissant"),
+      ("NFD cafe\u{0301}", "accented cafe\u{0301} order"),
+      ("NFD cafe\u{0301} cafe", "plain copy too"),
+      ("Straße 42", "Berlin Hauptstraße"),
+      ("baß guitar", "deep low end"),
+      ("ﬁle manager", "oﬃce ﬂow and ﬁles"),
+      ("100K lab note", "Kelvin scale measurement"),
+      ("math x⁰ + y²", "step ① complete"),
+      ("zwnj e\u{200C} test", "combining a\u{20DD} mark"),
+      ("short", "hi"),
+      ("", "Lumado’s"),
+      ("invoice→paid", "status—complete’s"),
+    ]
+
+    let queries = [
+      "", "i", "in", "inv", "invoice", "INVOICE", "acme", "lumado", "zero lag",
+      "cafe", "caf", "café", "cafe\u{0301}", "e", "a",
+      "s", "ss", "strasse", "b", "ba", "bas", "bass",
+      "f", "fi", "file", "fl", "ffi", "office",
+      "k", "0", "1", "2", "paid", "status", "complete",
+      "missing", "—", "→", "’", "   ", "invoice ",
+    ]
+
+    var mismatches = 0
+    for (title, text) in samples {
+      var capture = Capture(group: "g", version: 1, title: title, suffix: "png", indexed: true)
+      capture.text = text
+      for q in queries {
+        let expected =
+          q.isEmpty || title.localizedCaseInsensitiveContains(q)
+          || text.localizedCaseInsensitiveContains(q)
+        let actual = capture.matches(q)
+        if actual != expected {
+          mismatches += 1
+          XCTFail(
+            "Parity mismatch for title=\(title.debugDescription) text=\(text.debugDescription) query=\(q.debugDescription): actual=\(actual) expected=\(expected)"
+          )
+        }
+      }
+    }
+    XCTAssertEqual(mismatches, 0)
+
+    // Verify Turkish, Azeri, and Taroko locales disable the ASCII fast-path and match Foundation.
+    for localeID in ["tr_TR", "az_Latn_AZ", "trv_TW"] {
+      let loc = Locale(identifier: localeID)
+      XCTAssertFalse(Capture.SearchQuery.supportsASCIIFastPath(for: loc))
+      let compiled = Capture.SearchQuery("invoice", locale: loc)
+      XCTAssertFalse(compiled.usesASCIIFastPath)
+      var cap = Capture(group: "g", version: 1, title: "INVOICE", suffix: "png", indexed: true)
+      cap.text = "istanbul"
+      let expected =
+        cap.title.range(of: "invoice", options: [.caseInsensitive], locale: loc) != nil
+        || cap.text.range(of: "invoice", options: [.caseInsensitive], locale: loc) != nil
+      XCTAssertEqual(compiled.matches(cap), expected)
+    }
+    XCTAssertTrue(Capture.SearchQuery.supportsASCIIFastPath(for: Locale(identifier: "en_US")))
+  }
+
+  @MainActor func testIncrementalPrefixNarrowingWithUnicodeReentry() throws {
+    let studio = try Studio(at: tempFolder())
+    defer { studio.indexingJobs.values.forEach { $0.cancel() } }
+
+    let entries: [(String, String)] = [
+      ("Invoice #1", "Paid via ACH — Lumado’s → ok"),
+      ("baß solo", "acoustic track"),
+      ("basset hound", "park photo"),
+      ("Straße map", "old town"),
+      ("ﬁle explorer", "oﬃce docs"),
+      ("cafe\u{0301} menu", "latte"),
+      ("Invoice #2", "Pending review • urgent"),
+      ("bass line", "studio session"),
+      ("plain item", "nothing special"),
+    ]
+    studio.items = entries.enumerated().map { idx, pair in
+      var c = Capture(group: "g-\(idx)", version: 1, title: pair.0, suffix: "png", indexed: true)
+      c.text = pair.1
+      return c
+    }
+
+    func oracle(_ q: String) -> [String] {
+      if q.isEmpty { return studio.items.map(\.id) }
+      return studio.items.filter {
+        $0.title.localizedCaseInsensitiveContains(q) || $0.text.localizedCaseInsensitiveContains(q)
+      }.map(\.id)
+    }
+
+    // Sequence tests: s -> ss (baß & Straße enter!), b -> ba -> bas -> bass (baß drops at bas, re-enters at bass in exact order!),
+    // f -> fi -> file (ﬁle enters!), i -> in -> inv -> invoice, backspace, whitespace transitions.
+    let sequence = [
+      "s", "ss", "",
+      "b", "ba", "bas", "bass", "",
+      "f", "fi", "file", "",
+      "i", "in", "inv", "invo", "invoi", "invoic", "invoice", "inv", "inv ", "invoice", "",
+      "c", "ca", "caf", "cafe", "cafe\u{0301}", "",
+    ]
+
+    for q in sequence {
+      studio.query = q
+      XCTAssertEqual(
+        studio.filteredItems.map(\.id), oracle(q),
+        "filteredItems mismatch at query=\(q.debugDescription)"
+      )
+    }
+
+    // Same sequence through QuickCapture's independent matching(_:) cache.
+    studio.query = ""
+    for q in sequence {
+      XCTAssertEqual(
+        studio.matching(q).map(\.id), oracle(q),
+        "matching(_:) mismatch at query=\(q.debugDescription)"
+      )
+    }
+  }
 }

@@ -23,8 +23,198 @@ struct Capture: Codable, Identifiable, Equatable {
   var filename: String { id + "." + suffix }
   var display: String { title + " (v" + String(version) + ")" }
   func matches(_ query: String) -> Bool {
-    query.isEmpty || title.localizedCaseInsensitiveContains(query)
-      || text.localizedCaseInsensitiveContains(query)
+    guard !query.isEmpty else { return true }
+    return SearchQuery(query).matches(self)
+  }
+}
+
+private final class ASCIIFastPathLocaleCache: @unchecked Sendable {
+  static let shared = ASCIIFastPathLocaleCache()
+  private let lock = NSLock()
+  private var cached: Bool?
+  private init() {
+    NotificationCenter.default.addObserver(
+      forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: nil
+    ) { [weak self] _ in
+      self?.lock.withLock { self?.cached = nil }
+    }
+  }
+  var currentSupported: Bool {
+    lock.withLock {
+      if let cached { return cached }
+      let value = Capture.SearchQuery.supportsASCIIFastPath(for: .current)
+      cached = value
+      return value
+    }
+  }
+}
+
+extension Capture {
+  /// Precompiled, Unicode-safe search query with an ASCII UTF-8 fast-path.
+  /// Stores zero extra state on `Capture`; falls back transparently to
+  /// `localizedCaseInsensitiveContains` whenever special non-ASCII bytes or
+  /// locale-sensitive case-folding (Turkish/Azeri/Taroko) are involved.
+  struct SearchQuery {
+    private enum ScanOutcome {
+      case matched
+      case noMatchPureASCII
+      case needsUnicodeFallback
+    }
+
+    let raw: String
+    private let locale: Locale?
+    private let asciiLowerBytes: [UInt8]?
+
+    var usesASCIIFastPath: Bool { asciiLowerBytes != nil }
+
+    static func supportsASCIIFastPath(for locale: Locale) -> Bool {
+      let lang = locale.language.languageCode?.identifier
+      return lang != "tr" && lang != "az" && lang != "trv"
+    }
+
+    @inline(__always)
+    private static func asciiLower(_ byte: UInt8) -> UInt8 {
+      (byte >= 0x41 && byte <= 0x5A) ? (byte &+ 32) : byte
+    }
+
+    /// Empirically verified 3-byte UTF-8 punctuation and arrows that never match
+    /// any ASCII sequence and never combine with a preceding ASCII base scalar:
+    /// U+2010...U+2027 (dashes, smart quotes, bullet, ellipsis),
+    /// U+2030...U+205E (general punctuation), U+2190...U+21FF (arrows).
+    @inline(__always)
+    private static func isSafePunctuation3Byte(_ buf: UnsafeBufferPointer<UInt8>, at i: Int) -> Bool {
+      guard i &+ 2 < buf.count, buf[i] == 0xE2 else { return false }
+      let b1 = buf[i &+ 1]
+      let b2 = buf[i &+ 2]
+      if b1 == 0x80 {
+        return (b2 >= 0x90 && b2 <= 0xA7) || (b2 >= 0xB0 && b2 <= 0xBF)
+      }
+      if b1 == 0x81 {
+        return b2 >= 0x80 && b2 <= 0x9E
+      }
+      if b1 == 0x86 {
+        return b2 >= 0x90 && b2 <= 0xBF
+      }
+      if b1 == 0x87 {
+        return b2 >= 0x80 && b2 <= 0xBF
+      }
+      return false
+    }
+
+    init(_ raw: String, locale: Locale? = nil) {
+      self.raw = raw
+      self.locale = locale
+      let localeOK =
+        locale.map { Self.supportsASCIIFastPath(for: $0) }
+        ?? ASCIIFastPathLocaleCache.shared.currentSupported
+      guard !raw.isEmpty, localeOK else {
+        self.asciiLowerBytes = nil
+        return
+      }
+      var lowered = [UInt8]()
+      lowered.reserveCapacity(raw.utf8.count)
+      for b in raw.utf8 {
+        if b >= 0x80 {
+          self.asciiLowerBytes = nil
+          return
+        }
+        lowered.append(Self.asciiLower(b))
+      }
+      self.asciiLowerBytes = lowered
+    }
+
+    func canNarrow(from previousQuery: String) -> Bool {
+      guard !previousQuery.isEmpty, let currentBytes = asciiLowerBytes else { return false }
+      let prevUTF8 = previousQuery.utf8
+      guard prevUTF8.count <= currentBytes.count else { return false }
+      var i = 0
+      for b in prevUTF8 {
+        if b >= 0x80 || Self.asciiLower(b) != currentBytes[i] { return false }
+        i &+= 1
+      }
+      return true
+    }
+
+    func matches(_ capture: Capture) -> Bool {
+      evaluate(capture).matched
+    }
+
+    func evaluate(_ capture: Capture) -> (matched: Bool, hasSpecialNonASCII: Bool) {
+      guard !raw.isEmpty else { return (true, false) }
+      guard let needle = asciiLowerBytes else {
+        return (containsLocalized(capture.title) || containsLocalized(capture.text), false)
+      }
+      return needle.withUnsafeBufferPointer { needleBuf in
+        var hasSpecial = false
+        switch scanUTF8(capture.title, needle: needleBuf) {
+        case .matched:
+          return (true, false)
+        case .noMatchPureASCII:
+          break
+        case .needsUnicodeFallback:
+          hasSpecial = true
+          if containsLocalized(capture.title) { return (true, true) }
+        }
+        switch scanUTF8(capture.text, needle: needleBuf) {
+        case .matched:
+          return (true, hasSpecial)
+        case .noMatchPureASCII:
+          return (false, hasSpecial)
+        case .needsUnicodeFallback:
+          return (containsLocalized(capture.text), true)
+        }
+      }
+    }
+
+    private func containsLocalized(_ string: String) -> Bool {
+      if let locale {
+        return string.range(of: raw, options: [.caseInsensitive], locale: locale) != nil
+      }
+      return string.localizedCaseInsensitiveContains(raw)
+    }
+
+    private func scanUTF8(_ haystack: String, needle: UnsafeBufferPointer<UInt8>) -> ScanOutcome {
+      haystack.utf8.withContiguousStorageIfAvailable { buf -> ScanOutcome in
+        let hCount = buf.count
+        let nCount = needle.count
+        let n0 = needle[0]
+        let n0Upper = (n0 >= 0x61 && n0 <= 0x7A) ? (n0 &- 32) : n0
+        let lastStart = hCount &- nCount
+        var sawSpecialNonASCII = false
+        var i = 0
+        while i < hCount {
+          let b = buf[i]
+          if b >= 0x80 {
+            if Self.isSafePunctuation3Byte(buf, at: i) {
+              i &+= 3
+            } else {
+              sawSpecialNonASCII = true
+              i &+= 1
+            }
+            continue
+          }
+          if i <= lastStart && (b == n0 || b == n0Upper) {
+            var j = 1
+            while j < nCount {
+              if Self.asciiLower(buf[i &+ j]) != needle[j] { break }
+              j &+= 1
+            }
+            if j == nCount {
+              let after = i &+ nCount
+              if after == hCount || buf[after] < 0x80 || Self.isSafePunctuation3Byte(buf, at: after)
+              {
+                return .matched
+              }
+              // Immediately followed by a non-ASCII scalar (e.g. NFD combining accent):
+              // defer to Foundation so `e\u{0301}` never falsely matches ASCII `e`.
+              sawSpecialNonASCII = true
+            }
+          }
+          i &+= 1
+        }
+        return sawSpecialNonASCII ? .needsUnicodeFallback : .noMatchPureASCII
+      } ?? .needsUnicodeFallback
+    }
   }
 }
 
