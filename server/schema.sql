@@ -28,28 +28,32 @@ CREATE TABLE api_tokens (
   revoked_at      TIMESTAMPTZ,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id, created_at DESC);
 
 CREATE TABLE items (
-  id                UUID PRIMARY KEY,
-  owner_id          UUID NOT NULL REFERENCES users(id),
-  short_code        TEXT NOT NULL UNIQUE, -- 10-char base62, never reused
-  type              TEXT NOT NULL CHECK (type IN ('image','video','gif','file')),
-  title             TEXT NOT NULL DEFAULT '',
-  description       TEXT NOT NULL DEFAULT '',
-  status            TEXT NOT NULL CHECK (status IN ('uploading','processing','ready','failed')),
-  visibility        TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public','password','private')),
-  password_hash     TEXT,
-  expires_at        TIMESTAMPTZ,
-  download_enabled  BOOLEAN NOT NULL DEFAULT TRUE,
-  current_version   INTEGER NOT NULL DEFAULT 1,
-  version_lock      INTEGER NOT NULL DEFAULT 1, -- optimistic concurrency
-  total_views       BIGINT NOT NULL DEFAULT 0,
-  unique_views      BIGINT NOT NULL DEFAULT 0,
-  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  deleted_at        TIMESTAMPTZ
+  id                   UUID PRIMARY KEY,
+  owner_id             UUID NOT NULL REFERENCES users(id),
+  short_code           TEXT NOT NULL UNIQUE, -- 10-char base62, never reused
+  type                 TEXT NOT NULL CHECK (type IN ('image','video','gif','file')),
+  title                TEXT NOT NULL DEFAULT '',
+  description          TEXT NOT NULL DEFAULT '',
+  status               TEXT NOT NULL CHECK (status IN ('uploading','processing','ready','failed')),
+  visibility           TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public','password','private')),
+  password_hash        TEXT,
+  expires_at           TIMESTAMPTZ,
+  download_enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+  current_version      INTEGER NOT NULL DEFAULT 1,
+  version_lock         INTEGER NOT NULL DEFAULT 1, -- optimistic concurrency
+  total_views          BIGINT NOT NULL DEFAULT 0,
+  unique_views         BIGINT NOT NULL DEFAULT 0,
+  completion_pct_sum   BIGINT NOT NULL DEFAULT 0,
+  completion_pct_count BIGINT NOT NULL DEFAULT 0,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at           TIMESTAMPTZ
 );
-CREATE INDEX idx_items_owner_created ON items(owner_id, created_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_items_owner_created_id ON items(owner_id, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_items_owner_type_created_id ON items(owner_id, type, created_at DESC, id DESC) WHERE deleted_at IS NULL;
 
 CREATE TABLE media_versions (
   id                UUID PRIMARY KEY,
@@ -92,6 +96,7 @@ CREATE TABLE uploads (
   created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (owner_id, idempotency_key)
 );
+CREATE INDEX IF NOT EXISTS idx_uploads_uncleaned ON uploads(created_at) WHERE cleaned_at IS NULL;
 
 CREATE TABLE upload_parts (
   upload_id       UUID NOT NULL REFERENCES uploads(id) ON DELETE CASCADE,
@@ -114,7 +119,8 @@ CREATE TABLE comments (
   resolved        BOOLEAN NOT NULL DEFAULT FALSE,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_comments_item ON comments(item_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_comments_item ON comments(item_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_comments_item_version ON comments(item_id, version_no, created_at ASC, id ASC);
 
 CREATE TABLE view_events (
   id              BIGSERIAL PRIMARY KEY,
@@ -129,7 +135,9 @@ CREATE TABLE view_events (
   completion_pct  SMALLINT NOT NULL DEFAULT 0,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_view_events_item_created ON view_events(item_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_view_events_item_created ON view_events(item_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_view_events_item_id_desc ON view_events(item_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_events_session ON view_events(item_id, session_id, updated_at DESC);
 
 CREATE TABLE jobs (
   id              BIGSERIAL PRIMARY KEY,
@@ -143,11 +151,93 @@ CREATE TABLE jobs (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_jobs_poll ON jobs(run_after) WHERE state = 'queued';
+CREATE INDEX IF NOT EXISTS idx_jobs_poll ON jobs(run_after) WHERE state = 'queued';
+CREATE INDEX IF NOT EXISTS idx_jobs_running ON jobs(updated_at) WHERE state = 'running';
+
 CREATE TABLE sessions (
   token_hash text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at timestamptz NOT NULL DEFAULT now() + interval '30 days'
 );
-CREATE INDEX idx_events_session ON view_events(item_id,session_id,updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+DO $$
+BEGIN
+  CREATE EXTENSION IF NOT EXISTS pg_trgm;
+  CREATE INDEX IF NOT EXISTS idx_items_title_trgm ON items USING gin (title gin_trgm_ops) WHERE deleted_at IS NULL;
+EXCEPTION WHEN insufficient_privilege OR undefined_file OR feature_not_supported THEN
+  RAISE NOTICE 'pg_trgm extension unavailable; skipping trigram index';
+END $$;
+
+CREATE OR REPLACE FUNCTION record_view_event(
+  p_item_id UUID,
+  p_viewer_id UUID,
+  p_session_id TEXT,
+  p_ip_hash TEXT,
+  p_device_type TEXT,
+  p_started BOOLEAN,
+  p_watch_ms INTEGER DEFAULT 0,
+  p_completion_pct INTEGER DEFAULT 0
+) RETURNS VOID
+LANGUAGE plpgsql
+VOLATILE
+AS $$
+DECLARE
+  v_prev_id BIGINT;
+  v_prev_pct SMALLINT;
+  v_delta INTEGER;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('view:' || p_item_id::text || ':' || p_session_id, 0));
+
+  SELECT id, completion_pct INTO v_prev_id, v_prev_pct
+  FROM view_events
+  WHERE item_id = p_item_id
+    AND session_id = p_session_id
+    AND updated_at > now() - interval '30 minutes'
+  ORDER BY id DESC
+  LIMIT 1
+  FOR UPDATE;
+
+  IF p_started THEN
+    INSERT INTO view_events (item_id, viewer_id, session_id, ip_hash, device_type)
+    VALUES (p_item_id, p_viewer_id, p_session_id, p_ip_hash, p_device_type);
+
+    UPDATE items
+    SET total_views = total_views + 1,
+        unique_views = unique_views + CASE WHEN v_prev_id IS NULL THEN 1 ELSE 0 END,
+        completion_pct_count = completion_pct_count + 1
+    WHERE id = p_item_id;
+  ELSIF v_prev_id IS NOT NULL THEN
+    UPDATE view_events
+    SET watch_ms = GREATEST(watch_ms, p_watch_ms),
+        completion_pct = GREATEST(completion_pct, p_completion_pct::smallint),
+        updated_at = now()
+    WHERE id = v_prev_id;
+
+    v_delta := p_completion_pct - v_prev_pct;
+    IF v_delta > 0 THEN
+      UPDATE items
+      SET completion_pct_sum = completion_pct_sum + v_delta
+      WHERE id = p_item_id;
+    END IF;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION notify_lumado_jobs() RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  PERFORM pg_notify('lumado_jobs', NEW.kind);
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_jobs_notify ON jobs;
+CREATE TRIGGER trg_jobs_notify
+  AFTER INSERT ON jobs
+  FOR EACH ROW
+  WHEN (NEW.state = 'queued')
+  EXECUTE FUNCTION notify_lumado_jobs();
+
 INSERT INTO jobs (kind,payload,state) VALUES ('cleanup_uploads','{}','queued');

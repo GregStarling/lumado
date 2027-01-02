@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fixture } from './fixture.mjs'
 import { randomUUID, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import sharp from 'sharp'
@@ -141,15 +141,41 @@ for (const s3 of process.env.LUMADO_TEST_S3 ? [false, true] : [false]) {
       },
     )
     await t.test(
-      'GIF animation survives export, thumbnail is still, and mislabeled media fails closed',
+      'GIF animation transcodes to looping H.264 MP4 view, keeps original GIF download, thumbnail is still, and mislabeled media fails closed',
       async () => {
         const gif = join(root, 'blink.gif')
         execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=d=1:s=100x70:r=5', gif])
         const capture = await upload(await readFile(gif), 'image/gif', 'blink.gif')
         const item = await ready(capture.id)
-        const original = await sharp(
-          Buffer.from(await (await fetch(item.media_url)).arrayBuffer()),
-        ).metadata()
+        assert.equal(item.type, 'gif')
+        assert.equal(item.view_mime, 'video/mp4')
+        const viewRes = await fetch(item.media_url)
+        assert.equal(viewRes.headers.get('content-type'), 'video/mp4')
+        const viewPath = join(root, 'blink-view.mp4')
+        await writeFile(viewPath, Buffer.from(await viewRes.arrayBuffer()))
+        const viewProbe = JSON.parse(
+          execFileSync('ffprobe', [
+            '-v',
+            'error',
+            '-count_frames',
+            '-show_entries',
+            'stream=codec_type,codec_name,pix_fmt,nb_read_frames',
+            '-of',
+            'json',
+            viewPath,
+          ]).toString(),
+        )
+        const vs = viewProbe.streams.find((s) => s.codec_type === 'video')
+        assert.equal(vs.codec_name, 'h264')
+        assert.equal(vs.pix_fmt, 'yuv420p')
+        assert.equal(Number(vs.nb_read_frames), 5)
+        assert.equal(
+          viewProbe.streams.some((s) => s.codec_type === 'audio'),
+          false,
+        )
+        const dlRes = await fetch(item.download_url)
+        assert.equal(dlRes.headers.get('content-type'), 'image/gif')
+        const original = await sharp(Buffer.from(await dlRes.arrayBuffer())).metadata()
         assert.equal(original.pages, 5)
         const thumb = await sharp(Buffer.from(await (await fetch(item.thumb_url)).arrayBuffer())).metadata()
         assert.equal(thumb.pages || 1, 1)
@@ -211,12 +237,29 @@ for (const s3 of process.env.LUMADO_TEST_S3 ? [false, true] : [false]) {
       ])
       const item = await upload(await readFile(gif), 'image/gif', 'default.gif')
       const readyGif = await ready(item.id)
+      assert.equal(readyGif.type, 'gif')
+      assert.equal(readyGif.view_mime, 'video/mp4')
       assert.equal(readyGif.width, 800)
       assert.equal(readyGif.height, 450)
       assert.ok(readyGif.duration_ms >= 19900)
-      const meta = await sharp(Buffer.from(await (await fetch(readyGif.media_url)).arrayBuffer())).metadata()
-      assert.ok(meta.pages >= 2)
-      assert.equal(meta.exif, undefined)
+      const mp4Path = join(root, 'default-view.mp4')
+      await writeFile(mp4Path, Buffer.from(await (await fetch(readyGif.media_url)).arrayBuffer()))
+      const probe = JSON.parse(
+        execFileSync('ffprobe', [
+          '-v',
+          'error',
+          '-show_entries',
+          'stream=codec_name,pix_fmt,nb_frames:format=duration',
+          '-of',
+          'json',
+          mp4Path,
+        ]).toString(),
+      )
+      assert.equal(probe.streams[0].codec_name, 'h264')
+      assert.equal(probe.streams[0].pix_fmt, 'yuv420p')
+      assert.ok(Number(probe.format.duration) >= 19.5)
+      const dlMeta = await sharp(Buffer.from(await (await fetch(readyGif.download_url)).arrayBuffer())).metadata()
+      assert.ok(dlMeta.pages >= 2)
     })
     await t.test('unrendered files are isolated attachments', async () => {
       const item = await upload(Buffer.from('<svg></svg>'), 'image/svg+xml', 'diagram.svg')

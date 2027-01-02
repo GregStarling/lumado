@@ -11,12 +11,12 @@ const esc = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;')
-const date = (value) =>
-  new Date(value).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
+const dateFormatter = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+})
+const date = (value) => dateFormatter.format(new Date(value))
 const plusIcon =
   '<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>'
 const playIcon =
@@ -129,8 +129,27 @@ function login() {
     location.assign(destination)
   })
 }
-async function settings() {
-  const { tokens } = await api('/auth/tokens')
+
+type Settled<T> = { ok: boolean; value?: T; error?: any }
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then(
+    (value) => ({ ok: true, value }),
+    (error) => ({ ok: false, error }),
+  )
+}
+function unwrap<T>(res: Settled<T>): T {
+  if (!res.ok) throw res.error
+  return res.value!
+}
+function librarySearch(query: string, type: string, cursor?: string) {
+  const search = new URLSearchParams({ q: query })
+  if (type) search.set('type', type)
+  if (cursor) search.set('cursor', cursor)
+  return search
+}
+
+async function settings(prefetched?: Promise<Settled<any>>) {
+  const { tokens } = prefetched ? unwrap(await prefetched) : await api('/auth/tokens')
   main.innerHTML = `<section class="page stack"><div class="title"><div><h1>Settings</h1><div class="meta"><span>${esc(state.user.display_name)}</span><span>${esc(state.user.email)}</span></div></div><button id="signout">Sign out</button></div>
  <div class="settings-grid${state.user.is_admin ? '' : ' single'}">
  <section class="box stack"><h2>Connect your Mac</h2>
@@ -165,7 +184,7 @@ async function settings() {
     action('button', () => copy(value), el)
     button.focus()
   }
-  submit('#token', async ({ name }, form) => {
+  submit('#token', async ({ name }) => {
     const { token } = await api('/auth/tokens', { name })
     await settings()
     secret('#newtoken', token, 'Save this token now. It is shown only once.')
@@ -187,6 +206,7 @@ async function settings() {
     )
   }
 }
+
 const visibility = (current) => `<label>Who can view<select name="visibility">${[
   ['private', 'Only me'],
   ['password', 'Anyone with the password'],
@@ -207,6 +227,412 @@ function wireVisibility(form) {
     $('input[name=password]', form).required = select.value === 'password' && current !== 'password'
   }
 }
+
+const SHA256_K = new Int32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+])
+class Sha256 {
+  private h0 = 0x6a09e667 | 0
+  private h1 = 0xbb67ae85 | 0
+  private h2 = 0x3c6ef372 | 0
+  private h3 = 0xa54ff53a | 0
+  private h4 = 0x510e527f | 0
+  private h5 = 0x9b05688c | 0
+  private h6 = 0x1f83d9ab | 0
+  private h7 = 0x5be0cd19 | 0
+  private readonly w = new Int32Array(64)
+  private readonly buf = new Uint8Array(64)
+  private bufLen = 0
+  private totalBytes = 0
+  private compress(block: Uint8Array, off: number) {
+    const w = this.w
+    for (let i = 0; i < 16; i++) {
+      const j = off + (i << 2)
+      w[i] = (block[j] << 24) | (block[j + 1] << 16) | (block[j + 2] << 8) | block[j + 3]
+    }
+    for (let i = 16; i < 64; i++) {
+      const x = w[i - 15],
+        y = w[i - 2]
+      const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)
+      const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0
+    }
+    let a = this.h0,
+      b = this.h1,
+      c = this.h2,
+      d = this.h3,
+      e = this.h4,
+      f = this.h5,
+      g = this.h6,
+      h = this.h7
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
+      const ch = (e & f) ^ (~e & g)
+      const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) | 0
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
+      const maj = (a & b) ^ (a & c) ^ (b & c)
+      const t2 = (S0 + maj) | 0
+      h = g
+      g = f
+      f = e
+      e = (d + t1) | 0
+      d = c
+      c = b
+      b = a
+      a = (t1 + t2) | 0
+    }
+    this.h0 = (this.h0 + a) | 0
+    this.h1 = (this.h1 + b) | 0
+    this.h2 = (this.h2 + c) | 0
+    this.h3 = (this.h3 + d) | 0
+    this.h4 = (this.h4 + e) | 0
+    this.h5 = (this.h5 + f) | 0
+    this.h6 = (this.h6 + g) | 0
+    this.h7 = (this.h7 + h) | 0
+  }
+  update(chunk: Uint8Array) {
+    const len = chunk.length
+    if (!len) return
+    this.totalBytes += len
+    let pos = 0
+    if (this.bufLen > 0) {
+      const take = Math.min(64 - this.bufLen, len)
+      this.buf.set(chunk.subarray(0, take), this.bufLen)
+      this.bufLen += take
+      pos = take
+      if (this.bufLen === 64) {
+        this.compress(this.buf, 0)
+        this.bufLen = 0
+      }
+    }
+    for (; pos + 64 <= len; pos += 64) this.compress(chunk, pos)
+    if (pos < len) {
+      this.buf.set(chunk.subarray(pos), 0)
+      this.bufLen = len - pos
+    }
+  }
+  digestHex() {
+    const bitLenHi = Math.floor(this.totalBytes / 0x20000000) >>> 0
+    const bitLenLo = (this.totalBytes << 3) >>> 0
+    this.buf[this.bufLen++] = 0x80
+    if (this.bufLen > 56) {
+      this.buf.fill(0, this.bufLen, 64)
+      this.compress(this.buf, 0)
+      this.bufLen = 0
+    }
+    this.buf.fill(0, this.bufLen, 56)
+    this.buf[56] = (bitLenHi >>> 24) & 0xff
+    this.buf[57] = (bitLenHi >>> 16) & 0xff
+    this.buf[58] = (bitLenHi >>> 8) & 0xff
+    this.buf[59] = bitLenHi & 0xff
+    this.buf[60] = (bitLenLo >>> 24) & 0xff
+    this.buf[61] = (bitLenLo >>> 16) & 0xff
+    this.buf[62] = (bitLenLo >>> 8) & 0xff
+    this.buf[63] = bitLenLo & 0xff
+    this.compress(this.buf, 0)
+    const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0')
+    return (
+      hex(this.h0) +
+      hex(this.h1) +
+      hex(this.h2) +
+      hex(this.h3) +
+      hex(this.h4) +
+      hex(this.h5) +
+      hex(this.h6) +
+      hex(this.h7)
+    )
+  }
+}
+
+const SUBTLE_HASH_LIMIT = 32 * 1024 * 1024
+const WORKER_HASH_MIN_BYTES = 1024 * 1024
+const HASH_CHUNK_BYTES = 2 * 1024 * 1024
+const HASH_STREAM_BUF_BYTES = 1024 * 1024
+const UPLOAD_CONCURRENCY = 4
+const UPLOAD_MAX_RETRIES = 3
+const UPLOAD_PART_INACTIVITY_MS = 30_000
+const PART_URL_REFRESH_BUFFER_MS = 120_000
+
+function partInactivityMs() {
+  const override = (globalThis as any).__LUMADO_PART_TIMEOUT_MS
+  return typeof override === 'number' && override > 0 ? override : UPLOAD_PART_INACTIVITY_MS
+}
+
+function bytesToHex(bytes: Uint8Array) {
+  let hex = ''
+  for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0')
+  return hex
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal!.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function hashInWorker(
+  file: Blob,
+  signal?: AbortSignal,
+  onProgress?: (pct: number) => void,
+): Promise<string | null> {
+  if (typeof Worker !== 'function') return Promise.resolve(null)
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+      return
+    }
+    let worker: Worker
+    try {
+      worker = new Worker('/hash-worker.js')
+    } catch {
+      resolve(null)
+      return
+    }
+    let settled = false
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort)
+      worker.onmessage = null
+      worker.onerror = null
+      worker.onmessageerror = null
+      worker.terminate()
+    }
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(signal!.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    worker.onmessage = (ev: MessageEvent) => {
+      if (settled) return
+      const msg = ev.data
+      if (msg?.type === 'progress') {
+        onProgress?.(msg.pct)
+      } else if (msg?.type === 'done') {
+        settled = true
+        cleanup()
+        resolve(msg.hex)
+      } else if (msg?.type === 'error') {
+        settled = true
+        cleanup()
+        reject(new Error(msg.message || 'Could not hash file.'))
+      }
+    }
+    worker.onerror = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(null)
+    }
+    worker.onmessageerror = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(null)
+    }
+    try {
+      worker.postMessage({ file })
+    } catch {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(null)
+    }
+  })
+}
+
+async function sha256StreamingYielding(
+  file: Blob,
+  signal?: AbortSignal,
+  onProgress?: (pct: number) => void,
+) {
+  const hasher = new Sha256()
+  const total = file.size
+  if (typeof file.stream === 'function') {
+    let reader: ReadableStreamBYOBReader | null = null
+    try {
+      reader = file.stream().getReader({ mode: 'byob' })
+    } catch {
+      reader = null
+    }
+    if (reader) {
+      let read = 0
+      const onAbort = () => {
+        reader!.cancel().catch(() => {})
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      try {
+        let buf = new ArrayBuffer(Math.min(Math.max(total, 1), HASH_STREAM_BUF_BYTES))
+        while (true) {
+          signal?.throwIfAborted()
+          const { done, value } = await reader.read(new Uint8Array(buf))
+          if (done) break
+          signal?.throwIfAborted()
+          hasher.update(value)
+          read += value.byteLength
+          buf = value.buffer
+          if (total > 0) onProgress?.(Math.min(100, Math.round((read / total) * 100)))
+          if (read < total) await sleepAbortable(0, signal)
+        }
+        return hasher.digestHex()
+      } catch (err) {
+        await reader.cancel().catch(() => {})
+        throw err
+      } finally {
+        signal?.removeEventListener('abort', onAbort)
+        reader.releaseLock()
+      }
+    }
+  }
+  for (let offset = 0; offset < total; offset += HASH_CHUNK_BYTES) {
+    signal?.throwIfAborted()
+    const end = Math.min(offset + HASH_CHUNK_BYTES, total)
+    const buf = await file.slice(offset, end).arrayBuffer()
+    signal?.throwIfAborted()
+    hasher.update(new Uint8Array(buf))
+    onProgress?.(Math.round((end / total) * 100))
+    if (end < total) await sleepAbortable(0, signal)
+  }
+  return hasher.digestHex()
+}
+
+async function sha256Blob(file: Blob, signal?: AbortSignal, onProgress?: (pct: number) => void) {
+  signal?.throwIfAborted()
+  const total = file.size
+  if (
+    total <= SUBTLE_HASH_LIMIT &&
+    typeof crypto !== 'undefined' &&
+    crypto?.subtle &&
+    typeof file.arrayBuffer === 'function'
+  ) {
+    const buf = await file.arrayBuffer()
+    signal?.throwIfAborted()
+    const digest = await crypto.subtle.digest('SHA-256', buf)
+    signal?.throwIfAborted()
+    onProgress?.(100)
+    return bytesToHex(new Uint8Array(digest))
+  }
+  if (total >= WORKER_HASH_MIN_BYTES) {
+    const workerHex = await hashInWorker(file, signal, onProgress)
+    if (workerHex !== null) return workerHex
+    signal?.throwIfAborted()
+  }
+  return sha256StreamingYielding(file, signal, onProgress)
+}
+
+function putPart(
+  url: string,
+  body: Blob,
+  sameOrigin: boolean,
+  signal: AbortSignal,
+  onProgress: (loaded: number) => void,
+  timeoutMs = partInactivityMs(),
+): Promise<{ status: number; etag: string | null }> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    const xhr = new XMLHttpRequest()
+    let settled = false
+    let inactivityTimer: ReturnType<typeof setTimeout> | undefined
+    const cleanup = () => {
+      if (inactivityTimer !== undefined) {
+        clearTimeout(inactivityTimer)
+        inactivityTimer = undefined
+      }
+      signal.removeEventListener('abort', onAbort)
+    }
+    const fail = (err: unknown) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(err)
+    }
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      xhr.abort()
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    const resetTimer = () => {
+      if (settled) return
+      if (inactivityTimer !== undefined) clearTimeout(inactivityTimer)
+      inactivityTimer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        cleanup()
+        xhr.abort()
+        reject(Object.assign(new Error('Upload stalled. Try again.'), { transient: true }))
+      }, timeoutMs)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    xhr.open('PUT', url)
+    if (sameOrigin && state?.csrf) xhr.setRequestHeader('X-CSRF-Token', state.csrf)
+    let lastLoaded = 0
+    xhr.upload.onprogress = (e) => {
+      if (e.loaded > lastLoaded) {
+        lastLoaded = e.loaded
+        resetTimer()
+      }
+      if (e.lengthComputable) onProgress(Math.min(e.loaded, body.size))
+    }
+    xhr.upload.onload = () => resetTimer()
+    xhr.onload = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve({ status: xhr.status, etag: xhr.getResponseHeader('etag') })
+    }
+    xhr.onerror = () => {
+      fail(Object.assign(new Error('Upload interrupted. Try again.'), { transient: true }))
+    }
+    xhr.onabort = () => {
+      fail(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    resetTimer()
+    xhr.send(body)
+  })
+}
+
+async function uploadPartWithRetry(
+  p: { part_number: number; url: string; expires_at?: string },
+  chunk: Blob,
+  signal: AbortSignal,
+  onProgress: (loaded: number) => void,
+): Promise<{ etag: string | null; expiredUrl?: boolean }> {
+  const sameOrigin = new URL(p.url).origin === location.origin
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted()
+    try {
+      const res = await putPart(p.url, chunk, sameOrigin, signal, onProgress)
+      if (res.status >= 200 && res.status < 300) return { etag: res.etag }
+      if (!sameOrigin && res.status === 403) return { etag: null, expiredUrl: true }
+      const transient = res.status >= 500 || res.status === 408 || res.status === 429
+      if (!transient || attempt >= UPLOAD_MAX_RETRIES) throw Error('Upload interrupted. Try again.')
+    } catch (err: any) {
+      if (signal.aborted || err?.name === 'AbortError') throw err
+      if (!err?.transient || attempt >= UPLOAD_MAX_RETRIES) throw err
+    }
+    onProgress(0)
+    await sleepAbortable(Math.min(200 * 2 ** attempt, 2000), signal)
+  }
+}
+
 async function upload(item?: { id: string }) {
   const dialog = document.createElement('dialog')
   dialog.setAttribute('aria-label', item ? 'Replace capture' : 'Upload a capture')
@@ -231,20 +657,31 @@ async function upload(item?: { id: string }) {
       const button = $('button[type=submit]', f)
       const headers = { 'Idempotency-Key': crypto.randomUUID() }
       const task = new AbortController()
-      dialog.oncancel = () => task.abort()
-      $('#cancel', f).onclick = () => {
+      let activeUploadId: string | null = null
+      let abortedByUser = false
+      let completed = false
+      let deleteSent = false
+      const cleanupAbortedUpload = () => {
+        if (!abortedByUser || completed || deleteSent || !activeUploadId) return
+        deleteSent = true
+        void api('/uploads/' + activeUploadId, null, 'DELETE').catch(() => {})
+      }
+      const abortUpload = () => {
+        abortedByUser = true
         task.abort()
+        cleanupAbortedUpload()
+      }
+      dialog.oncancel = abortUpload
+      $('#cancel', f).onclick = () => {
+        abortUpload()
         dialog.close()
       }
       try {
-        button.textContent = 'Preparing…'
-        const hash = Array.from(
-          new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())),
-          (n) => n.toString(16).padStart(2, '0'),
-        ).join('')
-        task.signal.throwIfAborted()
         let result
         if (file.size < 5242880) {
+          button.textContent = 'Preparing…'
+          const hash = await sha256Blob(file, task.signal)
+          task.signal.throwIfAborted()
           const form = new FormData(f)
           form.set('sha256', hash)
           result = await api(
@@ -255,6 +692,14 @@ async function upload(item?: { id: string }) {
             task.signal,
           )
         } else {
+          let hashPct = 0
+          let waitingForHash = false
+          const hashPromise = sha256Blob(file, task.signal, (pct) => {
+            hashPct = pct
+            if (waitingForHash) button.textContent = 'Finalizing… ' + pct + '%'
+          })
+          hashPromise.catch(() => {})
+          button.textContent = 'Uploading 0%'
           const { file: _, ...meta } = data
           let batch = await api(
             '/uploads',
@@ -269,37 +714,126 @@ async function upload(item?: { id: string }) {
             headers,
             task.signal,
           )
-          const path = '/uploads/' + batch.upload_id,
-            parts = []
-          while (batch.next_parts.length) {
-            for (const p of batch.next_parts) {
-              button.textContent = 'Uploading ' + p.part_number + ' / ' + batch.total_parts
-              const offset = (p.part_number - 1) * batch.part_size
-              const res = await fetch(p.url, {
-                method: 'PUT',
-                body: file.slice(offset, offset + batch.part_size),
-                signal: task.signal,
-                headers: new URL(p.url).origin === location.origin ? { 'X-CSRF-Token': state.csrf } : {},
-              })
-              if (!res.ok) throw Error('Upload interrupted. Try again.')
-              const etag = res.headers.get('etag')
-              if (etag) parts.push({ part_number: p.part_number, etag })
+          activeUploadId = batch.upload_id
+          if (abortedByUser) {
+            cleanupAbortedUpload()
+            task.signal.throwIfAborted()
+          }
+          const path = '/uploads/' + batch.upload_id
+          const partEtags = new Map<number, string>()
+          const doneParts = new Set<number>(batch.completed_parts || [])
+          for (const done of batch.completed_part_etags || []) {
+            if (done.etag) partEtags.set(done.part_number, done.etag)
+          }
+          let completedBytes = 0
+          for (const n of doneParts) {
+            const offset = (n - 1) * batch.part_size
+            completedBytes += Math.min(batch.part_size, file.size - offset)
+          }
+          const inFlightBytes = new Map<number, number>()
+          let maxPct = 0,
+            lastLabel = ''
+          const updateProgress = () => {
+            let active = 0
+            for (const loaded of inFlightBytes.values()) active += loaded
+            const pct = Math.min(99, Math.floor(((completedBytes + active) / file.size) * 100))
+            if (pct > maxPct) maxPct = pct
+            const label = 'Uploading ' + maxPct + '%'
+            if (label !== lastLabel) {
+              lastLabel = label
+              button.textContent = label
             }
-            batch = await api(path)
+          }
+          updateProgress()
+          let expiredRefreshes = 0
+          while (batch.next_parts.length) {
+            const batchAbort = new AbortController()
+            const onTaskAbort = () => batchAbort.abort(task.signal.reason)
+            if (task.signal.aborted) batchAbort.abort(task.signal.reason)
+            else task.signal.addEventListener('abort', onTaskAbort, { once: true })
+            let cursorIdx = 0
+            let firstError: any
+            let needsRefresh = false
+            const worker = async () => {
+              while (cursorIdx < batch.next_parts.length && !batchAbort.signal.aborted && !needsRefresh) {
+                const p = batch.next_parts[cursorIdx++]
+                if (doneParts.has(p.part_number)) continue
+                // Refresh presigned S3 URLs proactively if within 2 minutes of expiry (Slow 3G safety).
+                if (p.expires_at && Date.parse(p.expires_at) - Date.now() < PART_URL_REFRESH_BUFFER_MS) {
+                  needsRefresh = true
+                  break
+                }
+                const offset = (p.part_number - 1) * batch.part_size
+                const chunk = file.slice(offset, offset + batch.part_size)
+                try {
+                  const res = await uploadPartWithRetry(p, chunk, batchAbort.signal, (loaded) => {
+                    inFlightBytes.set(p.part_number, loaded)
+                    updateProgress()
+                  })
+                  inFlightBytes.delete(p.part_number)
+                  if (res.expiredUrl) {
+                    if (++expiredRefreshes > 4) throw Error('Upload interrupted. Try again.')
+                    needsRefresh = true
+                    break
+                  }
+                  if (!doneParts.has(p.part_number)) {
+                    doneParts.add(p.part_number)
+                    completedBytes += chunk.size
+                  }
+                  if (res.etag) partEtags.set(p.part_number, res.etag)
+                  updateProgress()
+                } catch (err) {
+                  inFlightBytes.delete(p.part_number)
+                  if (!firstError) {
+                    firstError = err
+                    batchAbort.abort(err)
+                  }
+                  break
+                }
+              }
+            }
+            const workerCount = Math.min(UPLOAD_CONCURRENCY, batch.next_parts.length)
+            try {
+              await Promise.all(Array.from({ length: workerCount }, () => worker()))
+            } finally {
+              task.signal.removeEventListener('abort', onTaskAbort)
+            }
+            if (firstError) throw firstError
+            task.signal.throwIfAborted()
+            batch = await api(path, undefined, 'GET', {}, task.signal)
+            for (const done of batch.completed_part_etags || []) {
+              if (done.etag) partEtags.set(done.part_number, done.etag)
+              if (!doneParts.has(done.part_number)) {
+                doneParts.add(done.part_number)
+                const offset = (done.part_number - 1) * batch.part_size
+                completedBytes += Math.min(batch.part_size, file.size - offset)
+              }
+            }
           }
           task.signal.throwIfAborted()
+          waitingForHash = true
+          if (hashPct < 100) button.textContent = 'Finalizing… ' + hashPct + '%'
+          const hash = await hashPromise
+          task.signal.throwIfAborted()
+          const parts = Array.from(partEtags.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([part_number, etag]) => ({ part_number, etag }))
           result = await api(path + '/complete', { parts, sha256: hash }, 'POST', headers, task.signal)
+          completed = true
         }
         if (item) location.replace(result.item.share_url + '?version=' + result.item.version_no)
         else location.assign(result.item.share_url)
       } finally {
+        task.abort()
+        cleanupAbortedUpload()
         button.textContent = 'Upload'
       }
     },
     dialog,
   )
 }
-async function library() {
+
+async function library(prefetched?: Promise<Settled<any>>) {
   const query = params.get('q') || '',
     type = params.get('type') || ''
   main.innerHTML = `<div class="title"><h1>Captures</h1><button class="primary" id="uploadBtn">${plusIcon}Upload capture</button></div>
@@ -310,11 +844,13 @@ async function library() {
   typeFilter.onchange = () => $('form.search').requestSubmit()
   action('#uploadBtn', () => upload())
   let cursor
+  let initialRequest = prefetched
   async function more() {
-    const search = new URLSearchParams({ q: query })
-    if (type) search.set('type', type)
-    if (cursor) search.set('cursor', cursor)
-    const { items, next_cursor } = await api('/items?' + search)
+    const req = initialRequest
+    initialRequest = undefined
+    const { items, next_cursor } = req
+      ? unwrap(await req)
+      : await api('/items?' + librarySearch(query, type, cursor))
     if (!items.length && !cursor) {
       if (!type && !query) $('form.search').hidden = true
       $('#results').hidden = true
@@ -326,14 +862,15 @@ async function library() {
       return
     }
     const previousTile = $('#results').lastElementChild
-    for (const item of items) {
-      $('#results').insertAdjacentHTML(
-        'beforeend',
-        `<a class="tile" href="/${item.short_code}"><div class="preview">
+    const tilesHtml = items
+      .map(
+        (item) =>
+          `<a class="tile" href="/${item.short_code}"><div class="preview">
     ${item.thumbnail ? '<img loading="lazy" src="' + esc(item.thumbnail) + '" alt="">' : '<strong>' + esc(item.status === 'ready' ? typeLabel(item.type) : item.status) + '</strong>'}</div>
     <div class="caption"><h2>${titleOf(item)}</h2><div class="row"><div class="meta"><small>${date(item.created_at)}</small><small>v${item.current_version}</small></div>${visibilityBadge(item.visibility)}</div></div></a>`,
       )
-    }
+      .join('')
+    $('#results').insertAdjacentHTML('beforeend', tilesHtml)
     if (document.activeElement === $('#more')) previousTile?.nextElementSibling?.focus()
     cursor = next_cursor
     $('#more').hidden = !cursor
@@ -341,6 +878,7 @@ async function library() {
   action('#more', more)
   await more()
 }
+
 function tracking(video) {
   const endpoint = '/api/v1/share/' + code + '/events'
   if (params.get('preview') === '1') return
@@ -384,30 +922,50 @@ function tracking(video) {
     if (document.hidden) send('ended')
   })
 }
+
 const clock = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0')
+const COMMENTS_PAGE_SIZE = 50
+
 async function comments(item, video) {
   const path = '/items/' + item.id + '/comments'
-  const load = async () => (await api(path + '?version=' + item.version_no)).comments
-  let notes = await load()
+  const loadPage = async (limit = COMMENTS_PAGE_SIZE, after?: string) => {
+    const qs = new URLSearchParams({ version: String(item.version_no), limit: String(limit) })
+    if (after) qs.set('after', after)
+    return api(path + '?' + qs)
+  }
+  const initial = await loadPage()
+  let notes = initial.comments || []
+  let nextCursor: string | null = initial.next_cursor ?? null
+  let totalCount: number = initial.total ?? notes.length
+  const noteById = new Map<string, any>()
+  const noteDepth = new Map<string, number>()
   const can = state.user || state.anonymous_comments
   const box = $('#thread')
-  const display = (parent, depth = 0) =>
-    notes
-      .filter((n) => n.parent_id === parent)
-      .map(
-        (n) => `
+
+  function noteHtml(n, depth: number, childrenByParent?: Map<string | null, any[]>) {
+    if (noteDepth.has(n.id)) return ''
+    noteDepth.set(n.id, depth)
+    const children = childrenByParent?.get(n.id)
+    let repliesHtml = ''
+    if (children) {
+      const parts = []
+      for (const child of children) parts.push(noteHtml(child, depth + 1, childrenByParent))
+      repliesHtml = parts.join('')
+    }
+    return `
  <div class="note"><div class="row"><h3>${esc(n.author_name)}</h3><time>${date(n.created_at)}</time></div>
  <small class="resolution" ${n.resolved ? '' : 'hidden'}>Resolved</small>
  <div class="text" id="note-${n.id}" tabindex="-1">${esc(n.body)}</div>
  <div class="actions">${video && n.timestamp_ms !== null ? '<button class="ghost" data-seek="' + n.timestamp_ms + '">' + playIcon + clock(n.timestamp_ms) + '</button>' : ''}
  ${can ? '<button class="ghost" aria-describedby="note-' + n.id + '" data-reply="' + n.id + '">Reply</button>' : ''}
  ${item.owner ? '<button class="ghost" aria-describedby="note-' + n.id + '" data-resolve="' + n.id + '">' + (n.resolved ? 'Reopen' : 'Resolve') + '</button>' : ''}</div>
- <div class="stack ${depth < 3 ? 'replies' : ''}">${display(n.id, depth + 1)}</div>
- </div>`,
-      )
-      .join('')
+ <div class="stack ${depth < 3 ? 'replies' : ''}" data-replies-for="${n.id}">${repliesHtml}</div>
+ </div>`
+  }
+
   box.innerHTML = `<h2>Discussion</h2>
  <div class="stack" id="notes"></div>
+ <button type="button" id="more-comments" class="ghost" hidden>Load more comments</button>
  <div id="refresh-notes" hidden>
  <p role="status">Comment posted. The discussion couldn’t be refreshed.</p>
  <button type="button" class="ghost">Refresh discussion</button></div>
@@ -421,35 +979,120 @@ async function comments(item, video) {
  </form>`
      : '<a href="/login?return=' + code + '">Sign in to comment</a>'
  }`
+  const notesEl = $('#notes')
+  const moreCommentsBtn = $('#more-comments')
   let parent_id
-  function renderNotes() {
-    $('#notes').innerHTML = notes.length ? display(null) : '<p>No comments on this version yet.</p>'
-    for (const el of box.querySelectorAll('button[data-seek]'))
-      el.onclick = () => {
-        video.currentTime = Number(el.dataset.seek) / 1000
-        video.focus()
-      }
-    for (const el of box.querySelectorAll('button[data-reply]'))
-      el.onclick = () => {
-        parent_id = el.dataset.reply
-        $('#reply').hidden = false
-        $('#reply span').textContent = 'Replying to ' + notes.find((c) => c.id === parent_id).author_name
-        $('#comment textarea').setAttribute('aria-describedby', 'reply-to')
-        $('#comment textarea').focus()
-      }
-    for (const el of box.querySelectorAll('button[data-resolve]'))
-      action(
-        'button[data-resolve]',
-        async () => {
-          const note = notes.find((c) => c.id === el.dataset.resolve)
-          await api(path + '/' + note.id, { resolved: !note.resolved }, 'PATCH')
-          note.resolved = !note.resolved
-          el.textContent = note.resolved ? 'Reopen' : 'Resolve'
-          $('.resolution', el.closest('.note')).hidden = !note.resolved
-        },
-        el.parentElement,
-      )
+
+  function updateMoreButton() {
+    moreCommentsBtn.hidden = !nextCursor
+    if (nextCursor) {
+      const remaining = Math.max(0, totalCount - notes.length)
+      moreCommentsBtn.textContent =
+        remaining > 0 ? 'Load more comments (' + remaining + ' remaining)' : 'Load more comments'
+    }
   }
+
+  function renderNotes() {
+    noteById.clear()
+    noteDepth.clear()
+    if (!notes.length) {
+      notesEl.innerHTML = '<p>No comments on this version yet.</p>'
+      updateMoreButton()
+      return
+    }
+    const byParent = new Map<string | null, any[]>()
+    for (const n of notes) noteById.set(n.id, n)
+    for (const n of notes) {
+      const key = n.parent_id && noteById.has(n.parent_id) ? n.parent_id : null
+      let list = byParent.get(key)
+      if (!list) {
+        list = []
+        byParent.set(key, list)
+      }
+      list.push(n)
+    }
+    const roots = byParent.get(null) || []
+    const out = []
+    for (const root of roots) out.push(noteHtml(root, 0, byParent))
+    notesEl.innerHTML = out.join('')
+    updateMoreButton()
+  }
+
+  function appendNote(created) {
+    if (noteById.has(created.id)) return true
+    const wasEmpty = !notes.length
+    const parentId = created.parent_id ?? null
+    if (parentId) {
+      const container = notesEl.querySelector('[data-replies-for="' + CSS.escape(parentId) + '"]')
+      if (!container) return false
+      notes.push(created)
+      noteById.set(created.id, created)
+      const depth = (noteDepth.get(parentId) ?? 0) + 1
+      container.insertAdjacentHTML('beforeend', noteHtml(created, depth))
+      return true
+    }
+    notes.push(created)
+    noteById.set(created.id, created)
+    if (wasEmpty) notesEl.innerHTML = ''
+    notesEl.insertAdjacentHTML('beforeend', noteHtml(created, 0))
+    return true
+  }
+
+  action('#more-comments', async () => {
+    if (!nextCursor) return
+    const page = await loadPage(COMMENTS_PAGE_SIZE, nextCursor)
+    const incoming = page.comments || []
+    nextCursor = page.next_cursor ?? null
+    if (typeof page.total === 'number') totalCount = page.total
+    let needsFullRender = false
+    for (const c of incoming) {
+      if (noteById.has(c.id)) continue
+      if (!appendNote(c)) {
+        notes.push(c)
+        needsFullRender = true
+      }
+    }
+    if (needsFullRender) renderNotes()
+    else updateMoreButton()
+  })
+
+  notesEl.addEventListener('click', async (e) => {
+    const target = (e.target as Element | null)?.closest('button')
+    if (!target || !notesEl.contains(target)) return
+    if (target.dataset.seek !== undefined) {
+      video.currentTime = Number(target.dataset.seek) / 1000
+      video.focus()
+      return
+    }
+    if (target.dataset.reply !== undefined) {
+      const id = target.dataset.reply
+      const note = noteById.get(id)
+      if (!note) return
+      parent_id = id
+      $('#reply').hidden = false
+      $('#reply span').textContent = 'Replying to ' + note.author_name
+      $('#comment textarea').setAttribute('aria-describedby', 'reply-to')
+      $('#comment textarea').focus()
+      return
+    }
+    if (target.dataset.resolve !== undefined) {
+      if (target.getAttribute('aria-disabled') === 'true') return
+      target.setAttribute('aria-disabled', 'true')
+      try {
+        const note = noteById.get(target.dataset.resolve)
+        if (!note) return
+        await api(path + '/' + note.id, { resolved: !note.resolved }, 'PATCH')
+        note.resolved = !note.resolved
+        target.textContent = note.resolved ? 'Reopen' : 'Resolve'
+        $('.resolution', target.closest('.note')).hidden = !note.resolved
+      } catch (err) {
+        notice(err.message)
+      } finally {
+        target.removeAttribute('aria-disabled')
+      }
+    }
+  })
+
   renderNotes()
   if (!can) return
   const textarea = $('#comment textarea')
@@ -470,9 +1113,11 @@ async function comments(item, video) {
     // Ignore late retries if a newer comment has already started its own refresh.
     const request = ++refresh
     try {
-      const updated = await load()
+      const updated = await loadPage(Math.min(200, Math.max(COMMENTS_PAGE_SIZE, notes.length + 1)))
       if (request !== refresh) return
-      notes = updated
+      notes = updated.comments || []
+      nextCursor = updated.next_cursor ?? null
+      totalCount = updated.total ?? notes.length
     } catch {
       if (request !== refresh) return
       recovery.dataset.posted = id
@@ -489,7 +1134,7 @@ async function comments(item, video) {
   submit('#comment', async (data, form) => {
     const sentEdits = edits,
       sentParent = parent_id
-    const { id } = await api(path, {
+    const { id, comment: created } = await api(path, {
       body: data.body,
       parent_id: sentParent,
       version_no: item.version_no,
@@ -500,14 +1145,23 @@ async function comments(item, video) {
       textarea.value = ''
       if (parent_id === sentParent) clearReply()
     }
-    await refreshNotes(id, edits === sentEdits ? $('button[type=submit]', form) : null)
+    const trigger = edits === sentEdits ? $('button[type=submit]', form) : null
+    if (created && recovery.hidden && appendNote(created)) {
+      totalCount++
+      updateMoreButton()
+      const focusPosted = document.activeElement === trigger || recovery.contains(document.activeElement)
+      if (focusPosted) document.getElementById('note-' + id)?.focus()
+    } else {
+      await refreshNotes(id, trigger)
+    }
   })
 }
 
 const localDate = (d) => new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-async function manage(i) {
+function manage(i) {
   const path = '/items/' + i.id
-  const stats = await api(path + '/analytics')
+  const viewsBadge = (n: number) => n + ' view' + (n === 1 ? '' : 's')
+  const initialViews = i.total_views != null ? Number(i.total_views) : null
   $('#controls').innerHTML = `<details><summary>Link settings</summary>
  <form id="access"><label>Title<input name="title" value="${titleOf(i)}" maxlength="512"></label>${visibility(i.visibility)}
  <label>Expires<input type="datetime-local" name="expires_at" value="${i.expires_at ? localDate(new Date(i.expires_at)) : ''}"></label>
@@ -516,12 +1170,10 @@ async function manage(i) {
  <button type="submit">Save changes</button>
  <p class="error" role="alert"></p></form>
  <button class="danger" id="remove">Remove link</button></details>
- <details><summary>Activity<span class="quiet summary-meta">${stats.total_views} view${stats.total_views === 1 ? '' : 's'}</span></summary>
- <div class="stack"><p>${stats.unique_views} unique session${stats.unique_views === 1 ? '' : 's'}</p>
- ${i.type === 'video' ? '<p>' + stats.avg_completion_pct + '% average completion</p>' : ''}
- ${stats.recent_views.map((r) => '<div class="row"><div class="meta"><small>' + date(r.created_at) + '</small><small>' + esc(r.device_type) + '</small></div><small>' + (i.type === 'video' ? clock(r.watch_ms) + ' watched' : '') + '</small></div>').join('')}</div></details>`
+ <details id="activity"><summary>Activity<span class="quiet summary-meta">${initialViews !== null ? viewsBadge(initialViews) : ''}</span></summary>
+ <div id="activity-body" class="stack"><p class="quiet">Loading activity…</p></div></details>`
   wireVisibility($('#access'))
-  submit('#access', async (data, f) => {
+  submit('#access', async (data) => {
     data.expires_at = data.expires_at ? new Date(data.expires_at).toISOString() : null
     data.download_enabled = !!data.download_enabled
     await api(path, data, 'PATCH', { 'If-Match': String(i.version_lock) })
@@ -533,28 +1185,60 @@ async function manage(i) {
       location.assign('/')
     }
   })
+  const activity = $('#activity') as HTMLDetailsElement
+  const activityBody = $('#activity-body')
+  const activityMeta = $('summary .summary-meta', activity)
+  let analyticsLoaded = false
+  let analyticsLoading = false
+  async function loadAnalytics() {
+    if (analyticsLoading) return
+    analyticsLoading = true
+    try {
+      const stats = await api(path + '/analytics')
+      analyticsLoaded = true
+      activityMeta.textContent = viewsBadge(stats.total_views)
+      activityBody.innerHTML = `<p>${stats.unique_views} unique session${stats.unique_views === 1 ? '' : 's'}</p>
+ ${i.type === 'video' ? '<p>' + stats.avg_completion_pct + '% average completion</p>' : ''}
+ ${stats.recent_views.map((r) => '<div class="row"><div class="meta"><small>' + date(r.created_at) + '</small><small>' + esc(r.device_type) + '</small></div><small>' + (i.type === 'video' ? clock(r.watch_ms) + ' watched' : '') + '</small></div>').join('')}`
+    } catch (err) {
+      activityBody.innerHTML =
+        '<p class="error" role="alert"></p><button type="button" class="ghost" id="retry-activity">Try again</button>'
+      $('.error', activityBody).textContent = err.message
+      action('#retry-activity', loadAnalytics, activityBody)
+    } finally {
+      analyticsLoading = false
+    }
+  }
+  activity.addEventListener('toggle', () => {
+    if (activity.open && !analyticsLoaded) loadAnalytics()
+  })
 }
-async function viewer() {
+
+async function viewer(initialShare?: Promise<Settled<any>> | null, bootItem?: any) {
   let i
-  try {
-    i = await api('/share/' + code)
-  } catch (err) {
-    if (err.code === 'SIGN_IN_REQUIRED') {
-      location.replace('/login?return=' + code)
+  const requestedVersion = Number(params.get('version'))
+  if (bootItem && (!requestedVersion || bootItem.version_no === requestedVersion)) {
+    i = bootItem
+  } else {
+    try {
+      i = initialShare ? unwrap(await initialShare) : await api('/share/' + code)
+    } catch (err) {
+      if (err.code === 'SIGN_IN_REQUIRED') {
+        location.replace('/login?return=' + code)
+        return
+      }
+      if (err.code !== 'PASSWORD_REQUIRED') throw err
+      main.innerHTML = `<section class="auth stack"><h1>Protected capture</h1><form id="unlock"><label>Enter the link password<input name="password" type="password" required></label>
+     <button class="primary">Unlock</button><p class="error" role="alert"></p></form></section>`
+      submit('#unlock', async (data) => {
+        await api('/share/' + code + '/unlock', data)
+        await viewer()
+      })
       return
     }
-    if (err.code !== 'PASSWORD_REQUIRED') throw err
-    main.innerHTML = `<section class="auth stack"><h1>Protected capture</h1><form id="unlock"><label>Enter the link password<input name="password" type="password" required></label>
-   <button class="primary">Unlock</button><p class="error" role="alert"></p></form></section>`
-    submit('#unlock', async (data) => {
-      await api('/share/' + code + '/unlock', data)
-      await viewer()
-    })
-    return
+    if (i.owner && requestedVersion && requestedVersion !== i.version_no)
+      i = await api('/items/' + i.id + '?version=' + requestedVersion)
   }
-  const version = Number(params.get('version'))
-  if (i.owner && version && version !== i.current_version)
-    i = await api('/items/' + i.id + '?version=' + version)
   const old = i.version_no !== i.current_version,
     ready = i.status === 'ready'
   const mediaDetails = (file) =>
@@ -573,6 +1257,7 @@ async function viewer() {
     (v) => v.version_no < i.version_no && v.processing_state === 'ready',
   )?.version_no
   const compare = i.owner && ready && prior && i.type === 'image'
+  const isVideoGif = i.type === 'gif' && i.view_mime === 'video/mp4'
   const stage = !ready
     ? '<p>' +
       (i.status === 'failed'
@@ -585,11 +1270,13 @@ async function viewer() {
       '</p>'
     : i.type === 'video'
       ? `<video controls playsinline preload="metadata" poster="${esc(i.poster_url)}" src="${esc(i.media_url)}" aria-label="${titleOf(i)}"></video>`
-      : i.type === 'file'
-        ? '<p>' +
-          (i.download_url ? 'Use Download to open this file.' : 'Download is disabled for this file.') +
-          '</p>'
-        : `<img tabindex="0" role="button" aria-pressed="false" aria-label="Zoom image" title="Zoom image" src="${esc(i.media_url)}" alt="${titleOf(i)}">`
+      : isVideoGif
+        ? `<video autoplay loop muted playsinline class="gif" poster="${esc(i.thumb_url || '')}" src="${esc(i.media_url)}" aria-label="${titleOf(i)}"></video>`
+        : i.type === 'file'
+          ? '<p>' +
+            (i.download_url ? 'Use Download to open this file.' : 'Download is disabled for this file.') +
+            '</p>'
+          : `<img tabindex="0" role="button" aria-pressed="false" aria-label="Zoom image" title="Zoom image" src="${esc(i.media_url)}" alt="${titleOf(i)}">`
   const unlocking = $('#unlock')?.contains(document.activeElement)
   main.innerHTML = `<div class="title"><div><h1 tabindex="-1">${titleOf(i)}</h1>
  <div class="meta">${expired ? '<span class="tag tag-danger">Expired</span>' : ''}${old ? '<span class="tag">' + (i.version_no > i.current_version ? 'Replacement' : 'Earlier version') + '</span>' : ''}${i.owner ? visibilityBadge(i.visibility) : '<span>Shared capture</span>'}<time>${date(i.created_at)}</time></div></div>
@@ -680,8 +1367,9 @@ async function viewer() {
       }
     }
   }
-  const video = $('video')
-  if (i.owner) await manage(i)
+  const videoEl = $('video')
+  const video = i.type === 'video' ? videoEl : null
+  if (i.owner) manage(i)
   if (ready) {
     await comments(i, video)
     if (!old) tracking(video)
@@ -694,27 +1382,63 @@ async function viewer() {
         return
       }
       showLinks(latest)
-      if (video) {
-        const time = video.currentTime,
-          playing = !video.paused
-        video.src = latest.media_url
-        video.currentTime = time
-        if (playing) await video.play()
+      if (videoEl) {
+        const time = videoEl.currentTime,
+          playing = !videoEl.paused
+        videoEl.src = latest.media_url
+        videoEl.currentTime = time
+        if (playing) await videoEl.play().catch(() => {})
       }
     }
     setInterval(() => refreshLinks().catch((err) => notice(err.message)), 8 * 60000)
   } else if (i.status === 'processing') setTimeout(() => viewer().catch(failed), 1600)
 }
+
+function readBoot() {
+  const el = document.getElementById('lumado-boot')
+  if (!el?.textContent) return null
+  try {
+    return JSON.parse(el.textContent)
+  } catch {
+    return null
+  }
+}
+
 async function boot() {
-  state = await api('/auth/status')
+  const isShare = /^[a-zA-Z0-9]{10}$/.test(code)
+  const isSettings = code === 'settings'
+  const isLibrary = !code
+  const bootData = readBoot()
+  if (bootData?.auth) {
+    state = bootData.auth
+    $('#nav').innerHTML = state.user
+      ? '<a href="/">Library</a><a href="/settings">Settings</a>'
+      : state.setup_required
+        ? ''
+        : '<a href="/login">Sign in</a>'
+    if (isShare) return viewer(null, bootData.item ?? null)
+    if (!state.user || state.setup_required || code === 'register') return login()
+    if (isSettings) return settings()
+    return library()
+  }
+  // Fallback when HTML SSR bootstrap is absent (e.g. static HTML mocks): prefetch in parallel.
+  const statusReq = api('/auth/status')
+  const prefetched = isShare
+    ? settle(api('/share/' + code))
+    : isSettings
+      ? settle(api('/auth/tokens'))
+      : isLibrary
+        ? settle(api('/items?' + librarySearch(params.get('q') || '', params.get('type') || '')))
+        : undefined
+  state = await statusReq
   $('#nav').innerHTML = state.user
     ? '<a href="/">Library</a><a href="/settings">Settings</a>'
     : state.setup_required
       ? ''
       : '<a href="/login">Sign in</a>'
-  if (/^[a-zA-Z0-9]{10}$/.test(code)) return viewer()
+  if (isShare) return viewer(prefetched)
   if (!state.user || state.setup_required || code === 'register') return login()
-  if (code === 'settings') return settings()
-  return library()
+  if (isSettings) return settings(prefetched)
+  return library(isLibrary ? prefetched : undefined)
 }
 boot().catch(failed)
