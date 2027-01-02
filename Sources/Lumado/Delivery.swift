@@ -82,7 +82,7 @@ struct Delivery: Identifiable {
   var label: String { image == nil ? "file" : "image" }
 
   func pngData() throws -> Data {
-    if earlier == nil, let uneditedPNGURL, FastPNG.isValidPNGFile(at: uneditedPNGURL),
+    if earlier == nil, let uneditedPNGURL, PNGFileFastPath.isValidPNGFile(at: uneditedPNGURL),
       let data = try? Data(contentsOf: uneditedPNGURL, options: .mappedIfSafe)
     {
       return data
@@ -97,7 +97,7 @@ struct Delivery: Identifiable {
     let renderedImage = image
     return try await Task.detached(priority: .userInitiated) {
       try Task.checkCancellation()
-      if let fastURL, FastPNG.isValidPNGFile(at: fastURL),
+      if let fastURL, PNGFileFastPath.isValidPNGFile(at: fastURL),
         let data = try? Data(contentsOf: fastURL, options: .mappedIfSafe)
       {
         return SharedPNG(data: data)
@@ -123,12 +123,12 @@ struct Delivery: Identifiable {
   }
 
   func write(to url: URL) throws {
-    if earlier == nil, let uneditedPNGURL, FastPNG.isValidPNGFile(at: uneditedPNGURL) {
-      try FastPNG.atomicCopy(from: uneditedPNGURL, to: url)
+    if earlier == nil, let uneditedPNGURL, PNGFileFastPath.isValidPNGFile(at: uneditedPNGURL) {
+      try PNGFileFastPath.atomicCopy(from: uneditedPNGURL, to: url)
     } else if let image {
       try Raster.encode(image).write(to: url, options: .atomic)
     } else if let file {
-      try FastPNG.atomicCopy(from: file, to: url)
+      try PNGFileFastPath.atomicCopy(from: file, to: url)
     }
   }
 

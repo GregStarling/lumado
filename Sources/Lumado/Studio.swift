@@ -10,7 +10,7 @@ private actor TextIndexer {
   }
 }
 
-enum FastPNG {
+enum PNGFileFastPath {
   private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
   private static let pngIEND: [UInt8] = [
     0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
@@ -303,7 +303,7 @@ enum FastPNG {
   func uneditedOriginalPNGURL(for item: Capture) -> URL? {
     guard item.image, item.suffix.lowercased() == "png", item.art == Artwork() else { return nil }
     let url = library.original(item)
-    guard FastPNG.isValidPNGFile(at: url) else { return nil }
+    guard PNGFileFastPath.isValidPNGFile(at: url) else { return nil }
     return url
   }
 
@@ -638,7 +638,7 @@ enum FastPNG {
     ) { completion in
       Task.detached(priority: .userInitiated) {
         do {
-          if let fastPNG, FastPNG.isValidPNGFile(at: fastPNG) {
+          if let fastPNG, PNGFileFastPath.isValidPNGFile(at: fastPNG) {
             let dir = try MediaRetention.makeTemporaryExportDirectory()
             let url = dir.appendingPathComponent("Lumado-v\(version).png")
             do {
@@ -670,7 +670,7 @@ enum FastPNG {
     ) { completion in
       Task.detached(priority: .userInitiated) {
         do {
-          if let fastPNG, FastPNG.isValidPNGFile(at: fastPNG),
+          if let fastPNG, PNGFileFastPath.isValidPNGFile(at: fastPNG),
             let data = try? Data(contentsOf: fastPNG, options: .mappedIfSafe)
           {
             completion(data, nil)
@@ -791,7 +791,7 @@ enum FastPNG {
     }
     if item.image {
       if jpegQuality == nil, let rawURL = uneditedOriginalPNGURL(for: item) {
-        try FastPNG.atomicCopy(from: rawURL, to: dest)
+        try PNGFileFastPath.atomicCopy(from: rawURL, to: dest)
         return
       }
       guard let img = try rendered(item) else {
@@ -799,7 +799,7 @@ enum FastPNG {
       }
       try Raster.encode(img, jpeg: jpegQuality).write(to: dest, options: .atomic)
     } else {
-      try FastPNG.atomicCopy(from: library.original(item), to: dest)
+      try PNGFileFastPath.atomicCopy(from: library.original(item), to: dest)
     }
   }
   func save(_ snapshot: Capture, jpeg: Bool = false) {

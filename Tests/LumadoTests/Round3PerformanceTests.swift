@@ -242,7 +242,7 @@ final class Round3PerformanceTests: XCTestCase {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
 
-    // 1. Original file with `.png` suffix whose bytes are actually JPEG -> FastPNG rejects it,
+    // 1. Original file with `.png` suffix whose bytes are actually JPEG -> PNGFileFastPath rejects it,
     //    falls back to Raster.load + Raster.encode and produces valid PNG bytes!
     let img = solidImage(width: 100, height: 80, r: 0.4, g: 0.7, b: 0.2)
     let jpegBytes = try Raster.encode(img, jpeg: 0.9)
@@ -251,7 +251,7 @@ final class Round3PerformanceTests: XCTestCase {
     try studio.library.store(jpegDisguised, data: jpegBytes)
     studio.items.insert(jpegDisguised, at: 0)
 
-    XCTAssertFalse(FastPNG.isValidPNGFile(at: studio.library.original(jpegDisguised)))
+    XCTAssertFalse(PNGFileFastPath.isValidPNGFile(at: studio.library.original(jpegDisguised)))
     XCTAssertNil(studio.uneditedOriginalPNGURL(for: jpegDisguised))
 
     studio.copy(jpegDisguised, pasteboard: board)
@@ -260,14 +260,14 @@ final class Round3PerformanceTests: XCTestCase {
 
     let savedPNG = dir.appendingPathComponent("converted.png")
     try studio.writeExport(of: jpegDisguised, to: savedPNG)
-    XCTAssertTrue(FastPNG.isValidPNGFile(at: savedPNG))
+    XCTAssertTrue(PNGFileFastPath.isValidPNGFile(at: savedPNG))
 
-    // 2. Corrupt/truncated PNG on disk (unselected) -> FastPNG rejects it, copy preserves clipboard and reports failure.
+    // 2. Corrupt/truncated PNG on disk (unselected) -> PNGFileFastPath rejects it, copy preserves clipboard and reports failure.
     let corrupt = Capture(
       group: UUID().uuidString, version: 1, title: "Corrupt", suffix: "png", indexed: true)
     try studio.library.store(corrupt, data: Data([0x89, 0x50, 0x4E, 0x47, 0x00, 0x01, 0x02]))
     studio.items.insert(corrupt, at: 0)
-    XCTAssertFalse(FastPNG.isValidPNGFile(at: studio.library.original(corrupt)))
+    XCTAssertFalse(PNGFileFastPath.isValidPNGFile(at: studio.library.original(corrupt)))
 
     board.clearContents()
     board.setString("preserve-me", forType: .string)

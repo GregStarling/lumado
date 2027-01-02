@@ -1239,7 +1239,7 @@ struct QuickLookCard: View {
     provider.registerDataRepresentation(
       forTypeIdentifier: UTType.fileURL.identifier, visibility: .all
     ) { completion in
-      if let fastPNG, FastPNG.isValidPNGFile(at: fastPNG) {
+      if let fastPNG, PNGFileFastPath.isValidPNGFile(at: fastPNG) {
         Task.detached(priority: .userInitiated) {
           do {
             let dir = try MediaRetention.makeTemporaryExportDirectory()
@@ -1272,7 +1272,7 @@ struct QuickLookCard: View {
     ) { completion in
       Task.detached(priority: .userInitiated) {
         do {
-          if let fastPNG, FastPNG.isValidPNGFile(at: fastPNG),
+          if let fastPNG, PNGFileFastPath.isValidPNGFile(at: fastPNG),
             let data = try? Data(contentsOf: fastPNG, options: .mappedIfSafe)
           {
             completion(data, nil)
