@@ -32,7 +32,7 @@ struct ShareS3 {
     }
 
     func request(method: String, key: String, query: [String: String], body: Data?,
-                 headers: [String: String], date: Date = Date()) throws -> URLRequest {
+                 headers: [String: String], contentSHA256: String? = nil, date: Date = Date()) throws -> URLRequest {
         let url = try Self.objectURL(root: settings.endpoint, key: settings.bucket + "/" + key, query: query)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -41,7 +41,7 @@ struct ShareS3 {
         let stamp = formatter.string(from: date)
         let day = String(stamp.prefix(8))
         let scope = "\(day)/\(settings.region)/s3/aws4_request"
-        let digest = SHA256.hash(data: body ?? Data()).shareHex
+        let digest = contentSHA256 ?? SHA256.hash(data: body ?? Data()).shareHex
         var values = headers
         values["host"] = url.host! + (url.port.map { ":\($0)" } ?? "")
         values["x-amz-date"] = stamp
@@ -166,11 +166,31 @@ extension ShareTransfer {
             try await update { $0.uploadID = id }
         }
         guard let id = job.uploadID else { throw ShareProblem("Missing upload session.") }
-        for number in 1...count where job.etags[number] == nil {
-            let (_, response) = try await object("PUT", ["partNumber": String(number), "uploadId": id],
-                                                body: chunk(number, handle, size),
-                                                headers: ["content-type": "application/octet-stream"])
-            try await saveETag(response, number: number)
+        let remaining = (1...count).filter { job.etags[$0] == nil }
+        if !remaining.isEmpty {
+            let signer = ShareS3(settings: settings, credentials: credentials)
+            let key = job.key
+            let partSize = job.partSize
+            let sourceURL = self.file
+            let fd = handle.fileDescriptor
+            try await uploadPartsConcurrently(remaining, partNumber: { $0 }) { [self] number in
+                let offset = Int64(number - 1) * Int64(partSize)
+                let length = Int64(min(size - Int(offset), partSize))
+                let digest = try self.hashRange(fd: fd, offset: offset, length: length)
+                var request = try signer.request(
+                    method: "PUT",
+                    key: key,
+                    query: ["partNumber": String(number), "uploadId": id],
+                    body: nil,
+                    headers: ["content-type": "application/octet-stream"],
+                    contentSHA256: digest
+                )
+                request.setValue(String(length), forHTTPHeaderField: "Content-Length")
+                let (_, response) = try await self.sendStreamed(request) {
+                    try? ShareFileSliceStream(url: sourceURL, offset: offset, length: length)
+                }
+                return try self.extractETag(response, number: number)
+            }
         }
 
         var xml = "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"

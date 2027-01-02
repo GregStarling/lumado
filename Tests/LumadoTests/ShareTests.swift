@@ -287,7 +287,8 @@ final class ShareTests: XCTestCase {
       let queue = try ShareQueue(directory: root)
       try queue.stage(job, source: file)
       let transfer = ShareTransfer(
-        job: job, file: queue.file(job), credentials: credentials, configuration: config
+        job: job, file: queue.file(job), credentials: credentials, configuration: config,
+        maxPartConcurrency: 1
       ) {
         try queue.save($0)
       }

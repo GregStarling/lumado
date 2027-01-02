@@ -27,8 +27,7 @@ struct QuickCapture: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dragOver = false
   private var matchingCaptures: [Capture] {
-    // Keep the common unfiltered path a constant-time array copy.
-    query.isEmpty ? studio.items : studio.items.filter { $0.matches(query) }
+    studio.matching(query)
   }
   private var recording: Bool { recorder.phase == .recording || recorder.phase == .paused }
   private var captureHint: String {
@@ -248,11 +247,7 @@ struct QuickCapture: View {
       }
     }
     .onDrop(of: [.fileURL], isTargeted: $dragOver) { providers in
-      for provider in providers {
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-          if let url, url.isFileURL { DispatchQueue.main.async { studio.ingest(url) } }
-        }
-      }
+      studio.ingest(providers: providers)
       return true
     }
   }
@@ -333,7 +328,7 @@ private struct RecentRow: View {
       } label: {
         HStack(spacing: 10) {
           Group {
-            if item.image, let thumb = NSImage(contentsOf: studio.library.thumb(item)) {
+            if item.image, let thumb = studio.library.thumbnailImage(for: item) {
               Image(nsImage: thumb).resizable().scaledToFill()
             } else {
               Image(
@@ -360,7 +355,7 @@ private struct RecentRow: View {
           studio.dragProvider(for: item)
         } preview: {
           Group {
-            if item.image, let thumb = NSImage(contentsOf: studio.library.thumb(item)) {
+            if item.image, let thumb = studio.library.thumbnailImage(for: item) {
               Image(nsImage: thumb).resizable().scaledToFit()
                 .frame(maxWidth: 160, maxHeight: 110)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -383,7 +378,7 @@ private struct RecentRow: View {
           Button("Save as…") { perform(.save(item)) }
           Button("Share…") { perform(.share(item)) }
           if item.region != nil { Button("Recapture region") { perform(.recapture(item)) } }
-          if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
+          if studio.hasRecognizedText(for: item) { Button("Copy recognized text") { studio.copyRecognizedText(for: item) } }
           Divider()
           Button("Delete this version…", role: .destructive) { perform(.delete(item)) }
         } label: {
@@ -404,7 +399,7 @@ private struct RecentRow: View {
         Button("Save as…") { perform(.save(item)) }
         Button("Share…") { perform(.share(item)) }
         if item.region != nil { Button("Recapture region") { perform(.recapture(item)) } }
-        if !item.text.isEmpty { Button("Copy recognized text") { studio.copyString(item.text) } }
+        if studio.hasRecognizedText(for: item) { Button("Copy recognized text") { studio.copyRecognizedText(for: item) } }
         Divider()
         Button("Delete this version…", role: .destructive) { perform(.delete(item)) }
       }

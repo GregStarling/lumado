@@ -217,7 +217,7 @@ struct ShareList: View {
         } else {
           Text(job.settings.destination == .s3 ? job.settings.bucket : job.settings.server)
             .foregroundStyle(Color.secondaryInk).lineLimit(1)
-          if controller.activeID == job.id {
+          if controller.isActive(job.id) {
             HStack {
               ProgressView().controlSize(.small)
               Text(
@@ -251,7 +251,7 @@ struct ShareList: View {
         )
         .accessibilityLabel("Forget link")
       } else {
-        if controller.activeID != job.id && controller.canRun(job) {
+        if !controller.isActive(job.id) && controller.canRun(job) {
           Button("Retry") { controller.retry(job) }.buttonStyle(.link).foregroundStyle(Color.actionBlue)
         }
         Button("Cancel", role: .destructive) { controller.cancel(job) }

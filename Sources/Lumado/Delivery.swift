@@ -60,6 +60,19 @@ struct SharedPNG: Transferable {
   }
 }
 
+private final class DeliveryPNGCache: @unchecked Sendable {
+  private let lock = NSLock()
+  private var data: Data?
+
+  func get() -> Data? {
+    lock.withLock { data }
+  }
+
+  func set(_ value: Data) {
+    lock.withLock { data = value }
+  }
+}
+
 struct Delivery: Identifiable {
   let id = UUID()
   let item: Capture
@@ -77,12 +90,52 @@ struct Delivery: Identifiable {
   let earlier: Capture?
   let image: CGImage?
   let file: URL?
+  let uneditedPNGURL: URL?
+  private let pngCache = DeliveryPNGCache()
   var name: String { earlier == nil ? "Lumado-v\(item.version)" : "Before-and-After" }
   var label: String { image == nil ? "file" : "image" }
-  func copy(to board: NSPasteboard) throws {
+
+  func pngData() throws -> Data {
+    if let cached = pngCache.get() { return cached }
+    if earlier == nil, let uneditedPNGURL, PNGFileFastPath.isValidPNGFile(at: uneditedPNGURL),
+      let data = try? Data(contentsOf: uneditedPNGURL, options: .mappedIfSafe)
+    {
+      pngCache.set(data)
+      return data
+    }
+    guard let image else { throw Problem("Reopen the capture and try again.") }
+    let encoded = try Raster.encode(image)
+    pngCache.set(encoded)
+    return encoded
+  }
+
+  /// Prepare `SharedPNG` off `@MainActor`, reusing unedited PNG bytes or caching the
+  /// encoded output so subsequent Copy / Save / Create Link clicks skip re-encoding.
+  func prepareSharedPNG() async throws -> SharedPNG {
+    if let cached = pngCache.get() { return SharedPNG(data: cached) }
+    let fastURL = earlier == nil ? uneditedPNGURL : nil
+    let renderedImage = image
+    let cache = pngCache
+    let data = try await Task.detached(priority: .userInitiated) { () throws -> Data in
+      try Task.checkCancellation()
+      if let fastURL, PNGFileFastPath.isValidPNGFile(at: fastURL),
+        let mapped = try? Data(contentsOf: fastURL, options: .mappedIfSafe)
+      {
+        cache.set(mapped)
+        return mapped
+      }
+      guard let renderedImage else { throw Problem("Reopen the capture and try again.") }
+      let encoded = try autoreleasepool { try Raster.encode(renderedImage) }
+      cache.set(encoded)
+      return encoded
+    }.value
+    return SharedPNG(data: data)
+  }
+
+  func copy(to board: NSPasteboard, cachedPNG: Data? = nil) throws {
     let success: Bool
-    if let image {
-      let bytes = try Raster.encode(image)
+    if image != nil {
+      let bytes = try cachedPNG ?? pngData()
       board.clearContents()
       success = board.setData(bytes, forType: .png)
     } else if let file, FileManager.default.isReadableFile(atPath: file.path) {
@@ -93,40 +146,53 @@ struct Delivery: Identifiable {
     }
     if !success { throw Problem("Couldn’t copy the \(label).") }
   }
-  func save() throws {
+
+  func write(to url: URL, cachedPNG: Data? = nil) throws {
+    if earlier == nil, let uneditedPNGURL, PNGFileFastPath.isValidPNGFile(at: uneditedPNGURL) {
+      try PNGFileFastPath.atomicCopy(from: uneditedPNGURL, to: url)
+    } else if image != nil {
+      let bytes = try cachedPNG ?? pngData()
+      try bytes.write(to: url, options: .atomic)
+    } else if let file {
+      try PNGFileFastPath.atomicCopy(from: file, to: url)
+    }
+  }
+
+  func save(cachedPNG: Data? = nil) throws {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = name + "." + item.suffix
     panel.allowedContentTypes = [UTType(filenameExtension: item.suffix) ?? .data]
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    if let image {
-      try Raster.encode(image).write(to: url, options: .atomic)
-    } else if let file {
-      try Data(contentsOf: file, options: .mappedIfSafe).write(to: url, options: .atomic)
-    }
+    try write(to: url, cachedPNG: cachedPNG)
   }
 }
 
 extension Studio {
   func delivery(_ snapshot: Capture, comparing earlier: Capture? = nil) throws -> Delivery {
-    guard let item = items.first(where: { $0.id == snapshot.id }) else {
+    guard let item = ensureHydrated(id: snapshot.id) else {
       throw Problem("This version was deleted.")
     }
     let output: CGImage?
+    let resolvedEarlier: Capture?
     if let earlier {
-      guard let previous = items.first(where: { $0.id == earlier.id }),
+      guard let previous = ensureHydrated(id: earlier.id),
         previous.group == item.group,
         previous.version < item.version, previous.image, item.image,
         let left = try rendered(previous),
         let right = try rendered(item)
       else { throw Problem("Choose two available image versions.") }
+      resolvedEarlier = previous
       output = try Comparison.compose(
         left, right, versions: (previous.version, item.version), stacked: stacked)
     } else {
+      resolvedEarlier = nil
       output = item.image ? try rendered(item) : nil
     }
+    let uneditedPNGURL: URL? =
+      (resolvedEarlier == nil && item.image) ? uneditedOriginalPNGURL(for: item) : nil
     return Delivery(
-      item: item, destination: destination(), earlier: earlier, image: output,
-      file: item.image ? nil : try exported(item))
+      item: item, destination: destination(), earlier: resolvedEarlier, image: output,
+      file: item.image ? nil : try exported(item), uneditedPNGURL: uneditedPNGURL)
   }
   func presentDelivery(_ item: Capture, pair: Bool = false) {
     outgoing = nil
@@ -135,7 +201,7 @@ extension Studio {
       let export = try delivery(item, comparing: pair ? previous : nil)
       if item.id != selected { select(item) }
       if let earlier = export.earlier, scans[earlier.id] == nil, indexingJobs[earlier.id] == nil,
-        let latest = items.first(where: { $0.id == earlier.id })
+        let latest = self.item(id: earlier.id)
       {
         index(latest, nil)
       }
@@ -232,13 +298,13 @@ struct DeliveryView: View {
         }
         Button(export.earlier == nil ? "Copy \(export.label)" : "Copy both", systemImage: "doc.on.doc") {
           do {
-            try export.copy(to: .general)
+            try export.copy(to: .general, cachedPNG: png?.data)
             s.notify("Copied to clipboard")
             s.outgoing = nil
           } catch { issue = error.localizedDescription }
         }
         Button(export.earlier == nil ? "Save file…" : "Save both…", systemImage: "square.and.arrow.down") {
-          do { try export.save() } catch { issue = error.localizedDescription }
+          do { try export.save(cachedPNG: png?.data) } catch { issue = error.localizedDescription }
         }
         Spacer()
         Button(export.destination.destination != .local ? "Create link…" : "Set up links…", systemImage: "link") {
@@ -253,10 +319,14 @@ struct DeliveryView: View {
       Text(export.linkSummary)
         .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
     }.padding(22).frame(width: 620)
-      .task {
-        if let image = export.image {
-          do { png = SharedPNG(data: try Raster.encode(image)) } catch {
-            issue = error.localizedDescription
+      .task(id: export.id) {
+        if export.image != nil {
+          do {
+            let prepared = try await export.prepareSharedPNG()
+            guard !Task.isCancelled else { return }
+            png = prepared
+          } catch {
+            if !Task.isCancelled { issue = error.localizedDescription }
           }
         }
       }
