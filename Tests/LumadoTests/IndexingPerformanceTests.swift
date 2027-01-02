@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SQLite3
 import XCTest
 
@@ -370,5 +371,29 @@ final class IndexingPerformanceTests: XCTestCase {
       XCTAssertNotNil(latest.suggestions)
       XCTAssertTrue(fm.fileExists(atPath: studio.library.thumb(item).path))
     }
+  }
+
+  @MainActor func testOCRCompletionCoalescesItemsUpdateIntoSingleMutation() async throws {
+    let dir = try makeTempDir()
+    let studio = try Studio(at: dir)
+    studio.add(Fixture.card(width: 400, height: 220), title: "Coalesce OCR", showPreview: false)
+    let added = try XCTUnwrap(studio.current)
+    let job = try XCTUnwrap(studio.indexingJobs[added.id])
+
+    var itemMutations = 0
+    let cancellable = studio.$items.dropFirst().sink { _ in
+      itemMutations += 1
+    }
+    defer { cancellable.cancel() }
+
+    await job.value
+
+    XCTAssertEqual(
+      itemMutations, 1,
+      "Completing OCR must emit exactly 1 @Published items mutation instead of 3"
+    )
+    let updated = try XCTUnwrap(studio.items.first { $0.id == added.id })
+    XCTAssertEqual(updated.indexed, true)
+    XCTAssertNotNil(updated.suggestions)
   }
 }

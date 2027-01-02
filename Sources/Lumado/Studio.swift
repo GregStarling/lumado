@@ -406,10 +406,12 @@ private actor TextIndexer {
           self.items[i].art == request.art
         {
           self.scans[request.id] = result.suggestions
-          self.items[i].text = result.text
-          self.items[i].suggestions = result.suggestions
-          self.items[i].indexed = true
-          try? self.library.save(self.items[i])
+          var updated = self.items[i]
+          updated.text = result.text
+          updated.suggestions = result.suggestions
+          updated.indexed = true
+          self.items[i] = updated
+          try? self.library.save(updated)
         }
         self.finishIndexToken(id: request.id, token: request.token)
       }
