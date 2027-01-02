@@ -1,9 +1,9 @@
 export const siteMeta = {
-  version: '1.0.11',
+  version: '1.0.12',
   repo: 'https://github.com/GregStarling/lumado',
   site: 'https://lumado.app',
-  checkedDate: 'December 31, 2026',
-  checkedISO: '2026-12-31',
+  checkedDate: 'January 1, 2027',
+  checkedISO: '2027-01-01',
 }
 
 siteMeta.release = siteMeta.repo + '/releases/tag/v' + siteMeta.version
