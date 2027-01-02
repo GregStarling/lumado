@@ -237,7 +237,7 @@ struct Artwork: Codable, Equatable {
       output = result
     }
     if !ignoringCrop && crop != unitSquare {
-      guard let clipped = output.cropping(to: crop.imagePixels(in: output)) else {
+      guard let clipped = output.croppedDetached(to: crop.imagePixels(in: output)) else {
         throw Problem("Select a larger crop area.")
       }
       output = clipped
@@ -245,6 +245,120 @@ struct Artwork: Codable, Equatable {
     return output
   }
 }
+extension CGImage {
+  /// Crop to `rect` and detach from the parent pixel buffer when the cropped
+  /// region covers less than `detachAreaThreshold` of the source image area
+  /// (or when the source row stride is already bloated from an earlier crop).
+  ///
+  /// CoreGraphics `CGImage.cropping(to:)` retains the entire parent `CGDataProvider`
+  /// backing store, keeping both memory and off-region pixels alive. Materializing
+  /// a tightly-sized buffer releases the parent immediately while preserving exact
+  /// pixel values and color space.
+  func croppedDetached(to rect: CGRect, detachAreaThreshold: Double = 0.75) -> CGImage? {
+    guard let cropped = cropping(to: rect) else { return nil }
+    let w = cropped.width
+    let h = cropped.height
+    guard w > 0, h > 0 else { return cropped }
+
+    let sourceArea = Double(width) * Double(height)
+    let croppedArea = Double(w) * Double(h)
+    let areaSmall = sourceArea > 0 && croppedArea < sourceArea * detachAreaThreshold
+    let strideBloated =
+      cropped.bytesPerRow >= 1024 && cropped.bitsPerPixel > 0
+      && Double(w * cropped.bitsPerPixel) < Double(cropped.bytesPerRow * 8) * detachAreaThreshold
+    guard areaSmall || strideBloated else { return cropped }
+
+    // Fast path: copy only the cropped rows into an owned tightly-packed buffer,
+    // preserving exact pixels, colorSpace, bitmapInfo, bitsPerComponent, and bitsPerPixel.
+    if !cropped.isMask,
+      cropped.decode == nil,
+      let colorSpace = cropped.colorSpace,
+      cropped.bitsPerPixel > 0,
+      cropped.bitsPerPixel % 8 == 0
+    {
+      let bytesPerPixel = cropped.bitsPerPixel / 8
+      let (dstBytesPerRow, rowOverflow) = w.multipliedReportingOverflow(by: bytesPerPixel)
+      let srcBytesPerRow = cropped.bytesPerRow
+      if !rowOverflow, dstBytesPerRow > 0, srcBytesPerRow >= dstBytesPerRow {
+        let (totalBytes, totalOverflow) = dstBytesPerRow.multipliedReportingOverflow(by: h)
+        let (srcPrefix, mulOverflow) = srcBytesPerRow.multipliedReportingOverflow(by: h - 1)
+        let (requiredSrcBytes, addOverflow) = srcPrefix.addingReportingOverflow(dstBytesPerRow)
+        if !totalOverflow, !mulOverflow, !addOverflow, totalBytes > 0,
+          let cfData = cropped.dataProvider?.data,
+          CFDataGetLength(cfData) >= requiredSrcBytes,
+          let srcBase = CFDataGetBytePtr(cfData),
+          let dst = malloc(totalBytes)
+        {
+          if dstBytesPerRow == srcBytesPerRow {
+            memcpy(dst, srcBase, totalBytes)
+          } else {
+            for row in 0..<h {
+              memcpy(
+                dst.advanced(by: row * dstBytesPerRow),
+                srcBase.advanced(by: row * srcBytesPerRow),
+                dstBytesPerRow)
+            }
+          }
+          if let provider = CGDataProvider(
+            dataInfo: nil,
+            data: dst,
+            size: totalBytes,
+            releaseData: { _, ptr, _ in free(UnsafeMutableRawPointer(mutating: ptr)) }
+          ) {
+            if let detached = CGImage(
+              width: w,
+              height: h,
+              bitsPerComponent: cropped.bitsPerComponent,
+              bitsPerPixel: cropped.bitsPerPixel,
+              bytesPerRow: dstBytesPerRow,
+              space: colorSpace,
+              bitmapInfo: cropped.bitmapInfo,
+              provider: provider,
+              decode: nil,
+              shouldInterpolate: cropped.shouldInterpolate,
+              intent: cropped.renderingIntent
+            ) {
+              return detached
+            }
+            // `provider` owns `dst` and invokes `releaseData` when released at scope exit.
+          } else {
+            free(dst)
+          }
+        }
+      }
+    }
+
+    return cropped.materializeDetachedViaContext() ?? cropped
+  }
+
+  private func materializeDetachedViaContext() -> CGImage? {
+    let rawSpace = colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    let targetSpace = rawSpace.supportsOutput ? rawSpace : CGColorSpace(name: CGColorSpace.sRGB)!
+    let bitmapInfo: UInt32
+    if targetSpace.model == .monochrome {
+      bitmapInfo = CGImageAlphaInfo.none.rawValue
+    } else if alphaInfo == .none || alphaInfo == .noneSkipFirst || alphaInfo == .noneSkipLast {
+      bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue
+    } else {
+      bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+    }
+    guard
+      let ctx = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: targetSpace,
+        bitmapInfo: bitmapInfo
+      )
+    else { return nil }
+    ctx.interpolationQuality = .none
+    ctx.draw(self, in: CGRect(x: 0, y: 0, width: width, height: height))
+    return ctx.makeImage()
+  }
+}
+
 enum Raster {
   static func load(_ url: URL, maxDimension: Int? = nil) throws -> CGImage {
     guard let file = CGImageSourceCreateWithURL(url as CFURL, nil),

@@ -178,31 +178,114 @@ final class RecordEncoder: @unchecked Sendable {
         var channels: UInt32?
     }
 
-    private func validateParts(_ parts: [URL], options: RecordOptions) async throws -> Int {
+    struct PartValidation: Equatable {
+        let audioCount: Int
+        let canCopyAudio: Bool
+    }
+
+    /// Check whether a single-take 1-audio-track MP4 can safely stream-copy its
+    /// AAC audio track without resampling or re-encoding.
+    private static func isAudioCopySafe(video: AVAssetTrack, audio: AVAssetTrack) async throws -> Bool {
+        let (audioFormats, audioRange, audioSegments) = try await audio.load(
+            .formatDescriptions, .timeRange, .segments)
+        let (videoRange, videoSegments) = try await video.load(.timeRange, .segments)
+
+        guard let audioFormat = audioFormats.first,
+              CMFormatDescriptionGetMediaSubType(audioFormat) == kAudioFormatMPEG4AAC
+        else { return false }
+
+        // Reject empty edit segments (e.g. late-start microphone gap) or multi-segment edits.
+        guard audioSegments.count == 1, videoSegments.count == 1,
+              let audioSeg = audioSegments.first, !audioSeg.isEmpty,
+              let videoSeg = videoSegments.first, !videoSeg.isEmpty
+        else { return false }
+
+        // Verify 1:1 playback rate (no rate-scaled edit list) and near-zero target start.
+        let audioSrcDur = audioSeg.timeMapping.source.duration
+        let audioTgtDur = audioSeg.timeMapping.target.duration
+        let videoSrcDur = videoSeg.timeMapping.source.duration
+        let videoTgtDur = videoSeg.timeMapping.target.duration
+        let audioTgtStart = audioSeg.timeMapping.target.start
+        let videoTgtStart = videoSeg.timeMapping.target.start
+        let audioSrcStart = audioSeg.timeMapping.source.start
+        let videoSrcStart = videoSeg.timeMapping.source.start
+        guard audioSrcDur.isNumeric, audioTgtDur.isNumeric,
+              videoSrcDur.isNumeric, videoTgtDur.isNumeric,
+              audioTgtStart.isNumeric, videoTgtStart.isNumeric,
+              audioSrcStart.isNumeric, videoSrcStart.isNumeric,
+              abs(audioSrcDur.seconds - audioTgtDur.seconds) <= 0.005,
+              abs(videoSrcDur.seconds - videoTgtDur.seconds) <= 0.005,
+              abs(audioTgtStart.seconds) <= 0.025,
+              abs(videoTgtStart.seconds) <= 0.025,
+              abs(audioTgtStart.seconds - videoTgtStart.seconds) <= 0.025
+        else { return false }
+
+        // Verify aligned track start and matching duration.
+        guard videoRange.start.isNumeric, videoRange.duration.isNumeric,
+              audioRange.start.isNumeric, audioRange.duration.isNumeric
+        else { return false }
+        let videoStart = videoRange.start.seconds
+        let audioStart = audioRange.start.seconds
+        let videoDur = videoRange.duration.seconds
+        let audioDur = audioRange.duration.seconds
+        guard videoDur > 0, audioDur > 0,
+              abs(audioStart - videoStart) <= 0.025,
+              abs(audioStart) <= 0.025,
+              abs(videoStart) <= 0.025,
+              abs(audioDur - videoDur) <= 0.05
+        else { return false }
+
+        // Verify first-sample PTS alignment via sample cursors. Allow standard AAC
+        // encoder priming (1024 FFmpeg / 2112 CoreAudio samples <= 60 ms) in audio
+        // source edit start, and B-frame reorder offset matched by video source edit start.
+        guard let videoFirst = video.makeSampleCursorAtFirstSampleInDecodeOrder()?.presentationTimeStamp,
+              let audioFirst = audio.makeSampleCursorAtFirstSampleInDecodeOrder()?.presentationTimeStamp,
+              videoFirst.isNumeric, audioFirst.isNumeric
+        else { return false }
+        let videoFirstSec = videoFirst.seconds
+        let audioFirstSec = audioFirst.seconds
+        guard abs(audioFirstSec) <= 0.025,
+              audioSrcStart.seconds >= audioFirstSec - 0.005,
+              audioSrcStart.seconds - audioFirstSec <= 0.06,
+              abs(videoFirstSec - videoSrcStart.seconds) <= 0.025
+        else { return false }
+
+        return true
+    }
+
+    func validateParts(_ parts: [URL], options: RecordOptions) async throws -> PartValidation {
         let incompatible = RecordProblem("Recording parts have different audio or video formats. " +
             "Your originals are safe. Choose Open folder to recover them separately.")
         var expected: [TrackLayout]?
+        var singleTakeTracks: (video: AVAssetTrack, audio: AVAssetTrack)?
         for file in parts {
             try Task.checkCancellation()
             let tracks = try await AVURLAsset(url: file).load(.tracks)
             var layout = [TrackLayout]()
+            var firstVideo: AVAssetTrack?
+            var firstAudio: AVAssetTrack?
             for track in tracks {
                 let (formats, scale) = try await track.load(.formatDescriptions, .naturalTimeScale)
                 guard let format = formats.first else { throw incompatible }
                 var item = TrackLayout(type: track.mediaType, codec: format.mediaSubType.rawValue, timeScale: scale)
                 if track.mediaType == .video {
                     item.dimensions = try await track.load(.naturalSize)
+                    if firstVideo == nil { firstVideo = track }
                 } else if track.mediaType == .audio {
                     guard let audio = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee else {
                         throw incompatible
                     }
                     item.rate = audio.mSampleRate
                     item.channels = audio.mChannelsPerFrame
+                    if firstAudio == nil { firstAudio = track }
                 }
                 layout.append(item)
             }
             if let expected, expected != layout { throw incompatible }
             expected = layout
+            if parts.count == 1, let firstVideo, let firstAudio {
+                singleTakeTracks = (firstVideo, firstAudio)
+            }
         }
         guard let expected, expected.filter({ $0.type == .video }).count == 1 else { throw incompatible }
         let count = expected.filter { $0.type == .audio }.count
@@ -212,27 +295,52 @@ final class RecordEncoder: @unchecked Sendable {
             throw RecordProblem("The saved audio tracks don’t match your recording settings. " +
                 "Your originals are safe. Choose Open folder to inspect them.")
         }
-        return count
+        let canCopyAudio: Bool
+        if !options.gif, parts.count == 1, count == 1, let tracks = singleTakeTracks {
+            canCopyAudio = (try? await Self.isAudioCopySafe(video: tracks.video, audio: tracks.audio)) ?? false
+        } else {
+            canCopyAudio = false
+        }
+        return PartValidation(audioCount: count, canCopyAudio: canCopyAudio)
     }
 
     func finish(_ session: RecordSession, parts: [URL]) async throws -> URL {
         guard !parts.isEmpty, parts.allSatisfy(session.parts.contains) else {
             throw RecordProblem("No finished video segments were found. Keep the recording folder for manual recovery.")
         }
-        let audioCount = try await validateParts(parts, options: session.options)
+        let validation = try await validateParts(parts, options: session.options)
+        let audioCount = validation.audioCount
+        let canCopyAudio = validation.canCopyAudio
         let directory = session.directory
         let options = session.options
         return try await Task.detached(priority: .userInitiated) { [self] in
             let id = UUID().uuidString
-            let paths = parts.map { "file '\($0.lastPathComponent)'\n" }.joined()
-            let list = directory.appendingPathComponent(id + ".txt")
-            try paths.write(to: list, atomically: true, encoding: .utf8)
-            defer { try? FileManager.default.removeItem(at: list) }
-            // All parts of a take share codec parameters. Keep native MP4 H.264
-            // packets instead of needlessly round-tripping through Annex B.
-            let source = ["-f", "concat", "-safe", "1", "-auto_convert", "0", "-i", list.path]
             let output = directory.appendingPathComponent(id + (options.gif ? ".gif" : ".mp4"))
             do {
+                // Fast-path: lossless AAC stream-copy for single-take 1-audio-track MP4s
+                // whose tracks are aligned and already AAC. Falls back cleanly on any error.
+                if !options.gif && canCopyAudio {
+                    do {
+                        try run(["-i", parts[0].path, "-xerror", "-abort_on", "empty_output_stream",
+                                 "-map", "0:v:0", "-map", "0:a:0",
+                                 "-c:v", "copy", "-c:a", "copy",
+                                 "-map_metadata", "-1", "-movflags", "+faststart", output.path],
+                                in: directory)
+                        return output
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // Clear any partial output before fallback because run() passes -n.
+                        try? FileManager.default.removeItem(at: output)
+                    }
+                }
+                let paths = parts.map { "file '\($0.lastPathComponent)'\n" }.joined()
+                let list = directory.appendingPathComponent(id + ".txt")
+                try paths.write(to: list, atomically: true, encoding: .utf8)
+                defer { try? FileManager.default.removeItem(at: list) }
+                // All parts of a take share codec parameters. Keep native MP4 H.264
+                // packets instead of needlessly round-tripping through Annex B.
+                let source = ["-f", "concat", "-safe", "1", "-auto_convert", "0", "-i", list.path]
                 if options.gif {
                     let palette = directory.appendingPathComponent(id + ".png")
                     defer { try? FileManager.default.removeItem(at: palette) }

@@ -8,7 +8,7 @@ extension NSScreen {
 }
 extension Region {
   func crop(_ image: CGImage) throws -> CGImage {
-    guard let output = image.cropping(to: rect.imagePixels(in: image)) else {
+    guard let output = image.croppedDetached(to: rect.imagePixels(in: image)) else {
       throw Problem("Select a larger area on one display.")
     }
     return output

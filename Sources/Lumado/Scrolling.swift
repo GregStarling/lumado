@@ -462,7 +462,7 @@ struct ScrollJoin {
     guard image.height > targetHeight else { return image }
     let crop = CGRect(
       x: 0, y: image.height - targetHeight, width: image.width, height: targetHeight)
-    return image.cropping(to: crop) ?? image
+    return image.croppedDetached(to: crop) ?? image
   }
 
   static func overlayFrame(selection: CGRect, screen: CGRect, outset: CGFloat = 6) -> CGRect {
