@@ -201,14 +201,10 @@ extension ScrollTests {
     XCTAssertTrue(session.accept(frame(source, 320)))
     XCTAssertEqual(session.sectionCount, 3)
     XCTAssertGreaterThan(session.scrollPulse, beforePulse)
-    // Live strip crops the bottom window rather than scaling the entire tall height.
-    XCTAssertEqual(session.liveStrip.width, source.width)
+    // Live strip renders a compact copied thumbnail of the bottom window rather than pinning the full image.
+    XCTAssertLessThanOrEqual(session.liveStrip.width, 240)
     XCTAssertLessThan(session.liveStrip.height, session.preview.height)
-    let expectedBottom = try XCTUnwrap(
-      session.preview.cropping(
-        to: CGRect(
-          x: 0, y: session.preview.height - session.liveStrip.height,
-          width: session.liveStrip.width, height: session.liveStrip.height)))
+    let expectedBottom = ScrollSession.previewStrip(from: session.preview)
     XCTAssertEqual(try Raster.encode(session.liveStrip), try Raster.encode(expectedBottom))
 
     session.toggleAutomatic()

@@ -87,10 +87,165 @@ enum LocalCaptions {
   }
 }
 
+enum CaptionExporter {
+  enum Mode: Equatable, Sendable {
+    case softSubtitles
+    case burnIn
+  }
+
+  enum Outcome: Equatable, Sendable {
+    case softSubtitles
+    case burnedIn
+  }
+
+  private final class ProcessGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+
+    func start(_ process: Process) throws {
+      try lock.withLock {
+        if cancelled { throw CancellationError() }
+        try process.run()
+        self.process = process
+      }
+    }
+
+    func finish() throws {
+      try lock.withLock {
+        self.process = nil
+        if cancelled { throw CancellationError() }
+      }
+    }
+
+    func cancel() {
+      lock.withLock {
+        cancelled = true
+        if let process, process.isRunning { process.terminate() }
+      }
+    }
+  }
+
+  /// Muxes timed SRT captions as a native MP4 `tx3g` (`mov_text`) subtitle track
+  /// with lossless `-c:v copy -c:a copy`, avoiding full video decode + H.264 re-encode.
+  /// Transparently falls back to `MovieRenderer.export` burn-in if FFmpeg is missing
+  /// or if stream-copy muxing is unsupported for the source container/codec.
+  @discardableResult
+  static func export(
+    _ file: URL,
+    cues: [Caption],
+    to output: URL,
+    mode: Mode = .softSubtitles,
+    ffmpeg: URL? = RecordEncoder.availableHelper
+  ) async throws -> Outcome {
+    guard !cues.isEmpty else { throw Problem("Add a caption first.") }
+    guard !FileManager.default.fileExists(atPath: output.path) else {
+      throw Problem("Destination file already exists.")
+    }
+
+    if mode == .softSubtitles, let helper = ffmpeg {
+      do {
+        if try await muxSoftSubtitles(file, cues: cues, to: output, ffmpeg: helper) {
+          return .softSubtitles
+        }
+      } catch is CancellationError {
+        try? FileManager.default.removeItem(at: output)
+        throw CancellationError()
+      } catch {
+        // Any muxing error cleans up partial output and falls back cleanly to burn-in.
+        try? FileManager.default.removeItem(at: output)
+      }
+    }
+
+    try Task.checkCancellation()
+    try await MovieRenderer(track: PointerTrack(), style: MovieStyle(), cues: cues).export(
+      file, to: output)
+    return .burnedIn
+  }
+
+  private static func muxSoftSubtitles(
+    _ file: URL,
+    cues: [Caption],
+    to output: URL,
+    ffmpeg: URL
+  ) async throws -> Bool {
+    try Task.checkCancellation()
+    let workDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("lumado-sub-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: workDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    defer { try? FileManager.default.removeItem(at: workDir) }
+
+    let srtURL = workDir.appendingPathComponent("captions.srt")
+    try Caption.subtitles(cues).write(to: srtURL, atomically: true, encoding: .utf8)
+
+    let gate = ProcessGate()
+    let exitCode: Int32 = try await withTaskCancellationHandler {
+      try await Task.detached(priority: .userInitiated) {
+        let task = Process()
+        task.executableURL = ffmpeg
+        task.currentDirectoryURL = workDir
+        task.arguments = [
+          "-nostdin", "-hide_banner", "-loglevel", "error", "-n",
+          "-i", file.path,
+          "-sub_charenc", "UTF-8", "-i", srtURL.path,
+          "-map", "0:v:0", "-map", "0:a?", "-map", "1:0",
+          "-c:v", "copy", "-c:a", "copy", "-c:s", "mov_text",
+          "-metadata:s:s:0", "language=eng",
+          "-disposition:s:0", "default",
+          "-movflags", "+faststart",
+          output.path,
+        ]
+        task.standardOutput = FileHandle.nullDevice
+        let stderrPipe = Pipe()
+        task.standardError = stderrPipe
+        try gate.start(task)
+        _ = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        try gate.finish()
+        return task.terminationStatus
+      }.value
+    } onCancel: {
+      gate.cancel()
+    }
+
+    try Task.checkCancellation()
+    guard exitCode == 0 else {
+      try? FileManager.default.removeItem(at: output)
+      return false
+    }
+
+    guard await verifyMuxedOutput(at: output) else {
+      try? FileManager.default.removeItem(at: output)
+      return false
+    }
+    return true
+  }
+
+  private static func verifyMuxedOutput(at url: URL) async -> Bool {
+    guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int),
+      size > 0
+    else { return false }
+    let asset = AVURLAsset(url: url)
+    do {
+      guard try await asset.load(.isPlayable) else { return false }
+      let tracks = try await asset.load(.tracks)
+      let hasVideo = tracks.contains { $0.mediaType == .video }
+      let hasSubtitle = tracks.contains {
+        $0.mediaType == .text || $0.mediaType == .subtitle || $0.mediaType == .closedCaption
+      }
+      return hasVideo && hasSubtitle
+    } catch {
+      return false
+    }
+  }
+}
+
 struct CaptionEditor: View {
   @ObservedObject var s: Studio
   let item: Capture
   @State private var text = ""
+  @State private var burnIn = false
   @State private var errorText: String?
   @State private var task: Task<Void, Never>?
   @State private var status = ""
@@ -129,6 +284,9 @@ struct CaptionEditor: View {
       if let errorText {
         Text(errorText).foregroundStyle(Color.reviewInk).fixedSize(horizontal: false, vertical: true)
       }
+      Toggle("Burn captions into video", isOn: $burnIn)
+        .font(.callout)
+        .disabled(task != nil)
       HStack {
         Button(task == nil ? "Close" : "Cancel") {
           if let task { task.cancel() } else { s.captioning = nil }
@@ -215,8 +373,9 @@ struct CaptionEditor: View {
           at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: temp) }
         let output = temp.appendingPathComponent("Captioned recording.mp4")
-        try await MovieRenderer(track: PointerTrack(), style: MovieStyle(), cues: cues).export(
-          file, to: output)
+        try await CaptionExporter.export(
+          file, cues: cues, to: output,
+          mode: burnIn ? .burnIn : .softSubtitles)
         try Task.checkCancellation()
         let old = s.selected
         s.ingest(output)
