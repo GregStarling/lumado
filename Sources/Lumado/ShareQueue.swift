@@ -169,6 +169,7 @@ struct ShareJob: Codable, Identifiable {
   var processingVersion: Int?
   var processingURL: URL?
   var uploadID: String?
+  var sha256: String?
   var objectStored = false
   var partSize = 5 * 1024 * 1024
   var etags = [Int: String]()
@@ -178,7 +179,10 @@ struct ShareJob: Codable, Identifiable {
 
   static func fileExtension(_ file: URL) -> String {
     let ext = file.pathExtension.lowercased()
-    return ext.range(of: "^[a-z0-9]{1,12}$", options: .regularExpression) == nil ? "bin" : ext
+    guard (1...12).contains(ext.utf8.count),
+      ext.utf8.allSatisfy({ ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) })
+    else { return "bin" }
+    return ext
   }
 
   init(
@@ -251,6 +255,7 @@ final class ShareQueue {
       throw ShareProblem("Cannot open the upload list.")
     }
     defer { sqlite3_finalize(statement) }
+    let decoder = JSONDecoder()
     var jobs = [ShareJob]()
     while true {
       let step = sqlite3_step(statement)
@@ -259,7 +264,7 @@ final class ShareQueue {
         throw ShareProblem("Cannot read the upload list.")
       }
       let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
-      let job = try JSONDecoder().decode(ShareJob.self, from: data)
+      let job = try decoder.decode(ShareJob.self, from: data)
       guard
         job.stagedName == job.id.uuidString + "."
           + ShareJob.fileExtension(URL(fileURLWithPath: job.stagedName))

@@ -117,11 +117,7 @@ struct Workspace: View {
     }
     .onDrop(of: [.fileURL], isTargeted: $hovered) { providers in
       guard inspection == nil else { return false }
-      for p in providers {
-        _ = p.loadObject(ofClass: URL.self) { url, _ in
-          if let url { DispatchQueue.main.async { s.ingest(url) } }
-        }
-      }
+      s.ingest(providers: providers)
       return true
     }
     .onChange(of: s.failure, initial: true) { _, message in
@@ -228,8 +224,8 @@ struct Workspace: View {
         }.padding(.horizontal, 6).padding(.top, 4)
         ScrollView {
           LazyVStack(spacing: tightRows ? 2 : 4) {
-            ForEach(s.items.filter { $0.matches(s.query) }) { item in row(item, compact: tightRows) }
-            if !s.query.isEmpty && !s.items.contains(where: { $0.matches(s.query) }) {
+            ForEach(s.filteredItems) { item in row(item, compact: tightRows) }
+            if !s.query.isEmpty && s.filteredItems.isEmpty {
               Text("No captures found").foregroundStyle(Color.secondaryInk).padding()
             }
           }
@@ -256,7 +252,7 @@ struct Workspace: View {
       selected: s.selected == item.id,
       compact: compact,
       onSelect: {
-        s.select(item)
+        s.selectAsync(item)
         search = false
       },
       onDelete: {
@@ -318,8 +314,8 @@ struct Workspace: View {
           .accessibilityLabel(
             s.comparing ? "Edit current version" : "Compare with previous version")
       }
-      if let image = s.preview, !s.comparing {
-        Glyph("pin", "Pin above other windows") { s.onPin(image) }
+      if s.preview != nil, !s.comparing {
+        Glyph("pin", "Pin above other windows") { s.pinCurrent() }
       }
       if s.comparing {
         Button("Save both…") { s.exportPair(item, save: true) }
@@ -351,7 +347,8 @@ struct Workspace: View {
             s.review()
           }
           Button("Export current version as JPEG…") { s.save(item, jpeg: true) }
-          Button("Copy recognized text") { s.copyString(item.text) }.disabled(item.text.isEmpty)
+          Button("Copy recognized text") { s.copyRecognizedText(for: item) }
+            .disabled(!s.hasRecognizedText(for: item))
           Button("Restore uncropped area") {
             var art = item.art
             art.crop = unitSquare
@@ -371,7 +368,7 @@ struct Workspace: View {
   }
   @ViewBuilder func content(_ item: Capture) -> some View {
     if let img = s.preview {
-      if s.comparing, let previous = s.previous, let old = try? s.rendered(previous) {
+      if s.comparing, let previous = s.previous, let old = s.baselineImage(for: previous) {
         VStack {
           HStack {
             Picker("Before", selection: Binding(get: { previous.id }, set: { s.baselineID = $0 })) {
@@ -420,6 +417,10 @@ struct Workspace: View {
           }.frame(height: 58)
         }
       }
+    } else if item.image {
+      ProgressView()
+        .controlSize(.regular)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else if item.movie {
       MoviePlayer(url: s.library.original(item)).id(item.id)
     } else if item.suffix == "gif" {
@@ -564,7 +565,7 @@ private struct LibraryRow: View {
     Button(action: onSelect) {
       HStack(spacing: compact ? 7 : 9) {
         Group {
-          if let thumbnail = NSImage(contentsOf: studio.library.thumb(item)) {
+          if item.image, let thumbnail = studio.library.thumbnailImage(for: item) {
             Image(nsImage: thumbnail).resizable().scaledToFill()
           } else {
             Image(systemName: item.movie ? "film" : item.image ? "photo" : "doc").foregroundStyle(
@@ -599,7 +600,7 @@ private struct LibraryRow: View {
         studio.dragProvider(for: item)
       } preview: {
         Group {
-          if let thumbnail = NSImage(contentsOf: studio.library.thumb(item)) {
+          if item.image, let thumbnail = studio.library.thumbnailImage(for: item) {
             Image(nsImage: thumbnail).resizable().scaledToFit()
               .frame(maxWidth: 160, maxHeight: 110)
               .clipShape(RoundedRectangle(cornerRadius: 8))

@@ -1,11 +1,16 @@
 import SwiftUI
 import Vision
 
-struct Suggestion: Identifiable, Equatable {
-  let id = UUID()
+struct Suggestion: Identifiable, Codable, Equatable {
+  let id: UUID
   let category: String
   // Relative to the visible, already cropped raster, bottom-left.
   let rect: CGRect
+  init(id: UUID = UUID(), category: String, rect: CGRect) {
+    self.id = id
+    self.category = category
+    self.rect = rect
+  }
   func mark(crop: CGRect, base: CGImage) -> Mark {
     let pixels = crop.imagePixels(in: base)
     let viewport = CGRect(
@@ -49,17 +54,19 @@ struct PrivacyScan {
   }
 
   static func read(_ image: CGImage) throws -> PrivacyScan {
-    // Vision downsizes large inputs. Keep scrolling pages legible. Each
-    // core band owns the lines whose centers land inside it. The overlap
-    // gives the recognizer context without indexing boundary text twice.
-    if image.height <= 1500 && image.width <= 2000 {
+    // Vision downsizes wide (>2600 px) or tall (>2300 px) inputs, which can
+    // erode small glyphs like `@` in Retina UI/terminal fonts. Single-pass
+    // up to 2600×2300 (including 1440p), and tile larger Retina/5K/scrolling
+    // images with overlap so each core band owns the lines whose centers land
+    // inside it without indexing boundary text twice.
+    if image.height <= 2300 && image.width <= 2600 {
       return try tile(image, view: unitSquare, core: unitSquare)
     }
     var result = PrivacyScan()
     let h = CGFloat(image.height)
     let w = CGFloat(image.width)
-    let bands = image.height > 1500 ? 1200 : image.height
-    let columns = image.width > 2000 ? 1300 : image.width
+    let bands = image.height > 2300 ? 1500 : image.height
+    let columns = image.width > 2600 ? 2000 : image.width
     for first in stride(from: 0, to: image.height, by: bands) {
       let last = min(first + bands, image.height)
       let top = max(0, first - 140)
@@ -132,12 +139,16 @@ extension Studio {
       : "Review \(findings.count) possible private detail\(findings.count == 1 ? "" : "s")"
   }
   func review() {
-    guard let item = current, item.image, let preview else { return }
+    guard let item = current, item.image else { return }
+    if preview == nil { guard ensureSelectedLoaded() else { return } }
+    guard let preview else { return }
     if scans[item.id] == nil && indexingJobs[item.id] == nil { index(item, preview) }
     reviewing = true
   }
   func accept(_ selectedIDs: Set<UUID>) {
-    guard let item = current, let base else { return }
+    guard let item = current else { return }
+    if base == nil { guard ensureSelectedLoaded() else { return } }
+    guard let base else { return }
     let chosen = findings.filter { selectedIDs.contains($0.id) }
     guard !chosen.isEmpty else { return }
     var art = item.art

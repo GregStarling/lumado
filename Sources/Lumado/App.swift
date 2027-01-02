@@ -30,7 +30,8 @@ import SwiftUI
         try delegate.bootstrap(at: root, isolated: true)
         withExtendedLifetime(delegate) {
           if accessibility {
-            let window = delegate.window!
+            delegate.studio.ensureInitialSelection()
+            let window = delegate.ensureLibraryWindow()
             let fixture = NSHostingController(
               rootView: QuickCapture(
                 studio: delegate.studio, recorder: delegate.recorder, access: delegate.access
@@ -97,7 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   var sharing: SharingController!
   var shortcuts: Shortcuts!
   var status: NSStatusItem!
-  var window: NSWindow!
+  private var isIsolated = false
+  private var libraryWindow: NSWindow?
+  var hasLibraryWindow: Bool { libraryWindow != nil }
+  var window: NSWindow! { ensureLibraryWindow() }
   var launcher: NSWindow?
   let quickPopover = NSPopover()
   private var statusMenu: NSMenu?
@@ -145,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
           return
         }
       }
-      try bootstrap(at: root)
+      try bootstrap(at: root, eagerSelect: false)
       let openingFiles = openPendingFiles()
       if !loginLaunch && !openingFiles { showLauncher() }
       recorder.offerRecovery()
@@ -156,11 +160,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   // The idle benchmark starts the same local controllers and empty library
   // in a fresh directory without touching global shortcuts, login or the menu bar.
-  func bootstrap(at root: URL, isolated: Bool = false) throws {
+  func bootstrap(at root: URL, isolated: Bool = false, eagerSelect: Bool = false) throws {
+    isIsolated = isolated
     access =
       isolated
       ? MacAccess(read: { AccessState() }, request: { _ in }, open: { _ in false }) : MacAccess()
-    studio = try Studio(at: root)
+    studio = try Studio(at: root, eagerSelect: eagerSelect)
     let s = studio!
     recorder = RecordingController(directory: root.appendingPathComponent("recordings")) { url in
       let old = s.selected
@@ -174,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     sharing = SharingController(directory: root) { id, url in s.shared(id, url: url) }
     capturer = Screenshot(s)
+    quickPopover.appearance = NSAppearance(named: .aqua)
     if !isolated {
       recorder.onShowSetup = { [weak self] in
         guard let self, !quickPopover.isShown else { return }
@@ -181,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       }
       recorder.onLeaveSetup = { [weak self] in self?.hideLauncher() }
       capturer.onCancelTimer = { [weak self] in self?.showLauncher() }
-      capturer.onScrollStart = { [weak self] in self?.window.orderOut(nil) }
+      capturer.onScrollStart = { [weak self] in self?.libraryWindow?.orderOut(nil) }
       capturer.onSettings = { [weak self] in self?.showAccessGuide() }
       recorder.onScreenSetup = { [weak self] in self?.showAccessGuide() }
       s.onCapture = { [weak self] region, prior in self?.shoot(.area(region, prior)) }
@@ -198,8 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       }
       s.onQueue = { [weak self] in self?.sharing.showQueue() }
       s.dismissPreview = { [weak self] in
-        self?.flyout?.orderOut(nil)
-        self?.flyout = nil
+        self?.dismissFlyout()
       }
       s.onPreview = { [weak self] item in self?.preview(item) }
       s.onImport = { [weak self] in self?.choose() }
@@ -207,26 +212,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       s.onSettings = { [weak self] in self?.openSettings(returningTo: .library) }
       s.onOpen = { [weak self] in self?.open() }
     }
-    window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1120, height: 700),
-      styleMask: [.titled, .resizable, .closable, .miniaturizable], backing: .buffered,
-      defer: false)
-    window.title = "Lumado"
-    window.appearance = NSAppearance(named: .aqua)
-    quickPopover.appearance = window.appearance
-    window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(
-      rootView: Workspace(s: s, window: window).frame(minWidth: 820, minHeight: 520))
-    window.contentMinSize = NSSize(width: 820, height: 520)
-    window.setContentSize(NSSize(width: 1120, height: 700))
-    window.center()
-    if isolated {
-      window.contentView?.layoutSubtreeIfNeeded()
-      return
-    }
+    if isolated { return }
     shortcuts = Shortcuts()
     shortcuts.trigger = { [weak self] index in self?.performCommand(index) }
-    window.setFrameAutosaveName("Lumado Library")
     menus()
     _ = runRetentionCleanup()
     retentionTimer?.invalidate()
@@ -235,6 +223,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         _ = self?.runRetentionCleanup()
       }
     }
+  }
+  @discardableResult
+  func ensureLibraryWindow() -> NSWindow {
+    if let existing = libraryWindow { return existing }
+    let s = studio!
+    s.ensureInitialSelection()
+    let created = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1120, height: 700),
+      styleMask: [.titled, .resizable, .closable, .miniaturizable], backing: .buffered,
+      defer: false)
+    created.title = "Lumado"
+    created.appearance = NSAppearance(named: .aqua)
+    created.isReleasedWhenClosed = false
+    created.contentView = NSHostingView(
+      rootView: Workspace(s: s, window: created).frame(minWidth: 820, minHeight: 520))
+    created.contentMinSize = NSSize(width: 820, height: 520)
+    created.setContentSize(NSSize(width: 1120, height: 700))
+    created.center()
+    if isIsolated {
+      created.contentView?.layoutSubtreeIfNeeded()
+    } else {
+      created.setFrameAutosaveName("Lumado Library")
+    }
+    libraryWindow = created
+    return created
+  }
+  func applicationWillTerminate(_ notification: Notification) {
+    studio?.flushPendingWritesSync()
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if recorder?.deferQuit() == true { return .terminateLater }
@@ -392,7 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     case .importFile: choose()
     case .quit: NSApp.terminate(nil)
     case .open(let item):
-      if item.id != studio.selected { studio.select(item) }
+      if item.id != studio.selected { studio.selectAsync(item) }
       studio.comparing = false
       open()
     case .save(let item):
@@ -414,19 +430,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   func open() {
     capturer.countdown.cancel()
     hideLauncher()
-    flyout?.orderOut(nil)
+    dismissFlyout()
     NSApp.activate(ignoringOtherApps: true)
-    if window.isMiniaturized { window.deminiaturize(nil) }
-    window.makeKeyAndOrderFront(nil)
+    let w = ensureLibraryWindow()
+    if w.isMiniaturized { w.deminiaturize(nil) }
+    w.makeKeyAndOrderFront(nil)
   }
   func shoot(_ target: Screenshot.Target) {
     hideLauncher()
-    flyout?.orderOut(nil)
+    dismissFlyout()
     capturer.take(target)
   }
   @objc func record() {
     capturer.countdown.cancel()
-    flyout?.orderOut(nil)
+    dismissFlyout()
     if recorder.phase != .setup { hideLauncher() }
     recorder.show()
   }
@@ -476,20 +493,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     if !access.state.screen { access.openPane() }
   }
   func windowWillClose(_ notification: Notification) {
-    if let closed = notification.object as? NSWindow, let prefs, closed === prefs {
-      if settingsReturnTarget == .library, window?.isVisible == true {
-        window.makeKeyAndOrderFront(nil)
+    guard let closed = notification.object as? NSWindow else { return }
+    if let prefs, closed === prefs {
+      self.prefs = nil
+      closed.delegate = nil
+      closed.contentViewController = nil
+      if settingsReturnTarget == .library, libraryWindow?.isVisible == true {
+        libraryWindow?.makeKeyAndOrderFront(nil)
       } else if launcher?.isVisible == true {
         launcher?.makeKeyAndOrderFront(nil)
       }
     }
-    if let updateWindow, (notification.object as? NSWindow) === updateWindow {
+    if let updateWindow, closed === updateWindow {
       self.updateWindow = nil
+      closed.delegate = nil
+      closed.contentViewController = nil
     }
-    if let guide, (notification.object as? NSWindow) === guide {
+    if let guide, closed === guide {
       accessTimer?.invalidate()
       accessTimer = nil
       self.guide = nil
+      closed.delegate = nil
+      closed.contentViewController = nil
+    }
+    if let idx = pins.firstIndex(where: { $0 === closed }) {
+      let panel = pins.remove(at: idx)
+      panel.delegate = nil
+      (panel.contentView as? NSImageView)?.image = nil
+      panel.contentView = nil
     }
   }
   // An update download can finish while a capture is still in memory.
@@ -553,7 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     guard let studio else { return 0 }
     return studio.expiredCaptures(
       for: policy, now: now, protectedIDs: pendingShareCaptureIDs(),
-      protectSelected: window?.isVisible == true
+      protectSelected: libraryWindow?.isVisible == true
     ).count
   }
 
@@ -566,20 +597,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   ) -> Int {
     guard let studio else { return 0 }
     let activePolicy = policy ?? MediaRetention.current(defaults: defaults)
-    guard activePolicy != .never else { return 0 }
-    let removed = studio.pruneExpiredCaptures(
+    if activePolicy == .never {
+      if cleanTempExports {
+        let cleanupNow = now
+        Task.detached(priority: .utility) {
+          _ = MediaRetention.cleanTemporaryExports(now: cleanupNow)
+        }
+      }
+      return 0
+    }
+    return studio.pruneExpiredCaptures(
       for: activePolicy,
       now: now,
       protectedIDs: pendingShareCaptureIDs(),
-      protectSelected: window?.isVisible == true)
-    if cleanTempExports {
-      _ = MediaRetention.cleanTemporaryExports(now: now)
-    }
-    return removed
+      protectSelected: libraryWindow?.isVisible == true,
+      cleanTempExports: cleanTempExports)
+  }
+
+  private func dismissSettings() {
+    guard let p = prefs else { return }
+    prefs = nil
+    p.delegate = nil
+    p.orderOut(nil)
+    p.contentViewController = nil
   }
 
   func returnFromSettings() {
-    prefs?.orderOut(nil)
+    dismissSettings()
     switch settingsReturnTarget {
     case .library: open()
     case .launcher: showLauncher()
@@ -587,14 +631,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
 
   func openLibraryFromSettings() {
-    prefs?.orderOut(nil)
+    dismissSettings()
     open()
   }
 
   func openSettings(returningTo target: SettingsReturnTarget? = nil) {
     if let target {
       settingsReturnTarget = target
-    } else if window?.isKeyWindow == true {
+    } else if libraryWindow?.isKeyWindow == true {
       settingsReturnTarget = .library
     } else {
       settingsReturnTarget = .launcher
@@ -634,7 +678,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false
-    if panel.runModal() == .OK { for url in panel.urls { studio.ingest(url) } }
+    if panel.runModal() == .OK { studio.ingest(panel.urls) }
   }
   @objc func pasteFile() { studio.paste() }
   func performCommand(_ index: Int) {
@@ -676,6 +720,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     drop.registerForDraggedTypes(DropTarget.types)
     drop.handle = { [weak self] pb in
       guard let studio = self?.studio else { return false }
+      if let files = pb.readObjects(
+        forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+        files.count > 1
+      {
+        let hasRegularFile = files.contains {
+          (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+        }
+        studio.ingest(files)
+        return hasRegularFile
+      }
       let before = studio.items.count
       studio.paste(pb)
       return studio.items.count > before
@@ -788,6 +842,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
   }
   @objc func paste(_ sender: Any?) { studio.paste() }
   @objc func copy(_ sender: Any?) { studio.copyCurrent() }
+  func dismissFlyout(_ target: NSPanel? = nil) {
+    guard let panel = target ?? flyout else { return }
+    if target == nil || flyout === panel {
+      flyout = nil
+    }
+    panel.orderOut(nil)
+    panel.contentView = nil
+  }
+
   func preview(_ item: Capture) {
     let mode = UserDefaults.standard.string(forKey: "afterCapture")
     var copiedAutomatically = false
@@ -800,7 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
       return
     default: break
     }
-    flyout?.orderOut(nil)
+    dismissFlyout()
     guard let image = studio.preview,
       let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
         ?? NSScreen.main
@@ -822,18 +885,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     p.contentView = NSHostingView(
       rootView: QuickLookCard(
         s: studio, item: item, image: image, copied: copiedAutomatically,
-        close: { [weak p] in p?.orderOut(nil) }))
+        close: { [weak self, weak p] in self?.dismissFlyout(p) }))
     p.orderFrontRegardless()
     flyout = p
     let dwell = copiedAutomatically ? 4 : 8
-    Task { [weak p] in
+    Task { [weak self, weak p] in
       try? await Task.sleep(for: .seconds(dwell))
       while let p, p.isVisible,
         p.frame.contains(NSEvent.mouseLocation) || NSEvent.pressedMouseButtons != 0
       {
         try? await Task.sleep(for: .milliseconds(500))
       }
-      p?.orderOut(nil)
+      self?.dismissFlyout(p)
     }
   }
   func pin(_ image: CGImage) {
@@ -847,6 +910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     p.hidesOnDeactivate = false
     p.title = "Lumado Pinned"
     p.isReleasedWhenClosed = false
+    p.delegate = self
     p.contentAspectRatio = size
     let view = NSImageView()
     view.image = NSImage(cgImage: image, size: size)
@@ -854,6 +918,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     p.contentView = view
     p.center()
     p.orderFrontRegardless()
+    for closed in pins where !closed.isVisible {
+      closed.delegate = nil
+      (closed.contentView as? NSImageView)?.image = nil
+      closed.contentView = nil
+    }
     pins.removeAll { !$0.isVisible }
     pins.append(p)
   }

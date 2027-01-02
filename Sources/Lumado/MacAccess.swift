@@ -47,25 +47,52 @@ struct AccessState: Equatable {
     let name = pane == "ScreenCapture" ? "Screen & System Audio Recording" : pane
     return "In System Settings, open Privacy & Security, then \(name)."
   }
-  private let read: () -> AccessState
+  private let syncRead: (() -> AccessState)?
+  private let asyncRead: (@Sendable () -> AccessState)?
   private let request: (AVMediaType) async -> Void
   private let open: (URL) -> Bool
+  private var refreshTask: Task<Void, Never>?
+  private var needsAnotherRefresh = false
 
-  init(
-    read: @escaping () -> AccessState = AccessState.current,
+  convenience init(
     request: @escaping (AVMediaType) async -> Void = {
       _ = await AVCaptureDevice.requestAccess(for: $0)
     },
     open: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
   ) {
-    self.read = read
+    self.init(asyncRead: { AccessState.current() }, request: request, open: open)
+  }
+
+  init(
+    asyncRead: @escaping @Sendable () -> AccessState,
+    request: @escaping (AVMediaType) async -> Void = {
+      _ = await AVCaptureDevice.requestAccess(for: $0)
+    },
+    open: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
+  ) {
+    self.syncRead = nil
+    self.asyncRead = asyncRead
+    self.request = request
+    self.open = open
+    self.state = AccessState()
+    refresh()
+  }
+
+  init(
+    read: @escaping () -> AccessState,
+    request: @escaping (AVMediaType) async -> Void = {
+      _ = await AVCaptureDevice.requestAccess(for: $0)
+    },
+    open: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
+  ) {
+    self.syncRead = read
+    self.asyncRead = nil
     self.request = request
     self.open = open
     state = read()
   }
 
-  func refresh() {
-    let updated = read()
+  private func apply(_ updated: AccessState) {
     guard state != updated else { return }
     if let pane = unavailablePane {
       let changed = MediaPermission(rawValue: pane).map { state[$0] != updated[$0] }
@@ -73,6 +100,42 @@ struct AccessState: Equatable {
       if changed { unavailablePane = nil }
     }
     state = updated
+  }
+
+  func refresh() {
+    if let syncRead {
+      apply(syncRead())
+      return
+    }
+    guard let reader = asyncRead else { return }
+    if refreshTask != nil {
+      needsAnotherRefresh = true
+      return
+    }
+    refreshTask = Task { [weak self] in
+      let updated = await Task.detached(priority: .userInitiated) {
+        reader()
+      }.value
+      guard let self else { return }
+      self.apply(updated)
+      self.refreshTask = nil
+      if self.needsAnotherRefresh {
+        self.needsAnotherRefresh = false
+        self.refresh()
+      }
+    }
+  }
+
+  func refreshNow() async {
+    if let syncRead {
+      apply(syncRead())
+      return
+    }
+    guard let reader = asyncRead else { return }
+    let updated = await Task.detached(priority: .userInitiated) {
+      reader()
+    }.value
+    apply(updated)
   }
   func openPane(_ device: MediaPermission? = nil) {
     let key = device?.rawValue ?? "ScreenCapture"
@@ -85,13 +148,13 @@ struct AccessState: Equatable {
   }
   func choose(_ device: MediaPermission) async {
     guard pending == nil else { return }
-    refresh()
+    await refreshNow()
     switch device.action(for: state[device]) {
     case .request:
       pending = device
       await request(device.type)
       pending = nil
-      refresh()
+      await refreshNow()
     case .settings: openPane(device)
     case .restricted: break
     }
