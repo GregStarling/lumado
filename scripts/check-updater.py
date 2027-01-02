@@ -108,6 +108,7 @@ def verify(work, archive=BUILD / "Lumado.zip", *, install=False):
         run("xcrun", "swiftc", ROOT / "scripts/updater-test/Install.swift",
             ROOT / "Sources/Lumado/UpdateInstaller.swift",
             ROOT / "Sources/Lumado/Library.swift", ROOT / "Sources/Lumado/Artwork.swift",
+            ROOT / "Sources/Lumado/FastPNG.swift",
             "-warnings-as-errors", "-F", frameworks, "-Xlinker", "-rpath",
             "-Xlinker", "@executable_path/../Frameworks", "-o", "InstallProbe")
 

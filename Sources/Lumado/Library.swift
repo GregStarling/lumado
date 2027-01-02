@@ -7,6 +7,27 @@ struct Region: Codable, Equatable {
   let rect: CGRect  // normalized, bottom-left
 }
 
+struct Suggestion: Identifiable, Codable, Equatable {
+  let id: UUID
+  let category: String
+  // Relative to the visible, already cropped raster, bottom-left.
+  let rect: CGRect
+  init(id: UUID = UUID(), category: String, rect: CGRect) {
+    self.id = id
+    self.category = category
+    self.rect = rect
+  }
+  func mark(crop: CGRect, base: CGImage) -> Mark {
+    let pixels = crop.imagePixels(in: base)
+    let viewport = CGRect(
+      x: pixels.minX / CGFloat(base.width), y: 1 - pixels.maxY / CGFloat(base.height),
+      width: pixels.width / CGFloat(base.width), height: pixels.height / CGFloat(base.height))
+    return Mark(
+      kind: .redact,
+      points: [viewport.point(rect.origin), viewport.point(CGPoint(x: rect.maxX, y: rect.maxY))])
+  }
+}
+
 struct Capture: Codable, Identifiable, Equatable {
   var id = UUID().uuidString
   var group: String
